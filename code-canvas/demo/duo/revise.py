@@ -6,7 +6,7 @@
 
 用法:
   python3 -I revise.py --run <运行目录> --feedback "<作者原话>" [--image <截图>]... \\
-      --corpus redis=<clone> --corpus sglang=<clone> --work <工作目录（要在仓库外面）> [--model opus] [--budget 20] [--timeout 60]
+      --corpus redis=<clone> --corpus sglang=<clone> --work <工作目录（要在仓库外面）> [--model opus] [--budget 20] [--timeout 60] [--jobs 1]
 
 <运行目录> 里要有 content/（内容文件）、research/（底稿）、report.json（仓库路径和 HEAD）。
 
@@ -47,7 +47,7 @@ def changed(paths):
 
 
 def regress(args, out, install=False):
-    cmd = [sys.executable, '-I', REGRESS, '--out', out] + sum([['--corpus', c] for c in args.corpus], [])
+    cmd = [sys.executable, '-I', REGRESS, '--out', out, '--jobs', str(args.jobs)] + sum([['--corpus', c] for c in args.corpus], [])
     if install:
         cmd.append('--install')
     p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
@@ -66,6 +66,8 @@ def main():
     ap.add_argument('--budget', type=float, default=20.0)
     ap.add_argument('--timeout', type=int, default=60,
                     help='改版员最长跑多少分钟（它自己要跑一次回归全档，全档随 demo 变多而变长；改动大的反馈要放宽）')
+    ap.add_argument('--jobs', type=int, default=1,
+                    help='回归同时跑几个 demo（改版员自己跑的和系统把关的都用这个数；机器有几个核就给到核数减一）')
     ap.add_argument('--cli-bin', default='claude')
     a = ap.parse_args()
     run_dir, work = os.path.abspath(a.run), os.path.abspath(a.work)
@@ -93,12 +95,14 @@ def main():
         imgs.append(dst)
     R.write(os.path.join(work, 'feedback.md'), a.feedback + '\n')
     corp = ' '.join('--corpus %s' % c for c in a.corpus)
-    rq = 'python3 -I %s %s --out %s/regress-quick --quick' % (REGRESS, corp, work)
-    rf = 'python3 -I %s %s --out %s/regress-full' % (REGRESS, corp, work)
+    jobs = ' --jobs %d' % a.jobs if a.jobs > 1 else ''
+    rq = 'python3 -I %s %s --out %s/regress-quick --quick%s' % (REGRESS, corp, work, jobs)
+    rf = 'python3 -I %s %s --out %s/regress-full%s' % (REGRESS, corp, work, jobs)
     prompt = R.tpl('reviser.md', FEEDBACK=a.feedback,
                    IMAGES='\n'.join('- `%s`' % p for p in imgs) or '（没有附图）',
                    RUN=run_dir, CONTENT=content, STAGE=STAGE, DUO=HERE, REPO=repo, PAGE=page, WORK=work,
-                   REGRESS_QUICK=rq, REGRESS_FULL=rf)
+                   REGRESS_QUICK=rq, REGRESS_FULL=rf,
+                   REGRESS_TIME=('%d 个 demo 一起跑，也要十几分钟' % a.jobs) if a.jobs > 1 else '所有 demo 一个一个跑，要半小时以上')
     R.log('改版开始：基线 %s；反馈：%s' % (base, a.feedback[:60]))
     t0 = time.time()
     rec = R.run_agent('reviser', prompt, 'present', a.model)
