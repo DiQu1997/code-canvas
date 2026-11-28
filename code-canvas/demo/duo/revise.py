@@ -6,7 +6,7 @@
 
 用法:
   python3 -I revise.py --run <运行目录> --feedback "<作者原话>" [--image <截图>]... \\
-      --corpus redis=<clone> --corpus sglang=<clone> --work <工作目录（要在仓库外面）> [--model opus] [--budget 20]
+      --corpus redis=<clone> --corpus sglang=<clone> --work <工作目录（要在仓库外面）> [--model opus] [--budget 20] [--timeout 60]
 
 <运行目录> 里要有 content/（内容文件）、research/（底稿）、report.json（仓库路径和 HEAD）。
 
@@ -64,6 +64,8 @@ def main():
     ap.add_argument('--work', required=True)
     ap.add_argument('--model', default='opus')
     ap.add_argument('--budget', type=float, default=20.0)
+    ap.add_argument('--timeout', type=int, default=60,
+                    help='改版员最长跑多少分钟（它自己要跑一次回归全档，全档随 demo 变多而变长；改动大的反馈要放宽）')
     ap.add_argument('--cli-bin', default='claude')
     a = ap.parse_args()
     run_dir, work = os.path.abspath(a.run), os.path.abspath(a.work)
@@ -83,6 +85,7 @@ def main():
     os.makedirs(os.path.join(work, 'logs'), exist_ok=True)
     R.OUT, R.REPO, R.CONTENT = work, repo, content
     R.A = argparse.Namespace(cli_bin=a.cli_bin, budget=a.budget)
+    R.AGENT_TIMEOUT = a.timeout * 60
     imgs = []
     for i, p in enumerate(a.image):
         dst = os.path.join(work, 'feedback-%d%s' % (i + 1, os.path.splitext(p)[1] or '.png'))

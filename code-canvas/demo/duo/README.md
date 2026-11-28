@@ -677,7 +677,7 @@ v1 唯一一次「架构师 → 内容作者」拆分是最贵的一趟。
 
 ```
 python3 -I revise.py --run <运行目录> --feedback "<作者原话>" [--image <截图>] \
-    --corpus redis=<clone> --corpus sglang=<clone> --work <仓库外的工作目录> [--model opus] [--budget 20]
+    --corpus redis=<clone> --corpus sglang=<clone> --work <仓库外的工作目录> [--model opus] [--budget 20] [--timeout 60]
 ```
 
 - 改版员（`agents/reviser.md`）自己判断改内容还是改呈现（舞台是所有画布共用的，改了要做成通用规则）、改、给新行为补自检并做反向验证
