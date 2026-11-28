@@ -291,13 +291,34 @@ body.wide .nf.sc>.card>.lead{font-size:15.5px;margin:2px 0 4px}
 .wr.dash .wp{stroke-dasharray:5 4}
 .wr .wh{fill:none;stroke:transparent;stroke-width:16;pointer-events:stroke}
 .wr .wa{fill:currentColor}
-.pt{position:absolute;box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;border:1.5px solid #8fa0c4;background:#f5f8ff;border-radius:10px;color:var(--ink);cursor:pointer;transition:opacity .25s,box-shadow .2s}
-.pt.k-store{background:#fff9e3;border-color:#c9b46a}
-.pt.k-ext{background:#f1f1ee;border-color:#a9a595;border-style:dashed}
-.pt.k-bg{background:#f3effc;border-color:#9a8bd0}
-.pt.k-gate{background:#fff3e6;border-color:#d9a05b}
-.pt.k-out{background:#eaf6ee;border-color:#7fb894}
-.nf.cur .pt:hover{box-shadow:0 0 0 2px rgba(36,86,214,.35)}
+/* 线按语义分样子：碰到 store 的是「读写数据」（金色，下面衬一道宽的淡管子）；带 n 的主流程线更粗；起点一个小圆点；推演点亮时线上有点在流 */
+.wr.dat{color:#a88a2c}
+.wr .wb{fill:none;stroke:currentColor;stroke-width:7;stroke-linecap:round;opacity:.17}
+.wr.mn .wp{stroke-width:2.1}
+.wr .wo{fill:#fff;stroke:currentColor;stroke-width:1.4}
+.wr .wf{fill:none;stroke:#fff;stroke-width:1.5;stroke-linecap:round;stroke-dasharray:1.5 9;opacity:0}
+.scn.st .wr.fx .wf{opacity:.95;animation:wflow .9s linear infinite}
+@keyframes wflow{to{stroke-dashoffset:-10.5}}
+@media (prefers-reduced-motion:reduce){.scn.st .wr.fx .wf{animation:none}}
+/* 部件：框本身透明，形状由里面的 .psh 画（按 kind：act 带色条的卡片 / store 圆柱 / ext 两侧竖杠的虚线框 / bg 叶形 / gate 两头尖的六边形 / out 波浪底的文档） */
+.pt{position:absolute;box-sizing:border-box;display:flex;flex-direction:column;overflow:visible;border:1.5px solid transparent;background:none;border-radius:10px;color:var(--ink);cursor:pointer;transition:opacity .25s;
+  --f:#f5f8ff;--s:#8fa0c4;--a:#6f86bd;--f2:#e6edfb}
+.pt.k-store{--f:#fff9e3;--s:#c9b46a;--a:#c9b46a;--f2:#f7e9b5}
+.pt.k-ext{--f:#f4f4f1;--s:#a9a595;--a:#a9a595;--f2:#e8e7e1}
+.pt.k-bg{--f:#f3effc;--s:#9a8bd0;--a:#9a8bd0;--f2:#e6dff7}
+.pt.k-gate{--f:#fff3e6;--s:#d9a05b;--a:#d9a05b;--f2:#fbe3c6}
+.pt.k-out{--f:#eaf6ee;--s:#7fb894;--a:#7fb894;--f2:#d3ecdb}
+.pt>*{position:relative}
+.pt>.psh{position:absolute;z-index:0;pointer-events:none;overflow:visible}
+.psh .shd{fill:rgba(30,40,60,.09)}
+.psh .shb{fill:var(--f);stroke:var(--s);stroke-width:1.5;stroke-linejoin:round;transition:stroke .2s,stroke-width .2s}
+.psh .shc{fill:var(--f2)}
+.psh .sha{fill:var(--a);stroke:none}
+.psh .shx{fill:none;stroke:var(--s);stroke-width:1.5;stroke-linecap:round}
+.pt.k-ext .psh .shb{stroke-dasharray:5 3.5}
+.pt.k-out .pmore{right:8px}
+.pt.k-gate .pts{margin:0 6px;padding-left:2px;padding-right:2px;background:none}
+.nf.cur .pt:hover .psh .shb{stroke:var(--acc);stroke-width:2.2}
 .pth{flex:none;display:flex;flex-wrap:wrap;align-items:baseline;gap:0 6px;padding:5px 22px 1px 8px;font-size:13.5px;line-height:1.35}
 .pth b{white-space:nowrap}
 .pth code{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:11px/1.5 var(--mono);color:var(--mut);background:none;padding:0;border:0}
@@ -307,11 +328,12 @@ body.wide .nf.sc>.card>.lead{font-size:15.5px;margin:2px 0 4px}
 .ptg:empty{padding:0}
 .ptg.chg{animation:gchg .8s}
 @keyframes gchg{0%{background:rgba(36,86,214,.28)}100%{background:transparent}}
-.pts{flex:none;padding:3px 8px 4px;border-top:1px solid rgba(0,0,0,.09);background:rgba(255,255,255,.62);font-size:13px;line-height:1.35;color:#2c3445;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.pts{flex:none;padding:3px 8px 4px;border-top:1px solid rgba(0,0,0,.09);background:rgba(255,255,255,.62);border-radius:0 0 var(--rb,0) var(--rb2,var(--rb,0));font-size:13px;line-height:1.35;color:#2c3445;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .pts .bd{font-size:10.5px;line-height:15px;padding:0 5px;margin-right:4px;vertical-align:1px}
-.wl{position:absolute;box-sizing:border-box;min-height:22px;max-width:min(9.6em,var(--mx,999px));padding:1px 8px;background:#fff;border:1px solid #c9cdd6;border-radius:11px;font-size:12.5px;line-height:1.35;color:#2c3445;text-align:center;cursor:pointer;transition:opacity .25s}
+.wl{position:absolute;box-sizing:border-box;min-height:22px;max-width:min(9.6em,var(--mx,999px));padding:1px 8px;background:#fff;border:1px solid transparent;border-radius:11px;font-size:12.5px;line-height:1.35;color:#3f4757;text-align:center;cursor:pointer;transition:opacity .25s}
+.wl.dat{color:#7d6417}
 .wl .wn{min-width:15px;height:15px;line-height:15px;font-size:10px;margin-right:4px;vertical-align:1px}
-.nf.cur .wl:hover{border-color:var(--acc)}
+.nf.cur .wl:hover{border-color:var(--acc);color:var(--acc)}
 /* 小图（glyph） */
 .gcs{display:flex;flex-wrap:wrap;align-items:stretch;justify-content:center;gap:3px;max-width:100%}
 .gc{box-sizing:border-box;min-width:22px;min-height:20px;padding:1px 4px;border:1px solid #c9cdd6;border-radius:4px;background:#fff;font:11px/1.25 var(--mono);text-align:center;display:flex;flex-direction:column;justify-content:center}
@@ -358,12 +380,12 @@ body.wide .nf.sc>.card>.lead{font-size:15.5px;margin:2px 0 4px}
 .scn.l-why .has-why .o-why,.scn.l-trap .has-trap .o-trap{display:inline}
 .scn.l-why .pt.has-why .pts{background:#fff;border-top:2px solid var(--c,#b9c0cc)}
 .scn.l-why .pt:not(.has-why) .pts{opacity:.42}
-.scn.l-why .wl.has-why{border-left:4px solid var(--c,#b9c0cc);text-align:left}
+.scn.l-why .wl.has-why{border-left:4px solid var(--c,#b9c0cc);border-radius:3px;text-align:left}
 .scn.l-why .wl:not(.has-why){opacity:.42}
 .scn.l-trap .pt:not(.has-trap){opacity:.32}
 .scn.l-trap .wl:not(.has-trap){opacity:.3}
 .scn.l-trap .wr:not(.has-trap){opacity:.25}
-.scn.l-trap .pt.has-trap{box-shadow:0 0 0 2px #d9822b}
+.scn.l-trap .pt.has-trap .psh .shb{stroke:#d9822b;stroke-width:2.5}
 .scn.l-trap .pt.has-trap .pts{background:#fff1e0;color:#7a4300}
 .scn.l-trap .wl.has-trap{background:#fff1e0;border-color:#d9822b;color:#7a4300;text-align:left}
 .scn.l-trap .wr.has-trap{color:#d9822b}
@@ -372,12 +394,12 @@ body.wide .nf.sc>.card>.lead{font-size:15.5px;margin:2px 0 4px}
 .scn.st .wr{opacity:.2}
 .scn.st .wl{opacity:.3}
 .scn.st .pt.fx,.scn.st .wr.fx,.scn.st .wl.fx{opacity:1}
-.scn.st .pt.fx{box-shadow:0 0 0 2.5px var(--acc)}
+.scn.st .pt.fx .psh .shb{stroke:var(--acc);stroke-width:2.6}
 .scn.st .wr.fx{color:var(--acc)}
 .scn.st .wr.fx .wp{stroke-width:2.4}
 .scn.st .wl.fx{border-color:var(--acc);color:var(--acc);font-weight:600}
 .scn .pt.sel,.scn .wl.sel,.scn .wr.sel{opacity:1!important}
-.scn .pt.sel{box-shadow:0 0 0 3px var(--ink)!important}
+.scn .pt.sel .psh .shb{stroke:var(--ink)!important;stroke-width:3!important}
 .scn .wl.sel{background:var(--ink)!important;border-color:var(--ink)!important;color:#fff!important}
 .scn .wr.sel{color:var(--ink)!important}
 .scn .wr.sel .wp{stroke-width:2.8}
@@ -732,12 +754,54 @@ function scPt(R,s,f){
   if(s==='t')return [R[0]+R[2]*f,R[1]];
   return [R[0]+R[2]*f,R[1]+R[3]];
 }
+/* 部件的形状：按 kind 画在框里（凸出去的部分最多 9px，画在框外）。scOff = 线的端点要从框边往外挪多少，才正好落在形状的轮廓上 */
+var SHP_P=12,SHP_X={store:[0,6,0,6],ext:[5.5,0,5.5,0],out:[0,0,0,8]};   /* 各形状伸出框外多少：左 上 右 下 */
+function scShape(k,w,h){
+  var i=.75,W=w-i,H=h-i,P=SHP_P,b='',x='',sh,rb=10,rb2=null,c,x2,dy,r=10;
+  function rr(tl,tr,br,bl){
+    return 'M'+(i+tl)+' '+i+'H'+(W-tr)+(tr?'A'+tr+' '+tr+' 0 0 1 '+W+' '+(i+tr):'')+'V'+(H-br)+(br?'A'+br+' '+br+' 0 0 1 '+(W-br)+' '+H:'')+
+      'H'+(i+bl)+(bl?'A'+bl+' '+bl+' 0 0 1 '+i+' '+(H-bl):'')+'V'+(i+tl)+(tl?'A'+tl+' '+tl+' 0 0 1 '+(i+tl)+' '+i:'')+'Z';
+  }
+  switch(k){
+    case 'store':      /* 圆柱：顶上一圈椭圆盖，底边往下鼓 */
+      var rx=(W-i)/2;
+      b='M'+i+' 0V'+H+'A'+r1(rx)+' 6 0 0 0 '+W+' '+H+'V0A'+r1(rx)+' 6 0 0 0 '+i+' 0Z';
+      x='<ellipse class="shb shc" cx="'+r1(w/2)+'" cy="0" rx="'+r1(rx)+'" ry="6"/>';rb=0;break;
+    case 'gate':       /* 判断：左右两头尖（尖在框边正中，四个角往里收 6px，不伸出框外） */
+      b='M6 '+i+'H'+(w-6)+'L'+W+' '+r1(h/2)+'L'+(w-6)+' '+H+'H6L'+i+' '+r1(h/2)+'Z';rb=0;break;
+    case 'ext':        /* 外部：虚线框，两侧各一道竖杠（框外 5px） */
+      b=rr(8,8,8,8);rb=8;
+      x='<path class="shx" d="M-4.5 7V'+(h-7)+'M'+(w+4.5)+' 7V'+(h-7)+'"/>';break;
+    case 'bg':         /* 后台 / 旁路：叶形（一条对角是大圆角） */
+      b=rr(18,4,18,4);rb=4;rb2=18;break;
+    case 'out':        /* 结果：文档，底边是波浪（框外最多 8px） */
+      var pts=[],n=24,j;
+      for(j=n;j>=0;j--)pts.push(r1(w*j/n)+' '+r1(h+4+4*Math.sin(2*Math.PI*j/n)));
+      b='M'+(i+10)+' '+i+'H'+(W-10)+'A10 10 0 0 1 '+W+' '+(i+10)+'V'+(h+4)+'L'+pts.join('L')+'L'+i+' '+(h+4)+'V'+(i+10)+'A10 10 0 0 1 '+(i+10)+' '+i+'Z';rb=0;break;
+    default:           /* 动作：圆角卡片，左边一道色条 */
+      b=rr(r,r,r,r);c=i+r;x2=i+4.5;dy=Math.sqrt(r*r-(c-x2)*(c-x2));
+      x='<path class="sha" d="M'+r1(x2)+' '+r1(c-dy)+'A'+r+' '+r+' 0 0 0 '+i+' '+c+'V'+(H-r)+'A'+r+' '+r+' 0 0 0 '+r1(x2)+' '+r1(H-r+dy)+'Z"/>';
+  }
+  sh='<svg class="psh" width="'+(w+2*P)+'" height="'+(h+2*P)+'" viewBox="'+(-P)+' '+(-P)+' '+(w+2*P)+' '+(h+2*P)+'" style="left:'+(-P-1.5)+'px;top:'+(-P-1.5)+'px" aria-hidden="true">'+
+    '<path class="shd" d="'+b+'" transform="translate(0 2.5)"/><path class="shb" d="'+b+'"/>'+x+'</svg>';
+  return {svg:sh,rb:rb,rb2:rb2};
+}
+function scOff(k,R,s,f){
+  var v=s==='l'||s==='r',u=2*f-1;
+  if(k==='store')return v?0:6*Math.sqrt(Math.max(0,1-u*u));
+  if(k==='gate')return v?-6*Math.abs(u)+.75:0;
+  if(k==='ext')return v&&f*R[3]>7&&(1-f)*R[3]>7?5.2:0;
+  if(k==='out')return s==='b'?4+4*Math.sin(2*Math.PI*f):0;
+  return 0;
+}
 function scGeo(b,pos,mob){
-  var ends={},G={};
+  var ends={},G={},K={};
+  b.parts.forEach(function(x){K[x.id]=x.kind;});
+  function at(pid,s,f){var R=pos[pid],p=scPt(R,s,f),o=scOff(K[pid],R,s,f),n=SNRM[s];return [p[0]+n[0]*o,p[1]+n[1]*o];}
   function ctr(R){return [R[0]+R[2]/2,R[1]+R[3]/2];}
   function put(pid,s,e){(ends[pid+'|'+s]=ends[pid+'|'+s]||[]).push(e);}
   b.wires.forEach(function(w){
-    var A=pos[w.f],B=pos[w.t],g={w:w,loop:w.f===w.t};
+    var A=pos[w.f],B=pos[w.t],g={w:w,loop:w.f===w.t,dat:K[w.f]==='store'||K[w.t]==='store'};
     G[w.id]=g;
     if(g.loop){g.fs=(mob?w.mfs:w.fs)||'r';return;}
     g.fs=(mob?w.mfs:w.fs)||scSide(A,B);g.ts=(mob?w.mts:w.ts)||scSide(B,A);
@@ -749,14 +813,14 @@ function scGeo(b,pos,mob){
     Ls.sort(function(a,b){return a.o[ax]-b.o[ax];});
     Ls.forEach(function(e,i){
       var f=Ls.length===1?Math.max(.22,Math.min(.78,(e.o[ax]-R[ax])/R[ax+2])):(i+1)/(Ls.length+1);
-      e.g[e.end]=scPt(R,s,f);
+      e.g[e.end]=at(kp[0],s,f);
     });
   });
   Object.keys(G).forEach(function(id){
     var g=G[id],P0,P1,P2,P3,E,n0,n3,d,dist;
     if(g.loop){
       var R=pos[g.w.f],s=g.fs;
-      n3=SNRM[s];P0=scPt(R,s,.3);P3=scPt(R,s,.7);
+      n3=SNRM[s];P0=at(g.w.f,s,.3);P3=at(g.w.f,s,.7);
       P1=[P0[0]+n3[0]*44,P0[1]+n3[1]*44];P2=[P3[0]+n3[0]*44,P3[1]+n3[1]*44];
       g.mid=[(P0[0]+P3[0])/2+n3[0]*40,(P0[1]+P3[1])/2+n3[1]*40];
       g.anc=({r:'translate(0,-50%)',l:'translate(-100%,-50%)',t:'translate(-50%,-100%)',b:'translate(-50%,0)'})[s];
@@ -770,16 +834,17 @@ function scGeo(b,pos,mob){
       g.mid=[(P0[0]+3*P1[0]+3*P2[0]+E[0])/8,(P0[1]+3*P1[1]+3*P2[1]+E[1])/8];
       g.P=[P0,P1,P2,E];g.hz=n0[0]&&n3[0]?true:n0[1]&&n3[1]?false:Math.abs(P3[0]-P0[0])>=Math.abs(P3[1]-P0[1]);g.span=Math.abs(g.hz?P3[0]-P0[0]:P3[1]-P0[1]);
     }
+    g.p0=P0;
     g.d='M'+r1(P0[0])+' '+r1(P0[1])+'C'+r1(P1[0])+' '+r1(P1[1])+' '+r1(P2[0])+' '+r1(P2[1])+' '+r1(E[0])+' '+r1(E[1]);
-    var bx=P3[0]+n3[0]*10,by=P3[1]+n3[1]*10,qx=-n3[1]*4.5,qy=n3[0]*4.5;
-    g.ar=r1(P3[0])+','+r1(P3[1])+' '+r1(bx+qx)+','+r1(by+qy)+' '+r1(bx-qx)+','+r1(by-qy);
+    var bx=P3[0]+n3[0]*11,by=P3[1]+n3[1]*11,qx=-n3[1]*5,qy=n3[0]*5,nx=P3[0]+n3[0]*8,ny=P3[1]+n3[1]*8;
+    g.ar=r1(P3[0])+','+r1(P3[1])+' '+r1(bx+qx)+','+r1(by+qy)+' '+r1(nx)+','+r1(ny)+' '+r1(bx-qx)+','+r1(by-qy);
   });
   return G;
 }
 function scLv(x){var lv=x.card&&x.card.why&&x.card.why[0]&&x.card.why[0].lv;return lv&&LV[lv]?lv:null;}
 function scPartH(x,r){
-  var lv=scLv(x);
-  return '<div class="pt k-'+x.kind+(x.why?' has-why':'')+(x.trap?' has-trap':'')+'" data-p="'+x.id+'" style="'+scBox(r)+'">'+
+  var lv=scLv(x),sp=scShape(x.kind,r[2],r[3]);
+  return '<div class="pt k-'+x.kind+(x.why?' has-why':'')+(x.trap?' has-trap':'')+'" data-p="'+x.id+'" style="'+scBox(r)+';--rb:'+sp.rb+'px'+(sp.rb2!=null?';--rb2:'+sp.rb2+'px':'')+'">'+sp.svg+
     '<div class="pth">'+(x.n?'<i class="pn">'+esc(x.n)+'</i>':'')+'<b>'+x.name+'</b>'+(x.code?'<code>'+esc(x.code)+'</code>':'')+'</div><i class="pmore">＋</i>'+
     '<div class="ptg">'+scGlyph(x.glyph)+'</div>'+
     ((x.say||x.why||x.trap)?'<div class="pts'+(lv?' lv-'+LV[lv].cls:'')+'">'+(x.say?'<span class="o-main">'+x.say+'</span>':'')+
@@ -788,7 +853,7 @@ function scPartH(x,r){
 function scLabelH(w,g,mob,W){
   var lv=scLv(w),p=mob?w.mlp:w.lp,at=p||g.mid,tf=(!p&&g.anc)||'translate(-50%,-50%)';
   var auto=!p&&!g.loop,mx=auto&&g.hz?g.span-14:(!p&&g.loop&&g.fs==='r')?W-g.mid[0]-4:(!p&&g.loop&&g.fs==='l')?g.mid[0]-4:0;
-  return '<div class="wl'+(lv?' lv-'+LV[lv].cls:'')+(w.why?' has-why':'')+(w.trap?' has-trap':'')+(auto&&!g.hz?' v':'')+'" data-w="'+w.id+'" style="left:'+r1(at[0])+'px;top:'+r1(at[1])+'px;transform:'+tf+(mx?';--mx:'+Math.round(Math.max(64,mx))+'px':'')+'">'+
+  return '<div class="wl'+(g.dat?' dat':'')+(lv?' lv-'+LV[lv].cls:'')+(w.why?' has-why':'')+(w.trap?' has-trap':'')+(auto&&!g.hz?' v':'')+'" data-w="'+w.id+'" style="left:'+r1(at[0])+'px;top:'+r1(at[1])+'px;transform:'+tf+(mx?';--mx:'+Math.round(Math.max(64,mx))+'px':'')+'">'+
     (w.n?'<i class="wn">'+esc(w.n)+'</i>':'')+'<span class="o-main">'+((mob&&w.ml)||w.label)+'</span>'+
     (w.why?'<span class="o-why">'+w.why+'</span>':'')+(w.trap?'<span class="o-trap">⚠ '+w.trap+'</span>':'')+'</div>';
 }
@@ -805,7 +870,8 @@ function layScene(fig,b,uid,nid){
   h+='<svg class="wsv" width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'">';
   b.wires.forEach(function(w){
     var g=G[w.id];
-    h+='<g class="wr'+(w.cls?' '+w.cls:'')+(w.why?' has-why':'')+(w.trap?' has-trap':'')+'" data-w="'+w.id+'"><path class="wh" d="'+g.d+'"/><path class="wp" d="'+g.d+'"/><polygon class="wa" points="'+g.ar+'"/></g>';
+    h+='<g class="wr'+(w.cls?' '+w.cls:'')+(g.dat?' dat':'')+(w.n?' mn':'')+(w.why?' has-why':'')+(w.trap?' has-trap':'')+'" data-w="'+w.id+'"><path class="wh" d="'+g.d+'"/>'+(g.dat?'<path class="wb" d="'+g.d+'"/>':'')+
+      '<path class="wp" d="'+g.d+'"/><path class="wf" d="'+g.d+'"/><circle class="wo" cx="'+r1(g.p0[0])+'" cy="'+r1(g.p0[1])+'" r="2.6"/><polygon class="wa" points="'+g.ar+'"/></g>';
   });
   h+='</svg>';
   b.parts.forEach(function(x){h+=scPartH(x,pos[x.id]);});
@@ -820,9 +886,9 @@ function layScene(fig,b,uid,nid){
   }
 }
 function scPlace(rec){
-  var fixed=[],auto=[],placed=[],TT=[.5,.42,.58,.34,.66,.26,.74];
+  var fixed=[],auto=[],placed=[],TT=[.5,.46,.54,.42,.58,.38,.62,.34,.66,.3,.7,.26,.74,.22,.78,.18,.82];
   function ov(a,b,p){var x=Math.min(a[0]+a[2],b[0]+b[2])-Math.max(a[0],b[0])+p,y=Math.min(a[1]+a[3],b[1]+b[3])-Math.max(a[1],b[1])+p;return x>0&&y>0?x*y:0;}
-  function cost(r){var c=0;rec.b.parts.forEach(function(x){c+=ov(r,rec.pos[x.id],3);});placed.forEach(function(q){c+=ov(r,q,4);});return c;}
+  function cost(r){var c=0;rec.b.parts.forEach(function(x){var q=rec.pos[x.id],e=SHP_X[x.kind]||[0,0,0,0];c+=ov(r,[q[0]-e[0],q[1]-e[1],q[2]+e[0]+e[2],q[3]+e[1]+e[3]],3);});placed.forEach(function(q){c+=ov(r,q,4);});return c;}
   Array.prototype.forEach.call(rec.fig.querySelectorAll('.wl'),function(el){
     var id=el.getAttribute('data-w'),w=rec.ob[id],g=rec.G[id],lw=el.offsetWidth,lh=el.offsetHeight,p=rec.mob?w.mlp:w.lp,at,s;
     if(!lw||!g)return;
@@ -1256,6 +1322,16 @@ function chromeUpd(){
   }
   var hasSc=false;walk(D.root,function(n){(n.blocks||[]).forEach(function(b){if(b.t==='scene')hasSc=true;});});
   if(hasSc)h+='<div><b>机器图</b>：点任何一个框或一条线展开说明卡（干什么 / 怎么设计 / 为什么）；底部切换图层 主流程 / 为什么 / 易混点；▶ ◀ 或键盘 . , 逐步推演。</div>';
+  if(hasSc){
+    h+='<h3>机器图里的形状</h3>';
+    [['act','动作 / 处理'],['store','存着的数据'],['ext','外部来的'],['bg','后台 / 旁路'],['gate','判断 / 分岔'],['out','结果']].forEach(function(k){
+      h+='<div class="lgs"><span class="pt k-'+k[0]+'" style="position:relative;display:inline-block;width:46px;height:26px;vertical-align:middle;margin:4px 14px 4px 12px">'+scShape(k[0],46,26).svg+'</span>'+k[1]+'</div>';
+    });
+    var ar='<polygon class="wa" points="66,7 55,2 58,7 55,12"/>',ln='<path class="wp" d="M4 7H58"/>',sv='<svg width="70" height="14" style="vertical-align:middle;margin:0 8px 0 2px">';
+    h+='<div>'+sv+'<g class="wr mn">'+ln+'<circle class="wo" cx="4" cy="7" r="2.6"/>'+ar+'</g></svg>调用 / 控制（粗的是主流程）</div>';
+    h+='<div>'+sv+'<g class="wr dat"><path class="wb" d="M4 7H58"/>'+ln+'<circle class="wo" cx="4" cy="7" r="2.6"/>'+ar+'</g></svg>读写数据（连着「存着的数据」）</div>';
+    h+='<div>'+sv+'<g class="wr dash">'+ln+ar+'</g></svg>异步 / 旁路 / 偶尔才发生</div>';
+  }
   L.innerHTML=h;
 })();
 

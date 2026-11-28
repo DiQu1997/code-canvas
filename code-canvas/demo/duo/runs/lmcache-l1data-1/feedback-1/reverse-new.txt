@@ -1,0 +1,36 @@
+PASS [桌面] 不同种类的部件画成不同的形状（act / ext / gate / store）
+PASS [桌面] 读写数据的线（碰到 store）和别的线画得不一样
+PASS [桌面] 线上的字不是带边框的小方块
+PASS [桌面] 每支箭头的尖都落在目标部件的轮廓上（8 条线）
+PASS [手机] 不同种类的部件画成不同的形状（act / ext / gate / store）
+PASS [手机] 读写数据的线（碰到 store）和别的线画得不一样
+PASS [手机] 线上的字不是带边框的小方块
+PASS [手机] 每支箭头的尖都落在目标部件的轮廓上（8 条线）
+交互自检 19 PASS / 0 FAIL；排版问题 0 条
+PASS [桌面 · sched] 不同种类的部件画成不同的形状（store / act / gate / bg / ext / out）
+PASS [桌面 · sched] 读写数据的线（碰到 store）和别的线画得不一样
+PASS [桌面 · sched] 线上的字不是带边框的小方块
+PASS [桌面 · sched] 每支箭头的尖都落在目标部件的轮廓上（9 条线）
+PASS [手机 · sched] 不同种类的部件画成不同的形状（store / act / gate / bg / ext / out）
+PASS [手机 · sched] 读写数据的线（碰到 store）和别的线画得不一样
+PASS [手机 · sched] 线上的字不是带边框的小方块
+PASS [手机 · sched] 每支箭头的尖都落在目标部件的轮廓上（9 条线）
+交互自检 21 PASS / 0 FAIL；排版问题 0 条
+PASS [桌面 · xfer] 不同种类的部件画成不同的形状（ext / gate / act / bg / store）
+PASS [桌面 · xfer] 读写数据的线（碰到 store）和别的线画得不一样
+PASS [桌面 · xfer] 线上的字不是带边框的小方块
+PASS [桌面 · xfer] 每支箭头的尖都落在目标部件的轮廓上（9 条线）
+PASS [手机 · xfer] 不同种类的部件画成不同的形状（ext / gate / act / bg / store）
+PASS [手机 · xfer] 读写数据的线（碰到 store）和别的线画得不一样
+PASS [手机 · xfer] 线上的字不是带边框的小方块
+PASS [手机 · xfer] 每支箭头的尖都落在目标部件的轮廓上（9 条线）
+交互自检 21 PASS / 0 FAIL；排版问题 0 条
+PASS [桌面 · l1] 不同种类的部件画成不同的形状（ext / store / gate / bg）
+PASS [桌面 · l1] 读写数据的线（碰到 store）和别的线画得不一样
+PASS [桌面 · l1] 线上的字不是带边框的小方块
+PASS [桌面 · l1] 每支箭头的尖都落在目标部件的轮廓上（7 条线）
+PASS [手机 · l1] 不同种类的部件画成不同的形状（ext / store / gate / bg）
+PASS [手机 · l1] 读写数据的线（碰到 store）和别的线画得不一样
+PASS [手机 · l1] 线上的字不是带边框的小方块
+PASS [手机 · l1] 每支箭头的尖都落在目标部件的轮廓上（7 条线）
+交互自检 21 PASS / 0 FAIL；排版问题 0 条

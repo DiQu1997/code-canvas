@@ -1,0 +1,36 @@
+FAIL [桌面] 不同种类的部件画成不同的形状（act / ext / gate / store）  → {"轮廓一样的":["act=ext","act=gate","act=store","ext=gate","ext=store","gate=store"],"探针":{"act":"0000000000111","ext":"0000000000111","gate":"0000000000111","store":"0000000000111"}}
+FAIL [桌面] 读写数据的线（碰到 store）和别的线画得不一样  → {"dat":["rgb(124, 132, 148)|1.6px|"],"other":["rgb(124, 132, 148)|1.6px|"]}
+FAIL [桌面] 线上的字不是带边框的小方块  → ["w_lookup","w_hash","w_lock","w_meta","w_done"]
+PASS [桌面] 每支箭头的尖都落在目标部件的轮廓上（8 条线）
+FAIL [手机] 不同种类的部件画成不同的形状（act / ext / gate / store）  → {"轮廓一样的":["act=ext","act=gate","act=store","ext=gate","ext=store","gate=store"],"探针":{"act":"0000000000111","ext":"0000000000111","gate":"0000000000111","store":"0000000000111"}}
+FAIL [手机] 读写数据的线（碰到 store）和别的线画得不一样  → {"dat":["rgb(124, 132, 148)|1.6px|"],"other":["rgb(124, 132, 148)|1.6px|"]}
+FAIL [手机] 线上的字不是带边框的小方块  → ["w_lookup","w_hash","w_lock","w_meta","w_done"]
+PASS [手机] 每支箭头的尖都落在目标部件的轮廓上（8 条线）
+交互自检 13 PASS / 6 FAIL；排版问题 0 条
+FAIL [桌面 · sched] 不同种类的部件画成不同的形状（store / act / gate / bg / ext / out）  → {"轮廓一样的":["store=act","store=gate","store=bg","store=ext","store=out","act=gate","act=bg","act=ext","act=out","gate=bg","gate=ext","gate=out","bg=ext","bg=out","ext=out"],"探针":{"store":"0000000000111","act":"0000000000111","gate":"0000000000111","bg":"0000000000111","ext":"0000000000111","out":"0000000000111"}}
+FAIL [桌面 · sched] 读写数据的线（碰到 store）和别的线画得不一样  → {"dat":["rgb(124, 132, 148)|1.6px|"],"other":["rgb(124, 132, 148)|1.6px|"]}
+FAIL [桌面 · sched] 线上的字不是带边框的小方块  → ["w_sub","w_rpc","w_hit","w_state","w_free"]
+PASS [桌面 · sched] 每支箭头的尖都落在目标部件的轮廓上（9 条线）
+FAIL [手机 · sched] 不同种类的部件画成不同的形状（store / act / gate / bg / ext / out）  → {"轮廓一样的":["store=act","store=gate","store=bg","store=ext","store=out","act=gate","act=bg","act=ext","act=out","gate=bg","gate=ext","gate=out","bg=ext","bg=out","ext=out"],"探针":{"store":"0000000000111","act":"0000000000111","gate":"0000000000111","bg":"0000000000111","ext":"0000000000111","out":"0000000000111"}}
+FAIL [手机 · sched] 读写数据的线（碰到 store）和别的线画得不一样  → {"dat":["rgb(124, 132, 148)|1.6px|"],"other":["rgb(124, 132, 148)|1.6px|"]}
+FAIL [手机 · sched] 线上的字不是带边框的小方块  → ["w_sub","w_rpc","w_hit","w_state","w_free"]
+PASS [手机 · sched] 每支箭头的尖都落在目标部件的轮廓上（9 条线）
+交互自检 15 PASS / 6 FAIL；排版问题 0 条
+FAIL [桌面 · xfer] 不同种类的部件画成不同的形状（ext / gate / act / bg / store）  → {"轮廓一样的":["ext=gate","ext=act","ext=bg","ext=store","gate=act","gate=bg","gate=store","act=bg","act=store","bg=store"],"探针":{"ext":"0000000000111","gate":"0000000000111","act":"0000000000111","bg":"0000000000111","store":"0000000000111"}}
+FAIL [桌面 · xfer] 读写数据的线（碰到 store）和别的线画得不一样  → {"dat":["rgb(124, 132, 148)|1.6px|"],"other":["rgb(124, 132, 148)|1.6px|"]}
+FAIL [桌面 · xfer] 线上的字不是带边框的小方块  → ["w_in","w_pick","w_enq","w_res","w_copy"]
+PASS [桌面 · xfer] 每支箭头的尖都落在目标部件的轮廓上（9 条线）
+FAIL [手机 · xfer] 不同种类的部件画成不同的形状（ext / gate / act / bg / store）  → {"轮廓一样的":["ext=gate","ext=act","ext=bg","ext=store","gate=act","gate=bg","gate=store","act=bg","act=store","bg=store"],"探针":{"ext":"0000000000111","gate":"0000000000111","act":"0000000000111","bg":"0000000000111","store":"0000000000111"}}
+FAIL [手机 · xfer] 读写数据的线（碰到 store）和别的线画得不一样  → {"dat":["rgb(124, 132, 148)|1.6px|"],"other":["rgb(124, 132, 148)|1.6px|"]}
+FAIL [手机 · xfer] 线上的字不是带边框的小方块  → ["w_in","w_pick","w_enq","w_res","w_copy"]
+PASS [手机 · xfer] 每支箭头的尖都落在目标部件的轮廓上（9 条线）
+交互自检 15 PASS / 6 FAIL；排版问题 0 条
+FAIL [桌面 · l1] 不同种类的部件画成不同的形状（ext / store / gate / bg）  → {"轮廓一样的":["ext=store","ext=gate","ext=bg","store=gate","store=bg","gate=bg"],"探针":{"ext":"0000000000111","store":"0000000000111","gate":"0000000000111","bg":"0000000000111"}}
+FAIL [桌面 · l1] 读写数据的线（碰到 store）和别的线画得不一样  → {"dat":["rgb(124, 132, 148)|1.6px|"],"other":["rgb(124, 132, 148)|1.6px|"]}
+FAIL [桌面 · l1] 线上的字不是带边框的小方块  → ["w_rsv","w_fin","w_rd","w_sub","w_rl"]
+PASS [桌面 · l1] 每支箭头的尖都落在目标部件的轮廓上（7 条线）
+FAIL [手机 · l1] 不同种类的部件画成不同的形状（ext / store / gate / bg）  → {"轮廓一样的":["ext=store","ext=gate","ext=bg","store=gate","store=bg","gate=bg"],"探针":{"ext":"0000000000111","store":"0000000000111","gate":"0000000000111","bg":"0000000000111"}}
+FAIL [手机 · l1] 读写数据的线（碰到 store）和别的线画得不一样  → {"dat":["rgb(124, 132, 148)|1.6px|"],"other":["rgb(124, 132, 148)|1.6px|"]}
+FAIL [手机 · l1] 线上的字不是带边框的小方块  → ["w_rsv","w_fin","w_rd","w_sub","w_rl"]
+PASS [手机 · l1] 每支箭头的尖都落在目标部件的轮廓上（7 条线）
+交互自检 15 PASS / 6 FAIL；排版问题 0 条

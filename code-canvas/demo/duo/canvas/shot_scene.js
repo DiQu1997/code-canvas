@@ -7,6 +7,7 @@
 //          ② 机械排版检查（线标签压框、线穿过别的框、框里放不下、字被截断）—— 打印成 LAYOUT 行
 //          ③ 固定 8 张截图（d1~d5 桌面，p1~p3 手机）；--steps 额外把每一步推演各截一张
 //          ④ 图上有「钻进去」时：真点一次，看是不是到了下层、下层是不是空页、能不能回来（多截 d6 / p4 两张）
+//          ⑥ 形状和线（见 shapes）：不同 kind 的框轮廓不同、读写数据的线和别的线不同、线标签不是小方框、箭头接在轮廓上
 //          ⑤ 每个节点打开后先查「量到的位置 = 点得中的位置」（见 geom）—— 这条是查舞台自己的，报 FAIL 不是内容的错
 //   --dsf2   按两倍屏幕密度跑（截图给人看时用；交互和 ⑤ 在两种密度下都该过）
 // 只在无头 Chromium 里跑：iOS Safari 的手势和渲染这里验不到。
@@ -66,6 +67,13 @@ async function layout(page, vp, where) {
       if (t && t.scrollHeight > t.clientHeight + 1) out.push('部件「' + id + '」框底那句话超过两行被截断');
       if (h && h.scrollWidth > h.clientWidth + 1) out.push('部件「' + id + '」的名字一行放不下');
     });
+    // 形状伸出框外的那一截（圆柱的盖和底、判断框的尖、外部框的竖杠、文档的波浪底）
+    parts.forEach(p => {
+      const b = p.querySelector(':scope > svg.psh .shb'); if (!b) return;
+      const r = R(b), pr = R(p);
+      parts.forEach(q => { if (q !== p && hit(r, R(q), 1)) out.push('部件「' + p.dataset.p + '」伸出框外的形状压到了部件「' + q.dataset.p + '」'); });
+      labels.forEach(l => { const lr = R(l); if (hit(lr, r, 2) && !hit(lr, pr, 2)) out.push('线标签「' + l.dataset.w + '」压在部件「' + p.dataset.p + '」伸出框外的形状上'); });
+    });
     fig.querySelectorAll('.wr').forEach(g => {
       const id = g.dataset.w, ends = s.ends[id] || [], p = g.querySelector('.wp'), L = p.getTotalLength(), m = p.getScreenCTM(), bad = {};
       for (let i = 1; i < 28; i++) {
@@ -77,6 +85,61 @@ async function layout(page, vp, where) {
     return out;
   });
   out.forEach(m => { const k = '[' + vp + '] ' + m; if (!lay.has(k)) lay.set(k, { vp, at: [] }); const a = lay.get(k).at; if (a.indexOf(where) < 0) a.push(where); });
+}
+// 形状和线：作者嫌「所有的都是一个小方块和简单的线条」。在主流程图层、没进推演时量：
+//   ① 不同种类（kind）的部件，轮廓真的不一样（在框外 / 框角上打一圈探针，看点落不落在画出来的形状里）
+//   ② 读写数据的线（碰到 store 的）和别的线，画出来不是同一个样子
+//   ③ 线上的字不是一个个带边框的小方块
+//   ④ 每支箭头的尖都正好落在目标部件的轮廓上（形状鼓出框外时，线要跟着接到轮廓上，不能扎进去或悬空）
+// 另外 layout() 里查：部件伸出框外的形状不压到别的部件、不被线标签压住
+const SHP_IN = `window.__shpIn = (p, x, y, edge) => {   // (x, y) 是部件框自己的坐标（左上角 = 0,0，未缩放）
+  const sv = p.querySelector(':scope > svg.psh');
+  if (sv) {
+    const pt = sv.createSVGPoint(); pt.x = x; pt.y = y;
+    return [...sv.querySelectorAll('.shb,.shx')].some(e => (!e.classList.contains('shx') && e.isPointInFill(pt)) || (edge && e.isPointInStroke(pt)));
+  }
+  const w = p.offsetWidth, h = p.offsetHeight, r = parseFloat(getComputedStyle(p).borderTopLeftRadius) || 0;
+  if (x < 0 || y < 0 || x > w || y > h) return false;
+  const cx = Math.min(Math.max(x, r), w - r), cy = Math.min(Math.max(y, r), h - r);
+  return (x - cx) * (x - cx) + (y - cy) * (y - cy) <= r * r + .01;
+};`;
+async function shapes(page, vp) {
+  await page.evaluate(SHP_IN);
+  const r = await page.evaluate(() => {
+    const fig = document.querySelector('.nf.cur > .card .scn'), s = window.__cv.scene.get(), out = { sig: {}, bad: [], wires: {}, lab: [], n: 0 };
+    if (!fig || !s) return null;
+    const inn = window.__shpIn, parts = [...fig.querySelectorAll('.pt')], kind = p => ([...p.classList].find(c => c.slice(0, 2) === 'k-') || 'k-act').slice(2), byId = {};
+    parts.forEach(p => {
+      byId[p.dataset.p] = p; const k = kind(p), w = p.offsetWidth, h = p.offsetHeight;
+      if (out.sig[k]) return;
+      const pr = [[-4.5, h / 2], [-5, h / 2], [w + 5, h / 2], [w / 2, -3], [w / 2, h + 3], [w / 4, h + 6], [2, 2], [w - 2, 2], [2, h - 2], [w - 2, h - 2], [3, h * .85], [w - 3, h * .15], [w / 2, h / 2]];
+      out.sig[k] = pr.map(q => inn(p, q[0], q[1], true) ? 1 : 0).join('');
+    });
+    fig.querySelectorAll('.wr').forEach(g => {
+      const e = s.ends[g.dataset.w] || [], dat = e.some(i => byId[i] && kind(byId[i]) === 'store'), wp = g.querySelector('.wp'), wb = g.querySelector('.wb');
+      const key = getComputedStyle(wp).stroke + '|' + getComputedStyle(wp).strokeWidth + '|' + (wb && +getComputedStyle(wb).opacity > 0 ? 'pipe' : '');
+      (out.wires[dat ? 'dat' : 'other'] = out.wires[dat ? 'dat' : 'other'] || new Set()).add(key);
+      if (!e[1] || e[0] === e[1] || !byId[e[1]]) return;
+      // 箭头尖 = 多边形第一个点；离开目标的方向 = 尖 → 缺口（第三个点），老样式没缺口就用底边中点
+      const P = g.querySelector('.wa').points, tip = P.getItem(0), back = P.numberOfItems >= 4 ? P.getItem(2) : { x: (P.getItem(1).x + P.getItem(2).x) / 2, y: (P.getItem(1).y + P.getItem(2).y) / 2 };
+      let nx = back.x - tip.x, ny = back.y - tip.y; const L = Math.hypot(nx, ny) || 1; nx /= L; ny /= L;
+      const t = byId[e[1]], lx = tip.x - t.offsetLeft, ly = tip.y - t.offsetTop;
+      let touch = false; for (let d = 0; d <= 3; d += .5) if (inn(t, lx - nx * d, ly - ny * d, true)) { touch = true; break; }
+      const deep = inn(t, lx + nx * 3, ly + ny * 3, false);
+      out.n++;
+      if (!touch || deep) out.bad.push(g.dataset.w + (touch ? '：箭头尖往外 3px 还在「' + e[1] + '」的形状里（扎进去了）' : '：箭头尖离「' + e[1] + '」的轮廓超过 3px（悬空）'));
+    });
+    out.wires = { dat: [...(out.wires.dat || [])], other: [...(out.wires.other || [])] };
+    fig.querySelectorAll('.wl').forEach(l => { const cs = getComputedStyle(l), a = (cs.borderTopColor.match(/[\d.]+/g) || []).map(Number); if (parseFloat(cs.borderTopWidth) > 0 && (a.length < 4 || a[3] > 0)) out.lab.push(l.dataset.w); });
+    return out;
+  });
+  if (!r) return;
+  const ks = Object.keys(r.sig), same = [];
+  ks.forEach((a, i) => ks.slice(i + 1).forEach(b => { if (r.sig[a] === r.sig[b]) same.push(a + '=' + b); }));
+  if (ks.length > 1) ok(same.length === 0, '[' + vp + '] 不同种类的部件画成不同的形状（' + ks.join(' / ') + '）', { 轮廓一样的: same, 探针: r.sig });
+  if (r.wires.dat.length && r.wires.other.length) ok(!r.wires.dat.some(k => r.wires.other.indexOf(k) >= 0), '[' + vp + '] 读写数据的线（碰到 store）和别的线画得不一样', r.wires);
+  ok(r.lab.length === 0, '[' + vp + '] 线上的字不是带边框的小方块', r.lab.slice(0, 5));
+  if (r.n) ok(r.bad.length === 0, '[' + vp + '] 每支箭头的尖都落在目标部件的轮廓上（' + r.n + ' 条线）', r.bad.slice(0, 4));
 }
 async function allLayouts(page, tag, s) {
   for (const l of ['main', 'why', 'trap']) { await page.evaluate(x => window.__cv.scene.lens(x), l); await page.waitForTimeout(60); await layout(page, tag, ({ main: '主流程', why: '为什么', trap: '易混点' })[l] + '图层'); }
@@ -216,6 +279,7 @@ async function desktop(browser) {
   ok(f && pl && f.x >= 0 && f.r <= 1440 && f.y >= 48 && f.b <= pl.y + 1, '[桌面] 整张机器图在推演条上方、一屏看全', { fig: f, play: pl });
   await shot(page, 'd1-overview');
   await allLayouts(page, tg('桌面'), s);
+  await shapes(page, '桌面');
   if (CHECK) { ok(errs.length === 0, '[桌面] 没有 JS 报错', errs.slice(0, 3)); await ctx.close(); return; }
 
   await page.click('#play [data-lens="why"]'); await page.waitForTimeout(250);
@@ -283,6 +347,7 @@ async function phone(browser) {
   ok(pl && pl.x >= 0 && pl.r <= 390 && pl.b <= 844, '[手机] 推演条不出屏', pl);
   await shot(page, 'p1-overview');
   await allLayouts(page, tg('手机'), s);
+  await shapes(page, '手机');
   if (CHECK) { ok(errs.length === 0, '[手机] 没有 JS 报错', errs.slice(0, 3)); await ctx.close(); return; }
 
   const parts = s.ids.filter(i => !s.ends[i]);
