@@ -83,16 +83,17 @@ check("the markdown shows the earlier findings, the check and the resolution", "
 
 
 # the loop: a finding the second reading says is still open goes round again; nits alone stop the loop
-def run_loop(readings, start=0, grow=0, status="fixed", trim_to=None):
+def run_loop(readings, start=0, grow=0, status="fixed", trim_to=None, scope=None):
     """Drive review.main() with canned readers. `readings` is the list of reader answers, in order.
     The canvas starts with `start` cards and the fake fixer adds `grow`; it reports every finding as `status`."""
     with tempfile.TemporaryDirectory() as td:
         work = Path(td)
         for n in ("research.json", "zoom.json", "scene.json", "zoom.data.json"):
-            (work / n).write_text(json.dumps({"audience": "新手", "cards": [{"id": i} for i in range(start)]}), encoding="utf-8")
+            (work / n).write_text(json.dumps({"audience": "新手", "cards": [{"id": i} for i in range(start)], "scope": scope or {}}), encoding="utf-8")
         calls = {"read": 0, "fix": 0}
 
-        def fake_read(canvas, ask, audience, model, zoom=False, previous=None, round_no=1):
+        def fake_read(canvas, ask, audience, model, zoom=False, previous=None, round_no=1, scope=""):
+            calls["reader_scope"] = scope
             d = json.loads(json.dumps(readings[calls["read"]]))
             calls["read"] += 1
             for i, f in enumerate(d["findings"], 1):
@@ -100,6 +101,7 @@ def run_loop(readings, start=0, grow=0, status="fixed", trim_to=None):
             return d, 1.0
 
         def fake_agent(prompt, cwd, model, tools="r", add_dirs=(), timeout=0, cli=None):
+            calls["fixer_saw_scope"] = "读者本人确认过" in prompt
             if "预算是" in prompt and "裁到" in prompt:   # the trim step
                 calls["trim"] = calls.get("trim", 0) + 1
                 if trim_to is not None:
@@ -133,14 +135,14 @@ import contextlib, io  # noqa: E402
 quiet = contextlib.redirect_stdout(io.StringIO())
 with quiet:
     rc, calls, r = run_loop([{"retell": [], "findings": [finding("", sev="minor"), finding("", sev="minor")]}])
-check("only nits: nothing is sent back and nobody reads twice", rc == 0 and calls == {"read": 1, "fix": 0} and r["rounds"][0]["todo"] == 0)
+check("only nits: nothing is sent back and nobody reads twice", rc == 0 and (calls["read"], calls["fix"]) == (1, 0) and r["rounds"][0]["todo"] == 0)
 
 with quiet:
     rc, calls, r = run_loop([
         {"retell": [], "findings": [finding("", sev="misleads"), finding("", sev="minor")]},
         {"retell": [], "findings": [finding("", sev="minor")], "previous": [{"id": "r1-1", "resolved": True, "note": "ok"}]}])
 check("one serious finding, solved: one round of fixes, two readings, then stop on nits",
-      calls == {"read": 2, "fix": 1} and r["rounds"][0]["resolved"] == 1 and r["rounds"][1]["todo"] == 0)
+      (calls["read"], calls["fix"]) == (2, 1) and r["rounds"][0]["resolved"] == 1 and r["rounds"][1]["todo"] == 0)
 
 with quiet:
     rc, calls, r = run_loop([
@@ -148,7 +150,7 @@ with quiet:
         {"retell": [], "findings": [finding("", sev="blocks")], "previous": [{"id": "r1-1", "resolved": False, "note": "还有两处没改"}]},
         {"retell": [], "findings": [finding("", sev="misleads")], "previous": [{"id": "r1-1", "resolved": True, "note": "ok"}, {"id": "r2-1", "resolved": True, "note": "ok"}]}])
 check("a finding still open goes round again together with the new serious one",
-      calls == {"read": 3, "fix": 2} and r["rounds"][0]["still_open"] == ["r1-1"] and r["rounds"][1]["todo"] == 2 and r["rounds"][1]["carried_over"] == 1)
+      (calls["read"], calls["fix"]) == (3, 2) and r["rounds"][0]["still_open"] == ["r1-1"] and r["rounds"][1]["todo"] == 2 and r["rounds"][1]["carried_over"] == 1)
 check("after two rounds it stops and says what is left", r["rounds"][-1]["round"] == "left" and r["rounds"][-1]["serious"] == ["r3-1"])
 check("the cost of every agent is added up", r["cost_usd"] == 3 * 1.0 + 2 * 2.0)
 
@@ -168,6 +170,14 @@ check("a canvas already over the budget may not grow at all", r["cards_now"] == 
 with quiet:
     rc, calls, r = run_loop(one, start=45, grow=0, status="descoped")
 check("descoped is a resolution: the question is answered by saying the canvas does not cover it", r["first"] == "descoped" and r["rounds"][0]["resolutions"]["descoped"] == 1)
+
+# the scope the reader confirmed at the checkpoint reaches the zero-context reader and the fixers
+with quiet:
+    rc, calls, r = run_loop(one, scope={"confirmed": True, "covers": "RadixCache", "not_covered": ["Rust 实现的内部"], "rulings": ["只讲参考实现"]})
+check("a confirmed scope is handed to the reader and the fixers", "不讲：Rust 实现的内部" in calls["reader_scope"] and "他的原话：只讲参考实现" in calls["reader_scope"] and calls["fixer_saw_scope"])
+with quiet:
+    rc, calls, r = run_loop(one, scope={"covers": "RadixCache", "not_covered": ["Rust 实现的内部"]})
+check("a scope nobody confirmed is not presented as the reader's decision", calls["reader_scope"] == "" and not calls["fixer_saw_scope"])
 
 # text has a budget too: what a script can measure becomes a finding without anyone reading
 with tempfile.TemporaryDirectory() as td:

@@ -73,6 +73,9 @@
 }
 ```
 
+- `scope` 由读者本人确认：调研核过之后，hub 会停下来把 `scope` 给读者看（`scope_gate.py`）。他确认，`scope.confirmed` 记为 true；
+  他写了裁决（改讲别的 / 不讲某件事），一个调研 agent 按它改这份文件，原话记进 `scope.rulings`。这两个字段不用你写。
+  所以 `covers` / `default_path` / `not_covered` 要写得让一个没读过代码的人能据此拍板：讲的是哪份、线上跑的是哪份、差在哪。
 - `shape.kind`：`flow` 一个东西穿过系统被加工 · `lifecycle` 一个东西被创建、改变状态、销毁 ·
   `loop` 系统自己一拍一拍地转 · `operation` 把一次调用剖开 · `transform` 一个值被逐步加工 ·
   `structure` 一个数据结构和对它做的操作。常见两种叠加，写主的那种，`why` 里说另一种在哪交汇。

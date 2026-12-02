@@ -63,7 +63,7 @@ FIX_RESEARCH = """阅读 {skill}/research-spec.md。你是调研方。调研文�
 读者的提问是：
 
   {ask}
-
+{scope}
 每条先判断：**把它查清，是不是回答这个提问所必需的？**
 - 是 → 回到代码里查清，更新 research.json：补函数、补机制、补预测、改掉错的地方、把核查者查到的事实写进去。
   只有真的读完了相关代码才算查清；读了一半就把结论写成事实，比不写更糟。
@@ -82,7 +82,7 @@ TRIM = """阅读 {skill}/zoom-spec.md 和 {skill}/scene-spec.md。你是呈现�
 调研是 {work}/research.json，仓库在当前目录。读者的提问是：
 
   {ask}
-
+{scope}
 这张画布有 {cards} 张卡，预算是 {budget} 张。它太大了：读者要读的东西越多，越找不到他问的那件事。把它裁到 {budget} 张以内。
 
 先定主线：回答这个提问**必须**有的卡是哪些——主角经过的、做决定或改状态的函数。然后按这个顺序裁：
@@ -100,7 +100,7 @@ FIX_PRESENT = """阅读 {skill}/zoom-spec.md 和 {skill}/scene-spec.md。你是�
 调研是 {work}/research.json（调研方刚按问题清单补过，以它为准），仓库在当前目录。读者的提问是：
 
   {ask}
-
+{scope}
 读者和核查者交回了问题。下面是要你处理的：
 
 {items}
@@ -200,6 +200,20 @@ def guarded(files, run, ok) -> bool:
     return good
 
 
+def confirmed_scope(research_json: Path) -> str:
+    """The scope as the reader confirmed it at the checkpoint, as text for the reader and the fixers; '' if nobody confirmed."""
+    try:
+        sc = json.loads(research_json.read_text(encoding="utf-8")).get("scope") or {}
+    except (OSError, ValueError):
+        return ""
+    if not sc.get("confirmed"):
+        return ""
+    L = ["  讲：" + str(sc.get("covers") or "")]
+    L += ["  不讲：" + str(x) for x in sc.get("not_covered") or []]
+    L += ["  他的原话：" + str(x) for x in sc.get("rulings") or []]
+    return "\n".join(L)
+
+
 def card_count(zoom_json: Path) -> int:
     try:
         return len(json.loads(zoom_json.read_text(encoding="utf-8")).get("cards") or [])
@@ -260,6 +274,9 @@ def main() -> int:
         print("画布构建不过，没法检查")
         return 1
     audience = str(json.loads(rj.read_text(encoding="utf-8")).get("audience") or "有经验的工程师")
+    confirmed = confirmed_scope(rj)          # what the reader himself agreed the canvas covers and does not
+    for_agents = ("\n范围是读者本人确认过的，照它办——落在“不讲”里的追问一律答“这张图不讲”（descoped / 删掉），不要补：\n\n"
+                  + confirmed + "\n") if confirmed else ""
     costs = {}
 
     # a canvas over its budget is cut back to the main line before anyone reads it: a smaller canvas answers
@@ -272,7 +289,7 @@ def main() -> int:
             tp.unlink()
 
         def cut():
-            _, costs["trim"] = agent_cli.run(TRIM.format(skill=HERE, work=work, ask=a.ask, cards=n0, budget=CARD_BUDGET),
+            _, costs["trim"] = agent_cli.run(TRIM.format(skill=HERE, work=work, ask=a.ask, scope=for_agents, cards=n0, budget=CARD_BUDGET),
                                              repo, a.model, tools=None, add_dirs=[work, HERE], timeout=3000)
         if guarded([zj, sj], cut, lambda: tool_ok(build, repo) and card_count(zj) <= CARD_BUDGET):
             trim = {"cards": [n0, card_count(zj)]}
@@ -287,7 +304,7 @@ def main() -> int:
 
     # the reader
     try:
-        d, costs["reader"] = reader_check.read(data, a.ask, audience, a.model, zoom=True)
+        d, costs["reader"] = reader_check.read(data, a.ask, audience, a.model, zoom=True, scope=confirmed)
     except (ValueError, RuntimeError) as e:
         print("读者没交回清单：", e)
         return 1
@@ -333,7 +350,7 @@ def main() -> int:
 
             def edit():
                 _, costs["research_fix%d" % n] = agent_cli.run(
-                    FIX_RESEARCH.format(skill=HERE, work=work, ask=a.ask, items="\n".join(item_text(f) for f in for_research)),
+                    FIX_RESEARCH.format(skill=HERE, work=work, ask=a.ask, scope=for_agents, items="\n".join(item_text(f) for f in for_research)),
                     repo, a.model, tools=None, add_dirs=[work, HERE], timeout=2400)
             if guarded([rj], edit, lambda: tool_ok([HERE / "check_research.py", rj, "--repo", repo], repo)):
                 res = load_resolutions(rp, repo)
@@ -357,7 +374,7 @@ def main() -> int:
 
         def edit():
             _, costs["present_fix%d" % n] = agent_cli.run(
-                FIX_PRESENT.format(skill=HERE, work=work, ask=a.ask, cards=before, cap=cap, budget=CARD_BUDGET,
+                FIX_PRESENT.format(skill=HERE, work=work, ask=a.ask, scope=for_agents, cards=before, cap=cap, budget=CARD_BUDGET,
                                    items="\n".join(item_text(f) for f in todo)),
                 repo, a.model, tools=None, add_dirs=[work, HERE], timeout=3000)
         if guarded([zj, sj], edit, lambda: tool_ok(build, repo) and within(cap)):
@@ -375,7 +392,7 @@ def main() -> int:
 
         # the reader again: was each one really solved, and what is new
         try:
-            nxt, costs["reader%d" % (n + 1)] = reader_check.read(data, a.ask, audience, a.model, zoom=True, previous=todo, round_no=n + 1)
+            nxt, costs["reader%d" % (n + 1)] = reader_check.read(data, a.ask, audience, a.model, zoom=True, previous=todo, round_no=n + 1, scope=confirmed)
         except (ValueError, RuntimeError) as e:
             print("reading after round {} failed: {}".format(n, str(e)[:300]))
             break
