@@ -1070,7 +1070,14 @@ textarea{width:100%;box-sizing:border-box;font:inherit;min-height:96px;border:2p
 .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
 button{font:inherit;font-weight:600;border-radius:12px;padding:11px 18px;border:2px solid #56b497;background:#56b497;color:#fff;cursor:pointer}
 button.alt{background:#fff;color:#1f2328;border-color:#d6d3c8}button.no{background:#fff;color:#cf222e;border-color:#f1c0c0;margin-left:auto}
-.msg{margin-top:12px;color:#5b6470;font-size:14px}.rul{color:#9a6700}
+.msg{margin-top:8px;color:#5b6470;font-size:14px}.rul{color:#9a6700}
+.wrap{padding-bottom:240px}
+.act{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:2px solid #d6d3c8;padding:10px 16px calc(10px + env(safe-area-inset-bottom,0px))}
+.act .in{max-width:680px;margin:0 auto}.act textarea{min-height:54px}
+.act .row{gap:8px;flex-wrap:nowrap;margin-top:8px}.act button{padding:10px 12px;font-size:15px;white-space:nowrap}
+.fold{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
+.fold.open{display:block}.more{font:inherit;font-size:13px;font-weight:400;color:#0969da;background:none;border:0;padding:4px 0 0;cursor:pointer}
+.brief{font-size:17px;font-weight:600}
 """
 
 
@@ -1089,11 +1096,13 @@ def scope_page(job_id: str) -> str:
     mods = [m.get("name", "") for m in r.get("modules") or []]
     oq = [q.get("q", "") for q in r.get("open_questions") or []]
     rul = sc.get("rulings") or []
-    form = ("""<div class=box><h2>要改的话写在这里（不改就留空）</h2>
-<textarea id=note placeholder="比如：改讲线上默认运行的那份实现 / 不要讲 XX / 我其实更关心 YY"></textarea>
+    form = ("""<div class=act><div class=in>
+<textarea id=note placeholder="要改就写在这里：改讲 XX / 不要讲 XX / 我更关心 XX（不改就留空）"></textarea>
 <div class=row><button id=ok>就按这个范围</button><button id=chg class=alt>按我写的改</button><button id=no class=no>取消任务</button></div>
-<div class=msg id=msg></div></div>
+<div class=msg id=msg></div></div></div>
 <script>
+document.querySelectorAll('.fold').forEach(e=>{if(e.scrollHeight>e.clientHeight+4){const b=document.createElement('button');b.className='more';b.textContent='展开全文';
+  b.onclick=()=>{e.classList.toggle('open');b.textContent=e.classList.contains('open')?'收起':'展开全文'};e.after(b)}});
 const send=async(decision,note)=>{const m=document.getElementById('msg');m.textContent='提交中…';
   const r=await(await fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({decision,note})})).json();
   m.textContent=r.ok?(decision==='cancel'?'已取消。':note?'收到。调研方正在按你的话改，改完会再请你看一眼（几分钟后刷新本页）。':'已确认，开始生成画布。'):('没提交成功：'+r.error);
@@ -1108,14 +1117,16 @@ document.getElementById('no').onclick=()=>confirm('取消这个生成任务？')
     return ("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
             "<title>确认范围 · {name}</title><style>{css}</style><div class=wrap>"
             "<h1>这张图打算这样讲，对吗？</h1><div class=q>你问的是：{ask}</div>"
-            "<div class=box><h2>讲什么</h2>{covers}</div>"
-            "<div class='box def'><h2>线上默认实际运行的是什么</h2>{default}</div>"
+            "{brief}"
+            "<div class=box><h2>讲什么</h2><div class=fold>{covers}</div></div>"
+            "<div class='box def'><h2>线上默认实际运行的是什么</h2><div class=fold>{default}</div></div>"
             "<div class=box><h2>不讲什么</h2>{notc}</div>"
             "<div class=box><h2>主角和讲法</h2>{prot}<div class=q>{shape}</div></div>"
             "<div class=box><h2>会出现的部件</h2>{mods}</div>"
             "<div class=box><h2>调研没查清的事（画布不会把它们当事实写）</h2>{oq}</div>"
             "{rul}{warn}{form}</div>").format(
                 name=esc(meta.get("name", "")), css=SCOPE_CSS, ask=esc(meta.get("ask", "")),
+                brief=("<div class=box><h2>一句话</h2><div class=brief>{}</div></div>".format(esc(sc["brief"]))) if sc.get("brief") else "",
                 covers=esc(sc.get("covers", "")), default=esc(sc.get("default_path", "")), notc=li(sc.get("not_covered") or []),
                 prot=esc((r.get("protagonist") or {}).get("what", "")),
                 shape=esc("{} · {}".format((r.get("shape") or {}).get("kind", ""), (r.get("shape") or {}).get("why", ""))),

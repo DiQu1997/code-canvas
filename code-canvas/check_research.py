@@ -82,6 +82,13 @@ def check(d: dict, repo: Path, R: Report) -> None:
         if not filled(sc.get(k)):
             R.e("scope.{}: 必填".format(k))
     refs("scope", sc.get("refs"))
+    if not filled(sc.get("brief")):
+        R.w("scope.brief: 没写——确认页最上面给读者看的那一句话")
+    elif len(str(sc["brief"])) > 120:
+        R.e("scope.brief: {} 字，上限 120——读者在手机上靠这一句决定点不点确认".format(len(str(sc["brief"]))))
+    for i, x in enumerate(sc.get("not_covered") or []):
+        if len(str(x)) > 60:
+            R.w("scope.not_covered[{}]: {} 字——一句话说完（≤ 60），细节不用写".format(i, len(str(x))))
 
     sh = d.get("shape") or {}
     if sh.get("kind") not in SHAPES:
