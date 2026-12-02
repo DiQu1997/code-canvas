@@ -83,12 +83,13 @@ check("the markdown shows the earlier findings, the check and the resolution", "
 
 
 # the loop: a finding the second reading says is still open goes round again; nits alone stop the loop
-def run_loop(readings):
-    """Drive review.main() with canned readers. `readings` is the list of reader answers, in order."""
+def run_loop(readings, start=0, grow=0, status="fixed"):
+    """Drive review.main() with canned readers. `readings` is the list of reader answers, in order.
+    The canvas starts with `start` cards and the fake fixer adds `grow`; it reports every finding as `status`."""
     with tempfile.TemporaryDirectory() as td:
         work = Path(td)
         for n in ("research.json", "zoom.json", "scene.json", "zoom.data.json"):
-            (work / n).write_text(json.dumps({"audience": "新手"}), encoding="utf-8")
+            (work / n).write_text(json.dumps({"audience": "新手", "cards": [{"id": i} for i in range(start)]}), encoding="utf-8")
         calls = {"read": 0, "fix": 0}
 
         def fake_read(canvas, ask, audience, model, zoom=False, previous=None, round_no=1):
@@ -101,7 +102,11 @@ def run_loop(readings):
         def fake_agent(prompt, cwd, model, tools="r", add_dirs=(), timeout=0, cli=None):
             calls["fix"] += 1
             ids = [l.split("（")[0][2:] for l in prompt.split("\n") if l.startswith("- r")]
-            (work / "resolutions.present.json").write_text(json.dumps([{"id": i, "status": "fixed", "note": "改了"} for i in ids]), encoding="utf-8")
+            (work / "resolutions.present.json").write_text(json.dumps([{"id": i, "status": status, "note": "改了"} for i in ids]), encoding="utf-8")
+            if grow:
+                z = json.loads((work / "zoom.json").read_text(encoding="utf-8"))
+                z["cards"] += [{"id": "new%d" % k} for k in range(grow)]
+                (work / "zoom.json").write_text(json.dumps(z), encoding="utf-8")
             return "DONE", 2.0
         saved = (reader_check.read, agent_cli.run, review.run_check, review.tool_ok, sys.argv)
         reader_check.read, agent_cli.run, review.run_check, review.tool_ok = fake_read, fake_agent, lambda *x: 0.0, lambda *x: True
@@ -110,7 +115,10 @@ def run_loop(readings):
             rc = review.main()
         finally:
             reader_check.read, agent_cli.run, review.run_check, review.tool_ok, sys.argv = saved
-        return rc, calls, json.loads((work / "review.json").read_text(encoding="utf-8"))
+        r = json.loads((work / "review.json").read_text(encoding="utf-8"))
+        r["cards_now"] = review.card_count(work / "zoom.json")
+        r["first"] = json.loads((work / "findings.json").read_text(encoding="utf-8"))["findings"][0].get("resolution", {}).get("status")
+        return rc, calls, r
 
 
 import contextlib, io  # noqa: E402
@@ -135,5 +143,22 @@ check("a finding still open goes round again together with the new serious one",
       calls == {"read": 3, "fix": 2} and r["rounds"][0]["still_open"] == ["r1-1"] and r["rounds"][1]["todo"] == 2 and r["rounds"][1]["carried_over"] == 1)
 check("after two rounds it stops and says what is left", r["rounds"][-1]["round"] == "left" and r["rounds"][-1]["serious"] == ["r3-1"])
 check("the cost of every agent is added up", r["cost_usd"] == 3 * 1.0 + 2 * 2.0)
+
+
+# the budget: a fix may not push the canvas past 30 cards, and one already past it may not grow at all
+one = [{"retell": [], "findings": [finding("", sev="misleads")]},
+       {"retell": [], "findings": [], "previous": [{"id": "r1-1", "resolved": True, "note": "ok"}]}]
+with quiet:
+    rc, calls, r = run_loop(one, start=28, grow=2)
+check("a fix that stays within the budget is kept", r["cards_now"] == 30 and r["first"] == "fixed" and r["rounds"][0]["cards"] == [28, 30])
+with quiet:
+    rc, calls, r = run_loop(one, start=28, grow=3)
+check("a fix that goes over the budget is rolled back and its findings stay unaddressed", r["cards_now"] == 28 and r["first"] == "unaddressed")
+with quiet:
+    rc, calls, r = run_loop(one, start=45, grow=1)
+check("a canvas already over the budget may not grow at all", r["cards_now"] == 45 and r["first"] == "unaddressed")
+with quiet:
+    rc, calls, r = run_loop(one, start=45, grow=0, status="descoped")
+check("descoped is a resolution: the question is answered by saying the canvas does not cover it", r["first"] == "descoped" and r["rounds"][0]["resolutions"]["descoped"] == 1)
 
 sys.exit(1 if FAILS else 0)

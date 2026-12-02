@@ -86,6 +86,8 @@ def validate(spec, R):
     if not j:
         R.w("meta.judgment missing (scope/shape/protagonist/parts/cut)")
     mods = spec.get("modules") or []
+    if len(spec.get("cards") or []) > 30:
+        R.w("{} cards — the budget is 10–30; drop a side branch or split the canvas in two".format(len(spec["cards"])))
     if not mods:
         R.e("no modules")
     ids = [m.get("id") for m in mods]
