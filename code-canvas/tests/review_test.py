@@ -169,6 +169,15 @@ with quiet:
     rc, calls, r = run_loop(one, start=45, grow=0, status="descoped")
 check("descoped is a resolution: the question is answered by saying the canvas does not cover it", r["first"] == "descoped" and r["rounds"][0]["resolutions"]["descoped"] == 1)
 
+# text has a budget too: what a script can measure becomes a finding without anyone reading
+with tempfile.TemporaryDirectory() as td:
+    zf = Path(td) / "zoom.json"
+    zf.write_text(json.dumps({"meta": {"scope_note": "讲" * 301, "overview": ["【范围】" + "讲" * 301, "短", "长" * 451]}}), encoding="utf-8")
+    m = review.mechanical(zf, 1)
+    check("a scope note or an overview paragraph past its length becomes a finding", [f["where"] for f in m] == ["meta.scope_note", "meta.overview 第 3 段"] and m[0]["id"] == "m1-1" and reader_check.clean({"findings": m}) == [])
+    zf.write_text(json.dumps({"meta": {"scope_note": "讲" * 300, "overview": ["短"]}}), encoding="utf-8")
+    check("text within its length raises nothing", review.mechanical(zf, 1) == [])
+
 # a canvas over the budget is cut back before anyone reads it
 with quiet:
     rc, calls, r = run_loop(one, start=45, trim_to=28)
