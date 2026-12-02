@@ -713,7 +713,7 @@ def spawn_generate(src: dict, ask: str, name: str, preview: bool = False,
                 "调研缺了你需要的东西才去读别的代码，并把缺了什么记进 meta.judgment.research_gaps。"
                 "调研的 open_questions 和 scope.not_covered 是没查清、不讲的事：画布不能把它们当事实写，也不要为它们开卡；"
                 "需要提到时明说'没核对'或'这张图不讲'。全图不超过 30 张卡（zoom-spec 的预算）：宁可少讲一条支线，也不要超。"
-                "把调研的 scope（讲的是哪份代码、线上默认实际运行的是什么）写成一两句放进 meta.scope_note——"
+                "把调研的 scope（讲的是哪份代码、线上默认实际运行的是什么）写成一两句（不超过 300 字）放进 meta.scope_note——"
                 "它会显示在画布说明的最前面；构建脚本缺这一项报 ERROR。\n").format(skill=SKILL_DIR, wr=wr)
         tail = ("交付（都在 {work}/）：\n"
                 "1. zoom.json —— 模块、通道、每个模块的内部结构、函数卡；每张超过 12 行的卡带英文伪代码 steps + omitted。\n"

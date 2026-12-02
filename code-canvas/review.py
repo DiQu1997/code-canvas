@@ -207,6 +207,33 @@ def card_count(zoom_json: Path) -> int:
         return 0
 
 
+NOTE_MAX, PARA_MAX = 300, 450
+
+
+def mechanical(zoom_json: Path, n: int) -> list:
+    """Findings a script can see without reading: text that has grown past what a reader takes in on the first screen.
+    Cards have a budget; without one for the text, what is cut from the cards moves into the scope note."""
+    try:
+        meta = json.loads(zoom_json.read_text(encoding="utf-8")).get("meta") or {}
+    except (OSError, ValueError):
+        return []
+    out = []
+    note = str(meta.get("scope_note") or "")
+    if len(note) > NOTE_MAX:
+        out.append({"where": "meta.scope_note", "kind": "scope", "quote": note[:60] + "…", "owner": "presentation", "severity": "blocks",
+                    "problem": "范围说明有 {} 字。它是读者最先看到的一段，应该一两句话说完：这张图讲哪份代码、线上默认实际运行的是什么、不讲什么。".format(len(note)),
+                    "needs": "压到 {} 字以内。细节（哪些配置下用哪个实现、各自的差别）挪到对应模块的说明里；和读者的提问无关的，删掉。".format(NOTE_MAX)})
+    ov = meta.get("overview") or []
+    for i, p in enumerate(ov if isinstance(ov, list) else [ov]):
+        if len(str(p)) > PARA_MAX and not str(p).startswith("【范围】"):
+            out.append({"where": "meta.overview 第 {} 段".format(i + 1), "kind": "gap", "quote": str(p)[:60] + "…", "owner": "presentation", "severity": "blocks",
+                        "problem": "这一段有 {} 字，读者在第一屏读不完。".format(len(str(p))),
+                        "needs": "压到 {} 字以内，或拆成两段；细节挪到对应的模块或卡。".format(PARA_MAX)})
+    for k, f in enumerate(out, 1):
+        f["id"] = "m{}-{}".format(n, k)
+    return out
+
+
 def tool_ok(args, cwd) -> bool:
     r = subprocess.run([sys.executable] + [str(x) for x in args], cwd=str(cwd), stdout=subprocess.PIPE,
                        stderr=subprocess.STDOUT, universal_newlines=True)
@@ -221,6 +248,7 @@ def main() -> int:
     ap.add_argument("--repo", type=Path, required=True)
     ap.add_argument("--ask", required=True)
     ap.add_argument("--model", default="claude-opus-5-5")
+    ap.add_argument("--rounds", type=int, default=MAX_ROUNDS, help="how many rounds of fixes at most")
     a = ap.parse_args()
     work, repo = a.work.resolve(), a.repo.resolve()
     rj, zj, sj, data = work / "research.json", work / "zoom.json", work / "scene.json", work / "zoom.data.json"
@@ -268,7 +296,12 @@ def main() -> int:
     serious = lambda f: f["severity"] != "minor" or (f.get("check") or {}).get("verdict") in ("canvas_wrong", "canvas_right")
     sev = lambda fs: {s: sum(1 for f in fs if f["severity"] == s) for s in reader_check.SEVERITY}
 
-    for n in range(1, MAX_ROUNDS + 1):
+    for n in range(1, a.rounds + 1):
+        mech = mechanical(zj, n)
+        if mech:
+            fresh = fresh + mech
+            if n == 1:
+                d["findings"] = fresh
         # the checker rules on what the reader could only suspect
         try:
             costs["checker%d" % n] = run_check(fresh, data, repo, a.model)

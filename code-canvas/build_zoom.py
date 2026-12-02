@@ -295,6 +295,8 @@ def main():
         note = str(meta.get("scope_note") or "").strip()
         if not note:
             R.e("meta.scope_note missing: one or two sentences from the research's scope (what this covers, what runs by default)")
+        elif len(note) > 300:
+            R.w("meta.scope_note is {} chars — one or two sentences (≤ 300); details belong in a module's info".format(len(note)))
         else:
             ov = meta.get("overview") or []
             ov = ov if isinstance(ov, list) else [ov]
