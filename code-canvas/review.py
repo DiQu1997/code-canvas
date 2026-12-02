@@ -11,7 +11,9 @@ review.py --work <工作目录> --repo <仓库根> --ask "读者的原话" [--mo
   5. 读者复核：上一轮每条是否真的解决，再列新问题                → findings2.json
   6. 还有没改干净的、或者新的严重问题：再走一遍 2–5（最多两轮）。只剩小瑕疵就停  → review.json
 
-每条问题都有下落（resolution）：fixed 改了 / rebutted 用代码依据反驳 / wontfix 说明理由不改 / unaddressed 没人管。
+每条问题都有下落（resolution）：fixed 改了 / rebutted 用代码依据反驳 / wontfix 说明理由不改 /
+descoped 明确不讲并删掉相关说法 / unaddressed 没人管。
+读者追问范围之外的事，由调研方决定：查清，或者明确不讲——不靠往画布上补卡来应付。修改不许让卡片数越过预算。
 改坏了（闸门或构建不过）就恢复改之前的文件。每个 agent 都是新起的，只读交接文件和它需要的那几行代码。
 exit 0：检查跑完（不管发现多少问题）；1：参数错或读者没交回清单。
 """
@@ -30,7 +32,8 @@ from check_refs import ref_ok
 HERE = Path(__file__).resolve().parent
 print = functools.partial(print, flush=True)   # progress goes to the job log as it happens
 VERDICTS = ("canvas_wrong", "canvas_right", "cannot_tell")
-STATUSES = ("fixed", "rebutted", "wontfix")
+STATUSES = ("fixed", "rebutted", "wontfix", "descoped")
+CARD_BUDGET = 30   # zoom-spec：全图 10–30 张卡。修改不许让画布越过它；已经越过的，不许再长
 MAX_ROUNDS = 2   # 改一轮、复核；还有严重问题或没改干净的，再改一轮
 
 CHECK = """你是核查者。当前目录是仓库。一位只看得到画布、看不到仓库的读者，对画布里的几处说法起了疑心；
@@ -56,12 +59,22 @@ FIX_RESEARCH = """阅读 {skill}/research-spec.md。你是调研方。调研文�
 
 {items}
 
-逐条回到代码里查清，更新 research.json：补函数、补机制、补预测、改掉错的地方、把核查者查到的事实写进去。
+读者的提问是：
+
+  {ask}
+
+每条先判断：**把它查清，是不是回答这个提问所必需的？**
+- 是 → 回到代码里查清，更新 research.json：补函数、补机制、补预测、改掉错的地方、把核查者查到的事实写进去。
+  只有真的读完了相关代码才算查清；读了一半就把结论写成事实，比不写更糟。
+- 不是（它问的是提问范围之外的另一份实现 / 另一条路径 / 另一种配置，或者查清它要通读的代码量远超它对这个提问的价值）→
+  **明确不讲**：写进 research.json 的 scope.not_covered（一句话：不讲什么、为什么），并把 research.json 里建立在它上面的
+  断言删掉或改成"没核对"。不要为了让读者不再追问，去补一点半懂不懂的内容。
 只动和这些问题有关的部分。改完跑 python3 {skill}/check_research.py {work}/research.json --repo . 到 0 ERROR。
 
 然后把每条的下落写进 {work}/resolutions.research.json：
-[{{"id": "", "status": "fixed / rebutted / wontfix", "note": "查到了什么、写在 research.json 的哪里", "refs": [["文件", 行号, "符号"]]}}]
-fixed：查清并写进了调研。rebutted：问题不成立，note 写理由，必须带 refs。wontfix：超出读者提问的范围，note 写理由。
+[{{"id": "", "status": "fixed / rebutted / descoped", "note": "查到了什么、写在 research.json 的哪里", "refs": [["文件", 行号, "符号"]]}}]
+fixed：查清并写进了调研。rebutted：问题不成立，note 写理由，必须带 refs。
+descoped：明确不讲。note 写清楚**画布上哪些说法因此站不住、应该删掉**——呈现方会照这份清单删。
 完成后打印 DONE。"""
 
 FIX_PRESENT = """阅读 {skill}/zoom-spec.md 和 {skill}/scene-spec.md。你是呈现方。画布是 {work}/zoom.json 和 {work}/scene.json，
@@ -73,8 +86,17 @@ FIX_PRESENT = """阅读 {skill}/zoom-spec.md 和 {skill}/scene-spec.md。你是�
 
 {items}
 
-逐条改画布。核查者判定 canvas_wrong 的，按它给的事实改；判定 canvas_right 的，把它给的理由补进画布，让下一个读者不再起疑。
+逐条改画布：
+- 核查者判定 canvas_wrong 的：按它给的事实改。
+- 核查者判定 canvas_right 的：在原处补**一句理由 + 出处（文件:行）**，让下一个读者不再起疑。不要为它新开一张卡。
+- 调研方的下落是 descoped（明确不讲）的：**删**。把它 note 里列的那些说法从画布上删掉——说明文字、伪代码 note、故事里的步骤，
+  以及只为那件事存在的卡和模块——并在 meta.scope_note 里用一句话写明这张图不讲它。读者追问范围之外的事，答案是"这张图不讲"，
+  不是再补几张卡。
+- 调研的 open_questions 里列着没查清的事：画布不能把它们当事实写。发现有这样的说法，改成"没核对"或删掉。
 故事里前后矛盾的地方，对着代码把顺序和数值重新理一遍，不要只改措辞。
+
+**画布有预算**：现在 {cards} 张卡，改完不得超过 {cap} 张（zoom-spec 的上限是 {budget}）。补一句说明、在已有的卡里多收几行，
+都好过新开一张卡；真要新开，先删掉或并掉一张最不重要的。超了，这一轮的修改会被整体退回。
 **同一个说法在画布里通常不止出现一次**：overview、模块的 oneliner / info（role、not、fields、methods、pitfalls）、anatomy 里部件的
 label 和 sub、channels 的 label、卡的 blocks 和伪代码 steps、scene 的 intro 和每一步的 text / value，都可能写着同一句话。
 每改一条之前，先在 zoom.json 和 scene.json 里把这个说法的所有出现位置搜出来（按关键词 grep，不要只找被点名的那一处），一起改掉；
@@ -83,7 +105,7 @@ label 和 sub、channels 的 label、卡的 blocks 和伪代码 steps、scene �
 用 node {skill}/zoom_shot.js {work}/zoom.html {work}/shots 截图看一眼。
 
 然后把每条的下落写进 {work}/resolutions.present.json：
-[{{"id": "", "status": "fixed / rebutted / wontfix", "note": "改了哪里（卡 id / 第几步）", "refs": []}}]
+[{{"id": "", "status": "fixed / rebutted / wontfix / descoped", "note": "改了哪里（卡 id / 第几步）；descoped 写删了哪些", "refs": []}}]
 rebutted 必须带代码依据 refs。完成后打印 DONE。"""
 
 
@@ -159,6 +181,13 @@ def guarded(files, run, ok) -> bool:
     return good
 
 
+def card_count(zoom_json: Path) -> int:
+    try:
+        return len(json.loads(zoom_json.read_text(encoding="utf-8")).get("cards") or [])
+    except (OSError, ValueError):
+        return 0
+
+
 def tool_ok(args, cwd) -> bool:
     r = subprocess.run([sys.executable] + [str(x) for x in args], cwd=str(cwd), stdout=subprocess.PIPE,
                        stderr=subprocess.STDOUT, universal_newlines=True)
@@ -229,7 +258,7 @@ def main() -> int:
 
             def edit():
                 _, costs["research_fix%d" % n] = agent_cli.run(
-                    FIX_RESEARCH.format(skill=HERE, work=work, items="\n".join(item_text(f) for f in for_research)),
+                    FIX_RESEARCH.format(skill=HERE, work=work, ask=a.ask, items="\n".join(item_text(f) for f in for_research)),
                     repo, a.model, tools=None, add_dirs=[work, HERE], timeout=2400)
             if guarded([rj], edit, lambda: tool_ok([HERE / "check_research.py", rj, "--repo", repo], repo)):
                 res = load_resolutions(rp, repo)
@@ -237,16 +266,26 @@ def main() -> int:
                     if f["id"] in res:
                         f["resolution"] = res[f["id"]]
 
-        # presentation: everything in todo ends up on the canvas, including what research just found
+        # presentation: everything in todo ends up on the canvas, including what research just found.
+        # The canvas may not grow past its budget; one that is already past it may not grow at all.
+        before = card_count(zj)
+        cap = max(before, CARD_BUDGET)
+
+        def within(limit):
+            n_ = card_count(zj)
+            if n_ > limit:
+                print("  the fix left {} cards, over the limit of {}: rolled back".format(n_, limit))
+            return n_ <= limit
         pp = work / "resolutions.present.json"
         if pp.exists():
             pp.unlink()
 
         def edit():
             _, costs["present_fix%d" % n] = agent_cli.run(
-                FIX_PRESENT.format(skill=HERE, work=work, ask=a.ask, items="\n".join(item_text(f) for f in todo)),
+                FIX_PRESENT.format(skill=HERE, work=work, ask=a.ask, cards=before, cap=cap, budget=CARD_BUDGET,
+                                   items="\n".join(item_text(f) for f in todo)),
                 repo, a.model, tools=None, add_dirs=[work, HERE], timeout=3000)
-        if guarded([zj, sj], edit, lambda: tool_ok(build, repo)):
+        if guarded([zj, sj], edit, lambda: tool_ok(build, repo) and within(cap)):
             pres = load_resolutions(pp, repo)
             for f in todo:
                 if f["id"] in pres:
@@ -256,6 +295,7 @@ def main() -> int:
         for f in todo:
             f.setdefault("resolution", {"status": "unaddressed", "note": "", "refs": []})
         R["resolutions"] = {s: sum(1 for f in todo if f["resolution"]["status"] == s) for s in STATUSES + ("unaddressed",)}
+        R["cards"] = [before, card_count(zj)]
         (work / "findings.json").write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
 
         # the reader again: was each one really solved, and what is new
