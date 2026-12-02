@@ -83,7 +83,7 @@ check("the markdown shows the earlier findings, the check and the resolution", "
 
 
 # the loop: a finding the second reading says is still open goes round again; nits alone stop the loop
-def run_loop(readings, start=0, grow=0, status="fixed"):
+def run_loop(readings, start=0, grow=0, status="fixed", trim_to=None):
     """Drive review.main() with canned readers. `readings` is the list of reader answers, in order.
     The canvas starts with `start` cards and the fake fixer adds `grow`; it reports every finding as `status`."""
     with tempfile.TemporaryDirectory() as td:
@@ -100,6 +100,14 @@ def run_loop(readings, start=0, grow=0, status="fixed"):
             return d, 1.0
 
         def fake_agent(prompt, cwd, model, tools="r", add_dirs=(), timeout=0, cli=None):
+            if "预算是" in prompt and "裁到" in prompt:   # the trim step
+                calls["trim"] = calls.get("trim", 0) + 1
+                if trim_to is not None:
+                    z = json.loads((work / "zoom.json").read_text(encoding="utf-8"))
+                    z["cards"] = z["cards"][:trim_to]
+                    (work / "zoom.json").write_text(json.dumps(z), encoding="utf-8")
+                    (work / "trim.json").write_text(json.dumps({"removed_modules": ["unified"], "not_covered": ["Rust 实现的内部"]}), encoding="utf-8")
+                return "DONE", 3.0
             calls["fix"] += 1
             ids = [l.split("（")[0][2:] for l in prompt.split("\n") if l.startswith("- r")]
             (work / "resolutions.present.json").write_text(json.dumps([{"id": i, "status": status, "note": "改了"} for i in ids]), encoding="utf-8")
@@ -160,5 +168,16 @@ check("a canvas already over the budget may not grow at all", r["cards_now"] == 
 with quiet:
     rc, calls, r = run_loop(one, start=45, grow=0, status="descoped")
 check("descoped is a resolution: the question is answered by saying the canvas does not cover it", r["first"] == "descoped" and r["rounds"][0]["resolutions"]["descoped"] == 1)
+
+# a canvas over the budget is cut back before anyone reads it
+with quiet:
+    rc, calls, r = run_loop(one, start=45, trim_to=28)
+check("an oversized canvas is trimmed first, and the trim is recorded", calls.get("trim") == 1 and r["trim"]["cards"] == [45, 28] and r["trim"]["removed_modules"] == ["unified"] and r["cards_now"] == 28)
+with quiet:
+    rc, calls, r = run_loop(one, start=45, trim_to=40)
+check("a trim that does not reach the budget is rolled back and the review goes on", r["trim"].get("failed") is True and r["cards_now"] == 45 and calls["read"] == 2)
+with quiet:
+    rc, calls, r = run_loop(one, start=30)
+check("a canvas within the budget is not trimmed", "trim" not in calls and "trim" not in r)
 
 sys.exit(1 if FAILS else 0)
