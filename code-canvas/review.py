@@ -4,6 +4,7 @@ review.py --work <工作目录> --repo <仓库根> --ask "读者的原话" [--mo
 
 独立检查一张缩放图，并把问题派回去改。工作目录里要有 research.json、zoom.json（和 scene.json）。
 
+  0. 画布超出卡片预算（30 张）：先裁回主线，范围之外的支线删掉并写明不讲          → trim.json
   1. 读者（看不到仓库，带着提问）交问题清单                    → findings.json
   2. 核查者（能看仓库）把读者只能怀疑的那几条对着代码判定真假     → 每条的 check
   3. 归调研方的问题：一个调研 agent 回到代码里查清，更新 research.json（过 check_research）
@@ -75,6 +76,24 @@ FIX_RESEARCH = """阅读 {skill}/research-spec.md。你是调研方。调研文�
 [{{"id": "", "status": "fixed / rebutted / descoped", "note": "查到了什么、写在 research.json 的哪里", "refs": [["文件", 行号, "符号"]]}}]
 fixed：查清并写进了调研。rebutted：问题不成立，note 写理由，必须带 refs。
 descoped：明确不讲。note 写清楚**画布上哪些说法因此站不住、应该删掉**——呈现方会照这份清单删。
+完成后打印 DONE。"""
+
+TRIM = """阅读 {skill}/zoom-spec.md 和 {skill}/scene-spec.md。你是呈现方。画布是 {work}/zoom.json 和 {work}/scene.json，
+调研是 {work}/research.json，仓库在当前目录。读者的提问是：
+
+  {ask}
+
+这张画布有 {cards} 张卡，预算是 {budget} 张。它太大了：读者要读的东西越多，越找不到他问的那件事。把它裁到 {budget} 张以内。
+
+先定主线：回答这个提问**必须**有的卡是哪些——主角经过的、做决定或改状态的函数。然后按这个顺序裁：
+1. 提问范围之外的另一份实现 / 另一条路径 / 另一种配置：整条支线删掉（卡、只为它存在的模块、提到它的步骤和说明），
+   在 meta.scope_note 里用一句话写明"这张图不讲 X"。它如果是线上默认实现，保留"默认实际运行的是什么"这一句事实和出处，不保留它的内部。
+2. 纯转发、胶水、只为证明某句话而收录的卡：删掉，在原来引用它的地方留一句说明 + 出处（文件:行）。
+3. 相邻的小卡能并成一张的：并（用 ranges）。
+不要动主线上的卡的内容。每张留下的卡仍要恰好挂一次；scene 里落在被删卡上的步骤，改落到主线的卡上，或者删掉这一步。
+裁完跑 python3 {skill}/build_zoom.py {work}/zoom.json --repo . --out {work}/zoom.html 到 0 ERROR，卡片数 ≤ {budget}。
+
+把裁了什么写进 {work}/trim.json：{{"removed_cards": ["id", …], "removed_modules": ["id", …], "merged": [["并入谁", "被并的"], …], "not_covered": ["这张图不讲的事，各一句"]}}
 完成后打印 DONE。"""
 
 FIX_PRESENT = """阅读 {skill}/zoom-spec.md 和 {skill}/scene-spec.md。你是呈现方。画布是 {work}/zoom.json 和 {work}/scene.json，
@@ -215,6 +234,29 @@ def main() -> int:
     audience = str(json.loads(rj.read_text(encoding="utf-8")).get("audience") or "有经验的工程师")
     costs = {}
 
+    # a canvas over its budget is cut back to the main line before anyone reads it: a smaller canvas answers
+    # the question better, and every later reading costs less
+    trim = None
+    n0 = card_count(zj)
+    if n0 > CARD_BUDGET:
+        tp = work / "trim.json"
+        if tp.exists():
+            tp.unlink()
+
+        def cut():
+            _, costs["trim"] = agent_cli.run(TRIM.format(skill=HERE, work=work, ask=a.ask, cards=n0, budget=CARD_BUDGET),
+                                             repo, a.model, tools=None, add_dirs=[work, HERE], timeout=3000)
+        if guarded([zj, sj], cut, lambda: tool_ok(build, repo) and card_count(zj) <= CARD_BUDGET):
+            trim = {"cards": [n0, card_count(zj)]}
+            try:
+                trim.update(json.loads(tp.read_text(encoding="utf-8")))
+            except (OSError, ValueError):
+                pass
+        else:
+            tool_ok(build, repo)
+            trim = {"cards": [n0, n0], "failed": True}
+        print("trim: {} → {} cards{}".format(n0, card_count(zj), "（没裁成，按原样检查）" if trim.get("failed") else ""))
+
     # the reader
     try:
         d, costs["reader"] = reader_check.read(data, a.ask, audience, a.model, zoom=True)
@@ -322,6 +364,8 @@ def main() -> int:
 
     (work / "findings.md").write_text(reader_check.to_md(d, a.ask), encoding="utf-8")
     summary = {"ask": a.ask, "audience": audience, "costs": costs, "cost_usd": round(sum(costs.values()), 4), "rounds": rounds}
+    if trim:
+        summary["trim"] = trim
     (work / "review.json").write_text(json.dumps(summary, ensure_ascii=False, indent=1), encoding="utf-8")
     print(json.dumps(summary, ensure_ascii=False))
     return 0
