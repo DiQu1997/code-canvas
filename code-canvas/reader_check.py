@@ -60,7 +60,7 @@ PROMPT = """你是这样一位读者：{audience}。第一次接触这个代码�
 {fields}。**不要读任何其他文件，不要找仓库**——要检验的正是"只看这张画布，能不能把这个问题弄懂"。
 
 认真读完：顺着故事一步一步走，每一步都点开它指向的代码核对；数值自己算一遍；每个说法问一句"画布里哪里能证明它"。
-
+{scope}
 然后交回一份问题清单。**不要打分，不要写总体评价**。只写具体的问题，每条都要让作者知道去哪里、改什么：
 
 - where：位置（卡 id / 故事第几步 / 模块 id / overview）
@@ -151,7 +151,16 @@ def to_md(d: dict, ask: str) -> str:
     return "\n".join(L) + "\n"
 
 
-def read(canvas: Path, ask: str, audience: str, model: str, zoom=False, previous=None, round_no=1):
+SCOPE = """
+这张图讲什么、不讲什么，是提问的人自己确认过的：
+
+{scope}
+
+不讲这些不是问题：不要为此记问题，也不要要求画布把它们补上。只有画布一边说不讲、一边又对它们下了断言，才记一条。
+"""
+
+
+def read(canvas: Path, ask: str, audience: str, model: str, zoom=False, previous=None, round_no=1, scope=""):
     """Run the reader. Returns (findings dict with ids assigned, cost). Raises ValueError / RuntimeError."""
     data = json.loads(canvas.read_text(encoding="utf-8"))
     mode = (data.get("meta") or {}).get("mode")
@@ -173,7 +182,8 @@ def read(canvas: Path, ask: str, audience: str, model: str, zoom=False, previous
         prev_txt = PREVIOUS.format(items="\n".join(lines))
         prev_shape = '\n "previous": [{"id": "", "resolved": true, "note": ""}],'
     prompt = PROMPT.format(audience=audience, ask=ask, fields=FIELDS[kind], kinds=opts(KINDS), owners=opts(OWNER),
-                           severities=opts(SEVERITY), previous=prev_txt, prev_shape=prev_shape)
+                           severities=opts(SEVERITY), previous=prev_txt, prev_shape=prev_shape,
+                           scope=SCOPE.format(scope=scope) if scope else "")
     try:
         text, cost = agent_cli.run(prompt, td, model, tools="Read")
     finally:

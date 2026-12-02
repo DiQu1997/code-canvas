@@ -449,6 +449,8 @@ def list_jobs() -> list:
             meta["status"] = "done" if code == "0" else "failed({})".format(code)
         elif meta.get("pid") and not _pid_alive(meta["pid"]):
             meta["status"] = "failed(中断)"  # 进程没了又没留 status：被杀/宕机
+        elif (jobs_dir() / meta["id"] / "scope.wait").exists():
+            meta["status"] = "waiting"   # 调研做完了，等读者确认范围
         else:
             meta["status"] = "running"
         # 指标：分段计时 + claude 指标信封（token/成本/时长）
@@ -592,7 +594,7 @@ def upgrade_gaps(d: dict) -> list:
 
 def spawn_generate(src: dict, ask: str, name: str, preview: bool = False,
                    engine: str = "claude", model: str = "", upgrade: bool = False, zoom: bool = False,
-                   research_from: str = "") -> dict:
+                   research_from: str = "", confirm_scope: bool = True) -> dict:
     """src: {"kind": "git"|"path"|"code", ...}。返回 job meta。
     入库由服务端做：agent 只在工作目录产出 canvas.json，收尾时服务端嵌上下文、
     核依据、过 validate，全过才写进画布库（任务 done ⇔ 画布已入库）。
@@ -620,7 +622,8 @@ def spawn_generate(src: dict, ask: str, name: str, preview: bool = False,
 
     def post_pass(repo_dir) -> str:
         """服务端入库（不信任 agent 守规程）。rc：3 升级被拒 / 4 validate 未过 /
-        5 agent 没产出 canvas.json / 6 渲染失败 / 7 调研没过 check_research。"""
+        5 agent 没产出 canvas.json / 6 渲染失败 / 7 调研没过 check_research /
+        8 没人确认范围 / 9 读者取消。"""
         lg = q(log_f)
         if zoom:  # 缩放画布（动画场景在最上层）：build_zoom 读代码+校验+重放场景+渲染，填好代码的数据存进库
             rec = ({"git_url": src["git_url"]} if src["kind"] == "git" else {"repo": src["repo"]})
@@ -679,15 +682,21 @@ def spawn_generate(src: dict, ask: str, name: str, preview: bool = False,
         research = ('{core} > {res} 2>> {lg}; rc=$?; '
                     'if [ "$rc" -eq 0 ]; then ( {gate} && cp {wr} {lib} ) || rc=7; fi; ').format(
                         core=agent_cmd(rprompt_f), res=q(rresult_f), lg=q(log_f), gate=gate, wr=q(wr), lib=q(lib_r))
+    # 范围检查点：调研核过之后停下来，等读者本人确认讲什么、不讲什么（scope_gate.py）；确认过的调研再存一次库，复用时不再问
+    scope = ""
+    if zoom and confirm_scope:
+        scope = ('if [ "$rc" -eq 0 ]; then {sg} --work {w} --repo {{repo}} --model {m} >> {lg} 2>&1; rc=$?; '
+                 'if [ "$rc" -eq 0 ]; then cp {wr} {lib}; fi; fi; ').format(
+                     sg=tool("scope_gate.py"), w=q(workdir), m=shlex.quote(model or DEFAULT_CLAUDE_MODEL), lg=q(log_f), wr=q(wr), lib=q(lib_r))
     # 独立检查：读者 → 核查 → 派回调研方 / 呈现方改 → 复核。检查自己失败不算任务失败（画布在它之前已经能构建）
     review = ""
     if zoom:
         (workdir / "ask.txt").write_text(ask, encoding="utf-8")
         review = ('if [ "$rc" -eq 0 ]; then {rv} --work {w} --repo {{repo}} --ask "$(cat {af})" --model {m} >> {lg} 2>&1 || true; fi; ').format(
             rv=tool("review.py"), w=q(workdir), af=q(workdir / "ask.txt"), m=shlex.quote(model or DEFAULT_CLAUDE_MODEL), lg=q(log_f))
-    gen = ('T1=$(date +%s); rc=0; ' + research + 'TR=$(date +%s); '
+    gen = ('T1=$(date +%s); rc=0; ' + research + 'TS=$(date +%s); ' + scope + 'TR=$(date +%s); '
            'if [ "$rc" -eq 0 ]; then ' + core + ' > {res} 2>> {log}; rc=$?; fi; TP=$(date +%s); ' + review + 'T2=$(date +%s); '
-           'printf \'{{"clone_s": %s, "research_s": %s, "claude_s": %s, "review_s": %s}}\' "$((T1-T0))" "$((TR-T1))" "$((TP-TR))" "$((T2-TP))" > {tm}; '
+           'printf \'{{"clone_s": %s, "research_s": %s, "scope_s": %s, "claude_s": %s, "review_s": %s}}\' "$((T1-T0))" "$((TS-T1))" "$((TR-TS))" "$((TP-TR))" "$((T2-TP))" > {tm}; '
            '{post}echo $rc > {st}').format(
                res=shlex.quote(str(result_f)),
                log=shlex.quote(str(log_f)), tm=shlex.quote(str(timing_f)), st=shlex.quote(str(status_f)),
@@ -711,6 +720,7 @@ def spawn_generate(src: dict, ask: str, name: str, preview: bool = False,
                 "**调研已经做完并通过了机械核对：{wr}**（格式见 {skill}/research-spec.md）。你是呈现方：范围、模块、"
                 "机制、主路径、例子的数值都以这份调研为准，不要重新调研这个仓库。写行段和伪代码时，读它列出的那些文件和行。"
                 "调研缺了你需要的东西才去读别的代码，并把缺了什么记进 meta.judgment.research_gaps。"
+                "调研的 scope 是读者本人确认过的（scope.rulings 是他的原话，有的话）：他说不讲的一律不讲，不要因为觉得重要就加回来。"
                 "调研的 open_questions 和 scope.not_covered 是没查清、不讲的事：画布不能把它们当事实写，也不要为它们开卡；"
                 "需要提到时明说'没核对'或'这张图不讲'。全图不超过 30 张卡（zoom-spec 的预算）：宁可少讲一条支线，也不要超。"
                 "把调研的 scope（讲的是哪份代码、线上默认实际运行的是什么）写成一两句（不超过 300 字）放进 meta.scope_note——"
@@ -874,7 +884,7 @@ h3.grp{font-size:13px;color:#1f2328;margin:16px 0 6px;padding-bottom:4px;
   padding:0 12px;background:#ffffff;overscroll-behavior:contain}
 .job{font-size:13px;color:#57606a;padding:6px 0;border-bottom:1px solid #e4e8ec}
 .jobscroll .job:last-child{border-bottom:0}
-.job .st-running{color:#9a6700}.job .st-done{color:#1a7f37}.job .st-failed{color:#cf222e}
+.job .st-waiting{color:#0969da;font-weight:600}.job .st-running{color:#9a6700}.job .st-done{color:#1a7f37}.job .st-failed{color:#cf222e}
 .jobm{font-size:11.5px;color:#8c959f;margin-top:2px;font-family:ui-monospace,Menlo,monospace}
 .job{cursor:pointer}
 .jobd{margin:6px 0 2px;padding:8px 10px;background:#fbfcfd;border:1px solid #e4e8ec;border-radius:8px}
@@ -1019,13 +1029,13 @@ async function poll(){
     if(el&&j.jobs.length){
       const sc=el.querySelector('.jobscroll'), keepTop=sc?sc.scrollTop:0;
       el.innerHTML='<h2>生成任务 <span class=costnote>*成本为 API 价折算参考（订阅不按量计费）· 点任务行看进度</span></h2><div class=jobscroll>'+j.jobs.map(x=>
-        `<div class=job data-jid=${x.id}>${x.id} · ${x.mode==='preview'?'预览 · ':x.mode==='upgrade'?'升级 · ':''}${x.engine==='codex'?'codex'+(x.model?'('+x.model+')':'')+' · ':''}${x.name} · <span class="st-${x.status.split('(')[0]}">${x.status}</span> · ${(x.source||'')} · ${x.ask.slice(0,50)}${jobMetrics(x)}<div class=jobd id=jd-${x.id} hidden></div></div>`).join('')+'</div>';
+        `<div class=job data-jid=${x.id}>${x.id} · ${x.mode==='preview'?'预览 · ':x.mode==='upgrade'?'升级 · ':''}${x.engine==='codex'?'codex'+(x.model?'('+x.model+')':'')+' · ':''}${x.name} · ${x.status==='waiting'?`<a class="jobd st-waiting" href="/jobs/${x.id}/scope">等你确认范围 →</a>`:`<span class="st-${x.status.split('(')[0]}">${x.status}</span>`} · ${(x.source||'')} · ${x.ask.slice(0,50)}${jobMetrics(x)}<div class=jobd id=jd-${x.id} hidden></div></div>`).join('')+'</div>';
       el.querySelector('.jobscroll').scrollTop=keepTop;
       for(const id of openJobs){
         const d=document.getElementById('jd-'+id);
         if(d){d.hidden=false;jobDetail(id);}
       }
-      if(j.jobs.some(x=>x.status==='running'))setTimeout(poll,5000);
+      if(j.jobs.some(x=>x.status==='running'||x.status==='waiting'))setTimeout(poll,5000);
     }
   }catch(e){}
 }
@@ -1046,6 +1056,73 @@ def canvas_rows(paths, url_prefix="/c/", deletable=False) -> str:
                 pre=url_prefix, name=p.stem, delbtn=delbtn, title=m["title"], badge=badge,
                 subtitle=m["subtitle"], sep=" · " if m["subtitle"] else "", mtime=m["mtime"]))
     return "".join(rows)
+
+
+SCOPE_CSS = """
+body{margin:0;background:#f7f6f2;color:#1f2328;font:16px/1.65 -apple-system,'PingFang SC',sans-serif}
+.wrap{max-width:680px;margin:0 auto;padding:20px 16px 40px}
+h1{font-size:20px;margin:0 0 4px}.q{color:#5b6470;font-size:14px;margin-bottom:16px}
+.box{background:#fff;border:2px solid #d6d3c8;border-radius:14px;padding:14px 16px;margin-bottom:12px}
+.box h2{font-size:13px;color:#5b6470;margin:0 0 6px;font-weight:600;letter-spacing:.04em}
+.box.def{border-color:#e3a35c;background:#fdf6ec}
+ul{margin:0;padding-left:20px}li{margin:3px 0}
+textarea{width:100%;box-sizing:border-box;font:inherit;min-height:96px;border:2px solid #d6d3c8;border-radius:12px;padding:10px 12px}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+button{font:inherit;font-weight:600;border-radius:12px;padding:11px 18px;border:2px solid #56b497;background:#56b497;color:#fff;cursor:pointer}
+button.alt{background:#fff;color:#1f2328;border-color:#d6d3c8}button.no{background:#fff;color:#cf222e;border-color:#f1c0c0;margin-left:auto}
+.msg{margin-top:12px;color:#5b6470;font-size:14px}.rul{color:#9a6700}
+"""
+
+
+def scope_page(job_id: str) -> str:
+    """调研做完后给读者看的一页：这张图打算讲什么、不讲什么。他确认或改一句，生成才继续。"""
+    jd = jobs_dir()
+    esc = lambda s: str(s).replace("&", "&amp;").replace("<", "&lt;")
+    try:
+        meta = json.loads((jd / (job_id + ".meta.json")).read_text(encoding="utf-8"))
+        r = json.loads((jd / job_id / "research.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return "<!doctype html><meta charset=utf-8><p>这个任务还没有调研结果。</p>"
+    sc = r.get("scope") or {}
+    waiting = (jd / job_id / "scope.wait").exists()
+    li = lambda xs: "<ul>" + "".join("<li>{}</li>".format(esc(x)) for x in xs) + "</ul>" if xs else "<div class=q>（没有）</div>"
+    mods = [m.get("name", "") for m in r.get("modules") or []]
+    oq = [q.get("q", "") for q in r.get("open_questions") or []]
+    rul = sc.get("rulings") or []
+    form = ("""<div class=box><h2>要改的话写在这里（不改就留空）</h2>
+<textarea id=note placeholder="比如：改讲线上默认运行的那份实现 / 不要讲 XX / 我其实更关心 YY"></textarea>
+<div class=row><button id=ok>就按这个范围</button><button id=chg class=alt>按我写的改</button><button id=no class=no>取消任务</button></div>
+<div class=msg id=msg></div></div>
+<script>
+const send=async(decision,note)=>{const m=document.getElementById('msg');m.textContent='提交中…';
+  const r=await(await fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({decision,note})})).json();
+  m.textContent=r.ok?(decision==='cancel'?'已取消。':note?'收到。调研方正在按你的话改，改完会再请你看一眼（几分钟后刷新本页）。':'已确认，开始生成画布。'):('没提交成功：'+r.error);
+  if(r.ok)document.querySelectorAll('button').forEach(b=>b.disabled=true)};
+const note=()=>document.getElementById('note').value.trim();
+document.getElementById('ok').onclick=()=>send('ok','');
+document.getElementById('chg').onclick=()=>note()?send('ok',note()):(document.getElementById('msg').textContent='先写下要怎么改。');
+document.getElementById('no').onclick=()=>confirm('取消这个生成任务？')&&send('cancel','');
+</script>""" if waiting else
+            "<div class=box><div class=q>{}</div></div>".format(
+                "范围已经确认。" if sc.get("confirmed") else "这个任务现在不在等你确认（调研方可能正在按你的话修改，稍后刷新）。"))
+    return ("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
+            "<title>确认范围 · {name}</title><style>{css}</style><div class=wrap>"
+            "<h1>这张图打算这样讲，对吗？</h1><div class=q>你问的是：{ask}</div>"
+            "<div class=box><h2>讲什么</h2>{covers}</div>"
+            "<div class='box def'><h2>线上默认实际运行的是什么</h2>{default}</div>"
+            "<div class=box><h2>不讲什么</h2>{notc}</div>"
+            "<div class=box><h2>主角和讲法</h2>{prot}<div class=q>{shape}</div></div>"
+            "<div class=box><h2>会出现的部件</h2>{mods}</div>"
+            "<div class=box><h2>调研没查清的事（画布不会把它们当事实写）</h2>{oq}</div>"
+            "{rul}{warn}{form}</div>").format(
+                name=esc(meta.get("name", "")), css=SCOPE_CSS, ask=esc(meta.get("ask", "")),
+                covers=esc(sc.get("covers", "")), default=esc(sc.get("default_path", "")), notc=li(sc.get("not_covered") or []),
+                prot=esc((r.get("protagonist") or {}).get("what", "")),
+                shape=esc("{} · {}".format((r.get("shape") or {}).get("kind", ""), (r.get("shape") or {}).get("why", ""))),
+                mods=esc(" · ".join(mods)), oq=li(oq),
+                rul=("<div class=box><h2>你之前的裁决</h2>" + li(rul) + "</div>") if rul else "",
+                warn=("<div class='box def'>{}</div>".format(esc(sc["revision_failed"]))) if sc.get("revision_failed") else "",
+                form=form)
 
 
 def render_list_page() -> str:
@@ -1098,6 +1175,9 @@ class Handler(BaseHTTPRequestHandler):
         if ARGS.hub:
             if self.path.rstrip("/") in ("", "/index.html"):
                 return self._html(render_list_page().encode("utf-8"))
+            ms = re.match(r"^/jobs/(j[0-9-]+)/scope$", self.path)
+            if ms:
+                return self._html(scope_page(ms.group(1)).encode("utf-8"))
             mm = re.match(r"^/jobs/(j[0-9-]+)/monitor$", self.path)
             if mm:
                 mon = job_monitor(mm.group(1))
@@ -1151,6 +1231,22 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         if ARGS.hub:
+            ms = re.match(r"^/jobs/(j[0-9-]+)/scope$", self.path)
+            if ms:   # 读者对范围的决定：写进工作目录，scope_gate.py 等的就是它
+                work = jobs_dir() / ms.group(1)
+                try:
+                    req = self._read_body()
+                except Exception as e:
+                    return self._json(400, {"ok": False, "error": "bad request: {}".format(e)})
+                if req.get("decision") not in ("ok", "cancel"):
+                    return self._json(400, {"ok": False, "error": "decision 只能是 ok 或 cancel"})
+                if not (work / "scope.wait").exists():
+                    return self._json(409, {"ok": False, "error": "这个任务现在不在等确认"})
+                tmp = work / "scope.decision.tmp"
+                tmp.write_text(json.dumps({"decision": req["decision"], "note": str(req.get("note") or "")[:2000]},
+                                          ensure_ascii=False), encoding="utf-8")
+                tmp.replace(work / "scope.decision")
+                return self._json(200, {"ok": True})
             hit = self._canvas_path()
             if hit and hit[1].startswith("/ask"):
                 return self._ask(hit[0])
@@ -1238,7 +1334,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(400, {"ok": False, "error": "research_from：只有缩放图能复用调研，且画布库里要有 {}.research.json".format(research_from)})
                 with SPAWN_LOCK:  # 缓存取用模式的判定+meta 落盘要原子，防同仓并发单互踩
                     job = spawn_generate(src, ask, name, preview and not zoom, engine, model, zoom=zoom,
-                                         research_from=research_from)
+                                         research_from=research_from, confirm_scope=req.get("confirm_scope") is not False)
                 return self._json(200, {"ok": True, "job": job})
             return self._json(404, {"ok": False, "error": "not found"})
         if self.path.startswith("/ask"):
