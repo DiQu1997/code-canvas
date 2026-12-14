@@ -436,6 +436,53 @@ def sweep_repo_cache(days: int = 30) -> int:
     return n
 
 
+# ---------- 登录检查：订阅登录会过期（长时间不用 OAuth 刷新不了），过期时任务一启动就失败，页面上只看到 failed(1) ----------
+
+AUTH_MARKS = ("Failed to authenticate", "OAuth session expired", "authentication_failed", "Not logged in",
+              "Please run /login", "401 Unauthorized", "Invalid API key")
+AUTH_OK_TTL = 900   # 探测成功后 15 分钟内不再探测；失败不缓存，重新登录后马上就能提交
+AUTH_FIX = ("盒子上的 {cli} 登录已过期，生成任务会一启动就失败。请在你的终端里重新登录："
+            "ssh -t -i ~/.ssh/diqu-oci.key ubuntu@129.146.63.59 {cli}，然后输入 /login，完成后 /exit，再回来提交。")
+_auth_ok = {}
+_auth_lock = threading.Lock()
+
+
+def auth_failed_text(text: str) -> bool:
+    return any(m.lower() in (text or "").lower() for m in AUTH_MARKS)
+
+
+def auth_check(engine: str, cli_bin: str, codex_bin: str, now=None):
+    """Probe the engine's login before a job starts. Returns None when it works (or cannot be told),
+    or the message to show. A probe that times out or prints something unexpected does not block a job."""
+    now = time.time() if now is None else now
+    with _auth_lock:
+        if now - _auth_ok.get(engine, -1e9) < AUTH_OK_TTL:
+            return None
+        if engine == "codex":
+            cmd = [codex_bin or "codex", "login", "status"]
+        else:
+            cmd = [cli_bin or "claude", "-p", "reply with ok", "--output-format", "json", "--model", "claude-haiku-5-5"]
+        try:
+            r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True,
+                               timeout=90, cwd="/tmp")
+        except (OSError, subprocess.SubprocessError):
+            return None
+        out = (r.stdout or "") + "\n" + (r.stderr or "")
+        bad = auth_failed_text(out)
+        if engine != "codex":
+            try:
+                env = json.loads(r.stdout)
+                bad = bool(env.get("is_error")) and auth_failed_text(str(env.get("result")) + str(env.get("error")))
+            except ValueError:
+                pass
+        if bad:
+            _auth_ok.pop(engine, None)
+            return AUTH_FIX.format(cli="codex" if engine == "codex" else "claude")
+        _auth_ok[engine] = now
+        return None
+
+
+
 def list_jobs() -> list:
     out = []
     for mp in sorted(jobs_dir().glob("*.meta.json"), reverse=True):
@@ -447,6 +494,16 @@ def list_jobs() -> list:
         if sp.exists():
             code = sp.read_text().strip()
             meta["status"] = "done" if code == "0" else "failed({})".format(code)
+            if code != "0":
+                for rf in (mp.with_name(mp.name.replace(".meta.json", ".research.result.json")),
+                           mp.with_name(mp.name.replace(".meta.json", ".result.json"))):
+                    try:
+                        if rf.exists() and auth_failed_text(rf.read_bytes()[-6000:].decode("utf-8", "replace")):
+                            meta["status"] = "failed(登录过期)"
+                            meta["error"] = AUTH_FIX.format(cli="codex" if meta.get("engine") == "codex" else "claude")
+                            break
+                    except OSError:
+                        pass
         elif meta.get("pid") and not _pid_alive(meta["pid"]):
             meta["status"] = "failed(中断)"  # 进程没了又没留 status：被杀/宕机
         elif (jobs_dir() / meta["id"] / "scope.wait").exists():
@@ -884,7 +941,7 @@ h3.grp{font-size:13px;color:#1f2328;margin:16px 0 6px;padding-bottom:4px;
   padding:0 12px;background:#ffffff;overscroll-behavior:contain}
 .job{font-size:13px;color:#57606a;padding:6px 0;border-bottom:1px solid #e4e8ec}
 .jobscroll .job:last-child{border-bottom:0}
-.job .st-waiting{color:#0969da;font-weight:600}.job .st-running{color:#9a6700}.job .st-done{color:#1a7f37}.job .st-failed{color:#cf222e}
+.job .st-waiting{color:#0969da;font-weight:600}.joberr{color:#cf222e;font-size:12.5px;margin-top:3px}.job .st-running{color:#9a6700}.job .st-done{color:#1a7f37}.job .st-failed{color:#cf222e}
 .jobm{font-size:11.5px;color:#8c959f;margin-top:2px;font-family:ui-monospace,Menlo,monospace}
 .job{cursor:pointer}
 .jobd{margin:6px 0 2px;padding:8px 10px;background:#fbfcfd;border:1px solid #e4e8ec;border-radius:8px}
@@ -1029,7 +1086,7 @@ async function poll(){
     if(el&&j.jobs.length){
       const sc=el.querySelector('.jobscroll'), keepTop=sc?sc.scrollTop:0;
       el.innerHTML='<h2>生成任务 <span class=costnote>*成本为 API 价折算参考（订阅不按量计费）· 点任务行看进度</span></h2><div class=jobscroll>'+j.jobs.map(x=>
-        `<div class=job data-jid=${x.id}>${x.id} · ${x.mode==='preview'?'预览 · ':x.mode==='upgrade'?'升级 · ':''}${x.engine==='codex'?'codex'+(x.model?'('+x.model+')':'')+' · ':''}${x.name} · ${x.status==='waiting'?`<a class="jobd st-waiting" href="/jobs/${x.id}/scope">等你确认范围 →</a>`:`<span class="st-${x.status.split('(')[0]}">${x.status}</span>`} · ${(x.source||'')} · ${x.ask.slice(0,50)}${jobMetrics(x)}<div class=jobd id=jd-${x.id} hidden></div></div>`).join('')+'</div>';
+        `<div class=job data-jid=${x.id}>${x.id} · ${x.mode==='preview'?'预览 · ':x.mode==='upgrade'?'升级 · ':''}${x.engine==='codex'?'codex'+(x.model?'('+x.model+')':'')+' · ':''}${x.name} · ${x.status==='waiting'?`<a class="jobd st-waiting" href="/jobs/${x.id}/scope">等你确认范围 →</a>`:`<span class="st-${x.status.split('(')[0]}">${x.status}</span>`} · ${(x.source||'')} · ${x.ask.slice(0,50)}${jobMetrics(x)}${x.error?`<div class=joberr>${escd(x.error)}</div>`:''}<div class=jobd id=jd-${x.id} hidden></div></div>`).join('')+'</div>';
       el.querySelector('.jobscroll').scrollTop=keepTop;
       for(const id of openJobs){
         const d=document.getElementById('jd-'+id);
@@ -1287,6 +1344,9 @@ class Handler(BaseHTTPRequestHandler):
                 model = (req.get("model") or "").strip()
                 if engine not in ("claude", "codex") or (model and not re.match(r"^[A-Za-z0-9._-]{1,64}$", model)):
                     return self._json(400, {"ok": False, "error": "engine/model 不合法"})
+                auth = auth_check(engine, ARGS.cli_bin, ARGS.codex_bin)
+                if auth:
+                    return self._json(503, {"ok": False, "error": auth, "auth": False})
                 with SPAWN_LOCK:
                     job = spawn_generate(src, (req.get("ask") or "升级到最新规程").strip(), html_path.stem,
                                          False, engine, model, upgrade=True)
@@ -1343,6 +1403,9 @@ class Handler(BaseHTTPRequestHandler):
                 if research_from and not (zoom and NAME_RE.match(research_from)
                                           and (ARGS.hub / (research_from + ".research.json")).exists()):
                     return self._json(400, {"ok": False, "error": "research_from：只有缩放图能复用调研，且画布库里要有 {}.research.json".format(research_from)})
+                auth = auth_check(engine, ARGS.cli_bin, ARGS.codex_bin)
+                if auth:
+                    return self._json(503, {"ok": False, "error": auth, "auth": False})
                 with SPAWN_LOCK:  # 缓存取用模式的判定+meta 落盘要原子，防同仓并发单互踩
                     job = spawn_generate(src, ask, name, preview and not zoom, engine, model, zoom=zoom,
                                          research_from=research_from, confirm_scope=req.get("confirm_scope") is not False)
