@@ -508,15 +508,84 @@ function layout() {
     const [x, y] = toScreen(end.clone().setY(end.y + (cur ? 1.3 : 0.3))), bx = x + (k - 1) * (sm ? 14 : 19);
     svg += `<g opacity="${cur ? 1 : 0.6}"><circle cx="${bx.toFixed(1)}" cy="${y.toFixed(1)}" r="${(cur ? 11 : 9) * (sm ? 0.75 : 1)}" fill="${D.threads[leg.thread].color}" stroke="#fff" stroke-width="2"/><text x="${bx.toFixed(1)}" y="${(y + 4).toFixed(1)}">${leg.i + 1}</text></g>`;
   }
-  if (deep) (deep.m.steps[deep.i].notes || []).forEach((nt, k) => { // 标注的编号，对应面板里的 1、2、3
-    // 圆点不压在所指的东西上：锚点处只留一个小点，编号用一根短线引到旁边
-    const [ax, ay] = toScreen(new THREE.Vector3(...nt.at)), x = ax + 30, y = ay - 34;
-    svg += `<path class="under" d="M${ax.toFixed(1)} ${ay.toFixed(1)}L${x.toFixed(1)} ${y.toFixed(1)}"/><path class="pinline" d="M${ax.toFixed(1)} ${ay.toFixed(1)}L${x.toFixed(1)} ${y.toFixed(1)}"/>`
-      + `<circle cx="${ax.toFixed(1)}" cy="${ay.toFixed(1)}" r="3.5" fill="#1b1f27" stroke="#fffdf8" stroke-width="1.5"/>`
-      + `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="11" fill="#1b1f27" stroke="#fffdf8" stroke-width="2"/><text class="pin" x="${x.toFixed(1)}" y="${(y + 4.5).toFixed(1)}">${k + 1}</text>`;
-  });
+  if (deep) svg += pinsSvg(W, H);
   $('#leads').setAttribute('viewBox', `0 0 ${W} ${H}`);
   $('#leads').innerHTML = svg;
+}
+
+// ---------- 内部场景的标注编号 ----------
+// 锚点只画一个空心小圈，不遮住所指的字；编号圆圈放到附近一块"空地"上，用短线连回锚点。
+// 空地是在刚渲染好的这一帧里找的：在锚点四周试一圈位置，挑颜色最均匀（底板）、离锚点又不太远、不和别的圆圈挤在一起的那个。
+const shot = document.createElement('canvas'), shotCtx = shot.getContext('2d', { willReadFrequently: true });
+let pinCache = { key: '', spots: [], ends: [] };
+function pinsSvg(W, H) {
+  const notes = deep.m.steps[deep.i].notes || [];
+  if (!notes.length) return '';
+  const anchors = notes.map((nt) => toScreen(new THREE.Vector3(...nt.at)));
+  const key = deep.id + deep.i + anchors.map((a) => a.map(Math.round).join(',')).join(';');
+  if (key !== pinCache.key) {
+    const S = 4; // 缩小 4 倍再取像素，够用也快
+    shot.width = Math.ceil(W / S); shot.height = Math.ceil(H / S);
+    shotCtx.drawImage(renderer.domElement, 0, 0, shot.width, shot.height);
+    const px = shotCtx.getImageData(0, 0, shot.width, shot.height).data;
+    // 一个圆圈大小的方块里颜色起伏多大：越小越像空地
+    const busy = (x, y) => {
+      const cx = Math.round(x / S), cy = Math.round(y / S), r = 4;
+      let n = 0, sum = [0, 0, 0], sq = 0;
+      const vals = [];
+      for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) {
+        const xx = cx + i, yy = cy + j;
+        if (xx < 0 || yy < 0 || xx >= shot.width || yy >= shot.height) return 1e9;
+        const o = (yy * shot.width + xx) * 4, v = [px[o], px[o + 1], px[o + 2]];
+        vals.push(v); sum[0] += v[0]; sum[1] += v[1]; sum[2] += v[2]; n++;
+      }
+      const m = sum.map((t) => t / n);
+      for (const v of vals) sq += (v[0] - m[0]) ** 2 + (v[1] - m[1]) ** 2 + (v[2] - m[2]) ** 2;
+      return Math.sqrt(sq / n);
+    };
+    const keep = [...document.querySelectorAll('#title, #legend, #tools')].map((el) => {
+      const r = el.getBoundingClientRect(), s = stage.getBoundingClientRect();
+      return [r.left - s.left - 14, r.top - s.top - 14, r.right - s.left + 14, r.bottom - s.top + 14];
+    });
+    const spots = [];
+    anchors.forEach(([ax, ay]) => {
+      let best = null;
+      for (const dist of [46, 66, 90, 120]) for (let k = 0; k < 16; k++) {
+        const t = (k / 16) * Math.PI * 2 - Math.PI / 4, x = ax + Math.cos(t) * dist, y = ay + Math.sin(t) * dist;
+        if (x < 16 || y < 16 || x > W - 16 || y > H - 16) continue;
+        if (keep.some(([l, tp, r, b]) => x > l && x < r && y > tp && y < b)) continue;
+        if (spots.some(([sx, sy]) => Math.hypot(sx - x, sy - y) < 30)) continue;
+        if (anchors.some(([bx, by]) => Math.hypot(bx - x, by - y) < 22)) continue; // 也别盖住别的锚点
+        const score = busy(x, y) + dist * 0.12;
+        if (!best || score < best[2]) best = [x, y, score];
+      }
+      spots.push(best ? [best[0], best[1]] : [ax + 30, ay - 34]);
+    });
+    // 引线从编号圆圈出发朝锚点走，碰到和底板颜色明显不同的地方（物体的边）就停：线指着那个东西，但不压它上面的字
+    const at = (x, y) => { const o = (Math.round(y / S) * shot.width + Math.round(x / S)) * 4; return [px[o], px[o + 1], px[o + 2]]; };
+    const ends = anchors.map(([ax, ay], k) => {
+      const [x, y] = spots[k], floor = at(x, y), d = Math.hypot(x - ax, y - ay);
+      for (let t = 14; t < d - 2; t += 2) {
+        const qx = x + ((ax - x) / d) * t, qy = y + ((ay - y) / d) * t, c = at(qx, qy);
+        if (Math.abs(c[0] - floor[0]) + Math.abs(c[1] - floor[1]) + Math.abs(c[2] - floor[2]) > 60) {
+          if (d - t <= 50) return [qx, qy, true];
+          break; // 碰到的边离锚点太远，说明是路上别的东西，不是它要指的那个
+        }
+      }
+      return [ax + ((x - ax) / d) * Math.min(14, d), ay + ((y - ay) / d) * Math.min(14, d), false];
+    });
+    pinCache = { key, spots, ends };
+  }
+  let out = '';
+  anchors.forEach((_, k) => {
+    const [x, y] = pinCache.spots[k], [tx, ty, onEdge] = pinCache.ends[k], d = Math.hypot(x - tx, y - ty) || 1;
+    const ex = x - ((x - tx) / d) * 11, ey = y - ((y - ty) / d) * 11;
+    const line = `M${tx.toFixed(1)} ${ty.toFixed(1)}L${ex.toFixed(1)} ${ey.toFixed(1)}`;
+    out += `<path class="under" d="${line}"/><path class="pinline" d="${line}"/>`
+      + (onEdge ? `<circle cx="${tx.toFixed(1)}" cy="${ty.toFixed(1)}" r="3.2" fill="#1b1f27" stroke="#fffdf8" stroke-width="1.5"/>` : '') // 只有停在物体边上才点一下，免得点在字上
+      + `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="11" fill="#1b1f27" stroke="#fffdf8" stroke-width="2"/><text class="pin" x="${x.toFixed(1)}" y="${(y + 4.5).toFixed(1)}">${k + 1}</text>`;
+  });
+  return out;
 }
 
 // ---------- 画一帧 ----------
