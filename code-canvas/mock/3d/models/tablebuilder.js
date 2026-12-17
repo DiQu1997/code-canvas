@@ -201,33 +201,35 @@ export default function tablebuilder(K, opts) {
 // 进入内部：冻结的内存表里的九条记录，怎么一条条压成表文件 000048.ldb。
 //
 // 场景从后往前三排，全部平躺；道具到第一次讲到它的那一步才出现：
-//   后排  冻结内存表的九条记录 + 橙色套环 iter；中间是求分隔键的比较台（用时才摆出来）；右边是新文件的档案 meta
-//   中排  TableBuilder 的账本（Rep 的成员）：左边 data_block 托盘，中间两块变量牌，右边 index_block 托盘
-//   前排  文件 000048.ldb：一截一截从左往右接长；橙色游标 = offset，金色套环 + 舌片 = pending_handle 记的那一块
+//   后排  冻结内存表的九条记录 + iter 套环；中间是求分隔键的比较台（用时才摆出来）；右边是新文件的档案 meta
+//   中排  TableBuilder 的账本（Rep 的成员）：左边 data_block 托盘，中间三块变量牌，右边 index_block 托盘
+//   前排  文件 000048.ldb：一截一截从左往右接长；游标 + 变量牌 = offset
 //
-// 颜色（和别的场景一致）：橙 = 这一步正在读或写的；金 = 已经记下的结果；墨色牌子 = 一次比较的结论，用完就收。
+// 颜色照规程第十一节：变量名一律印在深灰名牌上；值格平时中性，这一步改了变橙，定下不再变的是金；
+// 行、块底下露出橙边 = 这一步刚写进去的；墨色牌子 = 一次比较的结论，用完就收；虚线边 + 半透明 = 假设或不存在。
 //
 // 部件 → 源码
 //   九条记录 + iter 套环     BuildTable 的循环：SeekToFirst / Valid / Next                    db/builder.cc:21, 34-37
 //   meta 四格                FileMetaData：number、smallest、largest、file_size               db/builder.cc:20, 32, 39, 45
 //   last_key 牌              Rep::last_key：上一个加进来的键；求分隔键时被原地改短              table/table_builder.cc:45, 104, 115, 246
 //   pending_index_entry 牌   Rep::pending_index_entry：上一块的索引还欠着                       table/table_builder.cc:59, 108, 133
-//   金环 + 舌片              Rep::pending_handle：刚写完那一块的（偏移, 大小）                  table/table_builder.cc:60, 131, 195-196
+//   pending_handle 牌        Rep::pending_handle：刚写完那一块的（偏移, 大小）                  table/table_builder.cc:60, 131, 195-196
 //   data_block 托盘          Rep::data_block；一行 = 一条记录的五段                             table/block_builder.cc:16-21, 89-98
 //   托盘最下面一行（灰）      块尾：重启点数组 + 个数                                           table/block_builder.cc:24-26, 62-66
+//   重启点小图（假设）        读的时候先在重启点之间二分，再顺着解                               table/block.cc:165-228
 //   index_block 托盘         Rep::index_block：分隔键 → 那一块的 BlockHandle                    table/table_builder.cc:44, 105-107
 //   比较台                   FindShortestSeparator / FindShortSuccessor                       util/comparator.cc:31-66
 //   文件里的琥珀色块          WriteRawBlock 追加的块内容；深色窄条 = 5 字节块尾                  table/table_builder.cc:197-204, table/format.h:79
-//   橙色游标 offset          Rep::offset：文件写到哪了                                         table/table_builder.cc:41, 206, 264
-//   浅色窄块 / 白块 / 黑块    元索引块 / 索引块 / 48 字节文件尾                                 table/table_builder.cc:228-265, table/format.cc:32-39
+//   offset 游标 + 牌          Rep::offset：文件写到哪了                                         table/table_builder.cc:41, 206, 264
+//   浅色窄块 / 白块 / 灰块    元索引块 / 索引块 / 48 字节文件尾                                 table/table_builder.cc:228-265, table/format.cc:32-39
 //
 // 字节数是照格式一条条算出来的（见下面 entB / BSZ / ISZ），前提：每 3 条满一块、每个值 1 字节、块不压缩。
 // 文件各段的宽度按字节数的比例画（1 字节 0.056），只有 5 字节块尾和 8 字节元索引块为了印得下字画宽了。
 export function deep(K, opts) {
   const THREE = K.THREE, group = new THREE.Group();
   const color = opts.color, CALL = opts.threads.caller, INK = K.INK;
-  const PAPER = '#fffaf0', GOLD = '#e0b34a', GREY = '#ced4da', DGREY = '#868e96', LIGHT = '#e9ecef';
-  const HOT = K.shade(CALL, 1.6), DARK = K.shade(color, 0.6);
+  const PAPER = '#fffaf0', GOLD = '#e0b34a', GREY = '#ced4da', DGREY = '#868e96', LIGHT = '#e9ecef', NAME = '#495057', FOOT = '#adb5bd';
+  const DARK = K.shade(color, 0.6);
   const BLOCK = K.shade(color, 1.1), META = K.shade(color, 1.55), TRAY = K.shade(color, 1.6), VALC = K.shade(color, 1.3);
 
   // ── 数据：规程里“内存表写满之后的刷盘”那一节
@@ -250,25 +252,42 @@ export function deep(K, opts) {
   const put = (parent, obj, x, y, z) => { parent.add(K.at(obj, x, y, z)); return obj; };
   const vis = (o, s) => { o.visible = s > 0.02; o.scale.setScalar(Math.max(s, 0.001)); };
   const noShadow = (g) => { g.traverse((o) => { o.castShadow = false; }); return g; };
-  // 一块印着字的平板，原点在底面中心。lines 多于一行时各占一等份
+  // 虚线边：沿矩形四边摆一串小短条（WebGL 的线只有 1 像素宽，太淡）
+  function dashes(w, d, y, col) {
+    const g = new THREE.Group(), L = 0.24, GP = 0.14, T = 0.05;
+    const side = (len, fn) => {
+      const n = Math.max(1, Math.round((len + GP) / (L + GP))), step = len / n;
+      for (let i = 0; i < n; i++) fn(-len / 2 + step * (i + 0.5), Math.max(0.05, step - GP));
+    };
+    side(w, (c, l) => { for (const z of [-d / 2, d / 2]) g.add(K.at(K.box(l, 0.02, T, col, 0.005, { edges: false }), c, y, z)); });
+    side(d, (c, l) => { for (const x of [-w / 2, w / 2]) g.add(K.at(K.box(T, 0.02, l, col, 0.005, { edges: false }), x, y, c)); });
+    return noShadow(g);
+  }
+  // 一块印着字的平板，原点在底面中心。lines 多于一行时各占一等份。
+  // o.outline：底下垫一圈墨色（金色结果牌用，免得和零件的琥珀色混）；o.dash：虚线边的颜色；o.opacity：半透明
   function plate(lines, w, d, col, o = {}) {
     const g = new THREE.Group(), h = o.h ?? 0.1, ink = o.ink || K.inkOn(col);
     lines = [].concat(lines);
     const n = lines.length;
+    if (o.outline) g.add(K.box(w + 0.12, h * 0.7, d + 0.12, INK, (o.r ?? 0.05) + 0.04));
     g.add(K.box(w, h, d, col, o.r ?? 0.05, o.opacity ? { opacity: o.opacity } : undefined));
+    if (o.dash) g.add(dashes(w + 0.1, d + 0.1, h + 0.012, o.dash));
     lines.forEach((t, i) => g.add(o.rot
       ? K.at(K.silk(t, (w - 0.06) / n, d - 0.08, { rot: true, ink }), (i - (n - 1) / 2) * (w - 0.06) / n, h + 0.012, 0)
       : K.at(K.silk(t, w - 0.1, (d - 0.06) / n, { ink }), 0, h + 0.012, (i - (n - 1) / 2) * (d - 0.06) / n)));
     return g;
   }
-  // 变量牌：上一行变量名，下一行它此刻的值（几种值各印一份，只亮一份）
-  function varPlate(name, values, w, d, col) {
-    const g = new THREE.Group(), h = 0.1, ink = K.inkOn(col), base = K.box(w, h, d, col, 0.05), vals = {};
-    const dn = d * 0.48, dv = d - dn;
-    g.add(base, K.at(K.silk(name, w - 0.14, dn - 0.02, { ink }), 0, h + 0.012, -d / 2 + dn / 2 + 0.03));
-    values.forEach((v) => { vals[v] = put(g, K.silk(v, w - 0.14, dv - 0.04, { ink }), 0, h + 0.012, d / 2 - dv / 2 - 0.03); });
-    return { g, base, show(v) { for (const k of values) vals[k].visible = k === String(v); } };
+  // 变量牌：后半条深灰名牌（变量名，白字），前面一格是它此刻的值（几种值各印一份，只亮一份）。
+  // 值格平时中性纸白，这一步改了涂橙，定下不再变的涂金
+  function varPlate(name, values, w, d) {
+    const g = new THREE.Group(), dn = Math.min(0.58, d * 0.46), dv = d - dn - 0.03, vals = {};
+    const cell = put(g, K.box(w, 0.1, dv, PAPER, 0.05), 0, 0, d / 2 - dv / 2);
+    put(g, plate(name, w, dn, NAME, { h: 0.12 }), 0, 0, -d / 2 + dn / 2);
+    values.forEach((v) => { vals[v] = put(g, K.silk(v, w - 0.16, dv - 0.06), 0, 0.112, d / 2 - dv / 2); });
+    return { g, show(v) { for (const k of values) vals[k].visible = k === String(v); }, paint(c) { K.paint(cell, c); } };
   }
+  // 橙边：垫在一行 / 一块底下，比它大一圈；只在“这一步刚写进去”时露出来
+  const rim = (w, d) => noShadow(K.box(w + 0.24, 0.05, d + 0.24, CALL, 0.06));
 
   // ── 尺寸
   const W = 20.4, D = 13, FT = 0.12;
@@ -276,27 +295,27 @@ export function deep(K, opts) {
 
   // ── 后排左：冻结的内存表，九条记录 + 尽头
   const RECW = 0.84, recX = (i) => -9.55 + i * 0.92, END = 9;
-  const ZK0 = -5.8, ZK1 = -4.1, ZI = -3.65;                  // 记录条的后端 / 前端，iter 舌片的 z
-  const ZTITLE = -6.15, TD = 0.56;
+  const ZK0 = -5.75, ZK1 = -4.05, ZI = -3.6;                 // 记录条的后端 / 前端，iter 舌片的 z
+  const ZTITLE = -6.12, TD = 0.66;
   put(group, plate('冻结的内存表：9 条记录，已按键排好', recX(END) + RECW / 2 - (recX(0) - RECW / 2), TD, DGREY),
     (recX(0) + recX(END)) / 2, FT, ZTITLE);
   KEYS.forEach((k, i) => put(group, plate(k, RECW, ZK1 - ZK0, PAPER, { rot: true, r: 0.04 }), recX(i), FT, (ZK0 + ZK1) / 2));
-  put(group, plate('后面没有了', RECW, ZK1 - ZK0, GREY, { rot: true, r: 0.04, opacity: 0.55 }), recX(END), FT, (ZK0 + ZK1) / 2);
-  // iter：套环 + 舌片
+  put(group, plate('后面没有了', RECW, ZK1 - ZK0, GREY, { rot: true, r: 0.04, opacity: 0.45, dash: DGREY }), recX(END), FT, (ZK0 + ZK1) / 2);
+  // iter：套环 + 名牌。套环平时深灰，这一步挪了就变橙
   const iterG = put(group, new THREE.Group(), recX(0), FT, 0);
-  put(iterG, K.box(RECW + 0.16, 0.06, ZK1 - ZK0 + 0.16, CALL, 0.06), 0, 0, (ZK0 + ZK1) / 2);
-  put(iterG, plate('iter', RECW + 0.16, 0.9, CALL, { r: 0.05 }), 0, 0, ZI);
+  const iterRing = put(iterG, K.box(RECW + 0.2, 0.06, ZK1 - ZK0 + 0.2, NAME, 0.06), 0, 0, (ZK0 + ZK1) / 2);
+  put(iterG, plate('iter', RECW + 0.2, 0.8, NAME, { r: 0.05 }), 0, 0, ZI);
   noShadow(iterG);
 
   // ── 后排右：meta（FileMetaData），四格摆成两行
-  const MW = 2.35, MDEP = 1.35, metaX = (j) => 6.35 + (j % 2) * 2.45, metaZ = (j) => -5.1 + (j >> 1) * 1.45;
+  const MW = 2.35, MDEP = 1.38, metaX = (j) => 6.35 + (j % 2) * 2.45, metaZ = (j) => -5.08 + (j >> 1) * 1.46;
   put(group, plate('meta：新文件的档案', 2.45 + MW, TD, DGREY), (metaX(0) + metaX(1)) / 2, FT, ZTITLE);
   const metaV = {};
   [['number', ['48']], ['file_size', ['0', String(TOTAL)]], ['smallest', ['—', 'apple']], ['largest', ['—', 'peach']]].forEach(([name, values], j) => {
-    metaV[name] = varPlate(name, values, MW, MDEP, PAPER);
-    put(group, metaV[name].g, metaX(j), FT, metaZ(j));
+    metaV[name] = varPlate(name, values, MW, MDEP);
+    put(group, noShadow(metaV[name].g), metaX(j), FT, metaZ(j));
   });
-  metaV.number.show('48');
+  metaV.number.show('48'); metaV.number.paint(GOLD);
 
   // ── 中排：TableBuilder 的账本
   const ZB0 = -2.55, ZB1 = 1.5, ZBM = (ZB0 + ZB1) / 2;
@@ -308,68 +327,94 @@ export function deep(K, opts) {
   const CW = [0.85, 0.85, 0.85, 1.8, 1.85, 0.75], DX0 = -9.3;
   const colX = [], colEnd = CW.reduce((x, w) => { colX.push(x + w / 2); return x + w + CG; }, DX0) - CG;
   const DTX = (DX0 + colEnd) / 2, DTW = colEnd - DX0 + 0.1;
-  put(dataG, plate('data_block', 0.66, ZB1 - ZB0, DARK, { rot: true }), DX0 - 0.4, 0, ZBM);
+  put(dataG, plate('data_block', 0.66, ZB1 - ZB0, NAME, { rot: true }), DX0 - 0.4, 0, ZBM);
   put(dataG, K.box(DTW, TRH, ZB1 - ZB0, TRAY, 0.06), DTX, 0, ZBM);
   [['相同', colX[0], CW[0]], ['不同', colX[1], CW[1]], ['值长', colX[2], CW[2]],
     ['键里不同的部分', (colX[3] + colX[4]) / 2, CW[3] + CW[4] + CG], ['值', colX[5], CW[5]]].forEach(([t, x, w]) => head(dataG, t, w, x));
   const entries = KEYS.map((k, e) => {
     const g = put(dataG, new THREE.Group(), 0, TRH, RZ[1 + (e % 3)]);
+    g.userData.rim = put(g, rim(DTW - 0.1, CD), DTX, 0, 0);
     [['0', LIGHT], [String(k.length + 8), LIGHT], ['1', LIGHT], [k, PAPER], ['序号 ' + SEQ[e], LIGHT], ['…', VALC]].forEach(([t, c], j) =>
       put(g, plate(t, CW[j], CD, c, { h: CH, r: 0.04 }), colX[j], 0, 0));
     return noShadow(g);
   });
   const RSW = [3.7, DTW - 0.1 - 3.7 - CG], rstG = put(dataG, new THREE.Group(), 0, TRH, RZ[4]);
+  rstG.userData.rim = put(rstG, rim(DTW - 0.1, CD), DTX, 0, 0);
   put(rstG, plate('重启点 [0] = 0', RSW[0], CD, GREY, { h: CH, r: 0.04 }), DX0 + RSW[0] / 2, 0, 0);
   put(rstG, plate('重启点个数 = 1', RSW[1], CD, GREY, { h: CH, r: 0.04 }), DX0 + RSW[0] + CG + RSW[1] / 2, 0, 0);
-  // 中：两块变量牌，下面一格留给墨色的结论牌
-  const SCX = 0.4, SCW = 4.4, SD = 1.25, ZS = [-1.92, -0.575], ZV = 0.85;
-  const lastV = varPlate('last_key', ['apple', 'banana', 'cherry', 'd', 'kiwi', 'peach', 'q'], SCW, SD, PAPER);
+  noShadow(rstG);
+  // 中：三块变量牌（Rep 的成员），下面一格留给墨色的结论牌
+  const SCX = 0.4, SCW = 4.4, SD = 1.2, ZS = [-1.95, -0.68, 0.59], ZV = 1.86, VD = 1.1;
+  const lastV = varPlate('last_key', ['apple', 'banana', 'cherry', 'd', 'kiwi', 'peach', 'q'], SCW, SD);
   put(group, noShadow(lastV.g), SCX, FT, ZS[0]);
-  const pendG = put(group, new THREE.Group(), SCX, FT, ZS[1]), pendBase = K.box(SCW, 0.1, SD, PAPER, 0.05), chips = {};
-  pendG.add(pendBase, K.at(K.silk('pending_index_entry', SCW - 0.14, SD * 0.48 - 0.02), 0, 0.112, -SD / 2 + SD * 0.24 + 0.03));
-  [['falseOn', 'false', DGREY, -1], ['falseOff', 'false', LIGHT, -1], ['trueOn', 'true', DARK, 1], ['trueOff', 'true', LIGHT, 1]].forEach(([k, t, c, side]) => {
-    chips[k] = put(pendG, plate(t, 2.0, 0.56, c, { h: 0.05, ink: c === LIGHT ? DGREY : '#ffffff' }), side * 1.08, 0.1, SD / 2 - 0.34);
-  });
-  noShadow(pendG);
+  const pendV = varPlate('pending_index_entry', ['false', 'true'], SCW, SD);
+  put(group, noShadow(pendV.g), SCX, FT, ZS[1]);
+  const PHV = [0, 1, 2].map((b) => hText(BOFF[b], BSZ[b]));
+  const phV = varPlate('pending_handle', PHV, SCW, SD);
+  put(group, noShadow(phV.g), SCX, FT, ZS[2]);
   // 右：index_block 托盘。一行一条：分隔键 → 那一块的位置
   const idxG = put(group, new THREE.Group(), 0, FT, 0);
   const IX0 = 3.6, IW = [1.6, 3.6], IZ1 = 0.75, IXK = IX0 + IW[0] / 2, IXH = IX0 + IW[0] + CG + IW[1] / 2, ITW = IW[0] + CG + IW[1] + 0.1;
-  put(idxG, plate('index_block', 0.66, IZ1 - ZB0, DARK, { rot: true }), IX0 - 0.4, 0, (ZB0 + IZ1) / 2);
+  put(idxG, plate('index_block', 0.66, IZ1 - ZB0, NAME, { rot: true }), IX0 - 0.4, 0, (ZB0 + IZ1) / 2);
   put(idxG, K.box(ITW, TRH, IZ1 - ZB0, TRAY, 0.06), IX0 + ITW / 2 - 0.05, 0, (ZB0 + IZ1) / 2);
   head(idxG, '分隔键', IW[0], IXK); head(idxG, '块的位置和大小', IW[1], IXH);
   const idxRows = SEP.map((k, b) => {
     const g = put(idxG, new THREE.Group(), 0, TRH, RZ[1 + b]);
-    put(g, plate(k, IW[0], CD, GOLD, { h: CH, r: 0.04 }), IXK, 0, 0);
-    put(g, plate(hText(BOFF[b], BSZ[b]), IW[1], CD, BLOCK, { h: CH, r: 0.04 }), IXH, 0, 0);
+    g.userData.rim = put(g, rim(ITW - 0.1, CD), IX0 + ITW / 2 - 0.05, 0, 0);
+    put(g, plate(k, IW[0], CD, GOLD, { h: CH, r: 0.04, outline: true }), IXK, 0, 0);
+    put(g, plate(hText(BOFF[b], BSZ[b]), IW[1], CD, LIGHT, { h: CH, r: 0.04 }), IXH, 0, 0);
     return noShadow(g);
   });
 
   // ── 墨色的结论牌：一次比较的结果，“A 对 B → 结论”，只在那一步出现
   const verdicts = {};
-  const verdict = (name, lines, w, x, z) => { verdicts[name] = put(group, noShadow(plate(lines, w, 1.25, INK)), x, FT, z); };
+  const verdict = (name, lines, w, x, z) => { verdicts[name] = put(group, noShadow(plate(lines, w, VD, INK)), x, FT, z); };
   verdict('order', ['banana 对 apple', '→ 更大，顺序对'], SCW, SCX, ZV);
   verdict('prefix', ['apple 对 banana', '→ 第 1 个字节就不同：相同 0'], SCW, SCX, ZV);
   verdict('full', ['已有 3 条 对 约定的 3 条', '→ 够一块了，封块'], SCW, SCX, ZV);
   verdict('empty', ['data_block 对 空', '→ 是空的，直接返回'], SCW, SCX, ZV);
 
-  // ── 后排中：求分隔键的比较台。三种各摆一套，只亮一套
-  const BX0 = -0.45, LW = 1.6, LCW = 0.62, BCD = 0.74, BRZ = [-6.02, -5.22, -4.42], BWX = BX0 + LW + 0.06;
-  const BVW = LW + 0.06 + 6 * LCW, BVX = BX0 + BVW / 2, BVZ = -3.3, benches = {};
+  // ── 重启点的小图（假设）：一块 40 条、每 16 条一个重启点。只在讲重启点那一步出现，摆在变量牌那一列的空处。
+  // 一行 = 一段：左边灰格是这一段开头那条（重启点，整个键都存下），右边是后面只存不同部分的那些条。
+  // 第 16 条那一格带墨边 = 二分选中的；它右边的箭头 = 从这里往后顺着解
+  const RX = SCX, RZ0 = -1.3, RZ1 = 2.48, RW = SCW;
+  const rsxG = put(group, new THREE.Group(), RX, FT, 0);
+  put(rsxG, K.box(RW, 0.04, RZ1 - RZ0, PAPER, 0.06, { opacity: 0.5 }), 0, 0, (RZ0 + RZ1) / 2);
+  rsxG.add(K.at(dashes(RW, RZ1 - RZ0, 0.05, DGREY), 0, 0, (RZ0 + RZ1) / 2));
+  put(rsxG, plate(['假设：一块有 40 条', '每 16 条一个重启点'], RW - 0.3, 0.95, PAPER, { h: 0.06, dash: INK }), 0, 0.04, RZ0 + 0.55);
+  const RSD = 0.56, rsz = (k) => RZ0 + 1.42 + k * (RSD + 0.07), CAPX = -1.38, CAPW = 1.3, RESTX0 = CAPX + CAPW / 2 + 0.06, RESTW = RW / 2 - 0.12 - RESTX0;
+  [[0, 15], [16, 15], [32, 7]].forEach(([i, rest], k) => {
+    put(rsxG, plate('第 ' + i + ' 条', CAPW, RSD, GREY, { h: 0.08, r: 0.04, outline: k === 1 }), CAPX, 0.04, rsz(k));
+    const g = put(rsxG, new THREE.Group(), RESTX0 + RESTW / 2, 0.04, rsz(k));
+    g.add(K.box(RESTW, 0.05, RSD, LIGHT, 0.04, { opacity: 0.7 }));
+    put(g, K.silk('后面 ' + rest + ' 条', 1.55, RSD - 0.1), RESTW / 2 - 0.9, 0.062, 0);
+  });
+  const AX0 = RESTX0 + 0.12, AX1 = RESTX0 + RESTW - 1.85;
+  put(rsxG, K.box(AX1 - AX0, 0.03, 0.08, INK, 0.01, { edges: false }), (AX0 + AX1) / 2, 0.1, rsz(1));
+  const tip = put(rsxG, K.solid(new THREE.ConeGeometry(0.13, 0.28, 12), INK, { edges: false }), AX1 + 0.12, 0.12, rsz(1));
+  tip.rotation.z = -Math.PI / 2;
+  put(rsxG, plate('先在重启点里二分，再往后顺着解', RW - 0.3, 0.6, PAPER, { h: 0.05 }), 0, 0.04, RZ1 - 0.38);
+  noShadow(rsxG);
+
+  // ── 后排中：求分隔键的比较台。三种各摆一套，只亮一套。
+  // 键按字节一格一格排开（格子等宽、等间距，读起来还是一个整词）；正在比的那个字节涂橙，算出的结果是带墨边的金格
+  const BX0 = -0.45, LW = 1.5, LCW = 0.62, LG = 0.05, BCD = 0.7, BRZ = [-6.08, -5.22, -4.36], BWX = BX0 + LW + 0.1;
+  const BVW = LW + 0.1 + 6 * (LCW + LG), BVX = BX0 + BVW / 2, BVZ = -3.3;
+  const byteX = (j) => BWX + j * (LCW + LG) + LCW / 2;
+  const benches = {};
   function bench(name, rows, lines) {
     const g = benches[name] = put(group, new THREE.Group(), 0, FT, 0);
-    rows.forEach(([r, label, word, kind]) => {       // kind: 省 = 首字节橙色（正在比）；'res' 整条金色（算出的结果）
-      const z = BRZ[r], n = word.length;
-      put(g, plate(label, LW, BCD, LIGHT, { r: 0.04 }), BX0 + LW / 2, 0, z);
-      if (kind === 'res') return put(g, plate(word, LCW * n, BCD, GOLD, { h: CH, r: 0.04 }), BWX + LCW * n / 2, 0, z);
-      put(g, plate(word[0], LCW, BCD, HOT, { h: CH, r: 0.04 }), BWX + LCW / 2, 0, z);
-      if (n > 1) put(g, plate(word.slice(1), LCW * (n - 1) - 0.03, BCD, PAPER, { h: CH, r: 0.04 }), BWX + LCW + 0.03 + (LCW * (n - 1) - 0.03) / 2, 0, z);
+    rows.forEach(([r, label, word, kind]) => {   // kind: 'res' = 算出的结果；否则第 0 个字节是正在比的
+      put(g, plate(label, LW, BCD, kind === 'res' ? LIGHT : NAME, { r: 0.04 }), BX0 + LW / 2, 0, BRZ[r]);
+      [...word].forEach((ch, j) => put(g, plate(ch, LCW, BCD, kind === 'res' ? GOLD : j === 0 ? CALL : PAPER,
+        { h: CH, r: 0.04, outline: kind === 'res' }), byteX(j), 0, BRZ[r]));
     });
     put(g, plate(lines, BVW, 1.15, INK), BVX, 0, BVZ);
     noShadow(g);
   }
-  bench('cf', [[0, 'start', 'cherry'], [1, 'limit', 'fig'], [2, '分隔键', 'd', 'res']], ['c + 1 = d 对 f', '→ 更小，可以截短：用 d']);
-  bench('kl', [[0, 'start', 'kiwi'], [1, 'limit', 'lime'], [2, '分隔键', 'kiwi', 'res']], ['k + 1 = l 对 l', '→ 不更小，不缩短：用 kiwi']);
-  bench('p', [[0, 'key', 'peach'], [2, '分隔键', 'q', 'res']], ['p 对 0xff', '→ 还能加一：p + 1 = q，用 q']);
+  bench('cf', [[0, 'start', 'cherry'], [1, 'limit', 'fig'], [2, '结果', 'd', 'res']], ['c + 1 = d 对 f', '→ 更小，可以截短：用 d']);
+  bench('kl', [[0, 'start', 'kiwi'], [1, 'limit', 'lime'], [2, '结果', 'kiwi', 'res']], ['k + 1 = l 对 l', '→ 不更小，不缩短：用 kiwi']);
+  bench('p', [[0, 'key', 'peach'], [2, '结果', 'q', 'res']], ['p 对 0xff', '→ 还能加一：p + 1 = q，用 q']);
 
   // ── 前排：文件。一截一截从左往右接
   const RAILZ = 3.75, FD = 1.8, RH = 0.08, SH = 0.3, SB = 0.056, TRW = 0.55, GAP = 0.03, FX0 = -9.9;
@@ -379,7 +424,13 @@ export function deep(K, opts) {
   const fileTitle = put(group, plate('000048.ldb：新表文件，只能往末尾追加', 6.8, 0.66, DGREY), FTX, FT, FTZ);
   const SEGS = [];
   let sx = FX0;
-  const seg = (w, g) => { SEGS.push({ g: put(group, noShadow(g), sx + w / 2, FT + RH, RAILZ), x0: sx, mid: sx + w / 2, w }); sx += w + GAP; };
+  const seg = (w, p) => {
+    const g = new THREE.Group();
+    g.userData.rim = put(g, rim(w, FD), 0, 0, 0);
+    g.add(p);
+    SEGS.push({ g: put(group, noShadow(g), sx + w / 2, FT + RH, RAILZ), x0: sx, mid: sx + w / 2, w });
+    sx += w + GAP;
+  };
   const trailer = () => seg(TRW, plate('块尾 5 字节', TRW, FD, DARK, { h: SH, rot: true, r: 0.03 }));
   for (let b = 0; b < 3; b++) {
     seg(BSZ[b] * SB, plate(['数据块 ' + (b + 1), KEYS.slice(3 * b, 3 * b + 3).join(' '), hText(BOFF[b], BSZ[b])], BSZ[b] * SB, FD, BLOCK, { h: SH, r: 0.03 }));
@@ -389,23 +440,15 @@ export function deep(K, opts) {
   trailer();
   seg(ISZ * SB, plate(['索引块', SEP.join(' · '), hText(IOFF, ISZ)], ISZ * SB, FD, PAPER, { h: SH, r: 0.03 }));
   trailer();
-  seg(FSZ * SB, plate(['文件尾', FSZ + ' 字节', '偏移 ' + FOFF], FSZ * SB, FD, INK, { h: SH, r: 0.03 }));
+  seg(FSZ * SB, plate(['文件尾', FSZ + ' 字节', '偏移 ' + FOFF], FSZ * SB, FD, FOOT, { h: SH, r: 0.03 }));
   const NSEG = SEGS.length;                                   // 11 截
   const cutX = (p) => (p < NSEG ? SEGS[p].x0 - GAP / 2 : sx - GAP / 2);   // 写了 p 截之后文件的末尾在哪
-  // offset：横在那个位置上的橙色游标 + 前面一块牌子
+  // offset：横在那个位置上的游标 + 前面一块变量牌；平时深灰，这一步挪了就变橙
   const ZO = 5.6, OW = 1.6, clampX = (x) => Math.max(-W / 2 + OW / 2 + 0.05, Math.min(W / 2 - OW / 2 - 0.05, x));
   const offX = (k) => cutX(OFFP[k]);
-  const pin = put(group, K.box(0.08, 0.45, FD + 0.5, CALL, 0.02), 0, FT, RAILZ + 0.1);
-  const offV = varPlate('offset', OFFS.map(String), OW, 1.3, CALL);
+  const pin = put(group, K.box(0.1, 0.45, FD + 0.5, NAME, 0.02), 0, FT, RAILZ + 0.1);
+  const offV = varPlate('offset', OFFS.map(String), OW, 1.3);
   put(group, noShadow(offV.g), 0, FT, ZO);
-  // pending_handle：套在那一块上的金环 + 往后伸的舌片（名字 + 它记的两个数）
-  const TGD = 1.2, TGZ = ZBAND - TGD / 2;
-  const rings = [0, 1, 2].map((b) => {
-    const s = SEGS[2 * b], g = put(group, new THREE.Group(), s.mid, FT, 0);
-    put(g, K.box(s.w + 0.16, RH + 0.07, FD + 0.3, GOLD, 0.05), 0, 0, RAILZ);
-    put(g, plate(['pending_handle', hText(BOFF[b], BSZ[b])], 3.3, TGD, GOLD), 0, 0, TGZ);
-    return noShadow(g);
-  });
   // 两处放大：5 字节的块尾；48 字节的文件尾
   const TZX = [-9.15, -7.5];
   const tzG = put(group, new THREE.Group(), 0, FT, ZO), fzG = put(group, new THREE.Group(), 0, FT, ZO);
@@ -415,7 +458,7 @@ export function deep(K, opts) {
   const fzX = [];
   FZ.reduce((x, [w, lines]) => { put(fzG, plate(lines, w, 1.3, LIGHT), x + w / 2, 0, 0); fzX.push(x + w / 2); return x + w + 0.05; }, -1.2);
   noShadow(tzG); noShadow(fzG);
-  const OKX = -5.2;
+  const OKX = 5.4;
   verdict('ok', ['打开试读', '→ 读得出，文件留下'], SCW, OKX, ZO);
 
   // ── 状态 → 画面
@@ -425,41 +468,41 @@ export function deep(K, opts) {
   //   blk, ent       data_block 里是第 blk 块的前 ent 条      rst 0|1     块尾（重启点）补上了
   //   pieces 0..11   文件里已经写了几截                       off 0..6    offset 取 OFFS 里第几个值
   //   ib 0|1         pending_index_entry 牌和 index_block 托盘出现了    pend 0|1    pending_index_entry
-  //   ring 0..2      pending_handle 的金环套在第几块上        idx 0..3    index_block 里有几条
+  //   ph 0..2        pending_handle 记的是第几块（省 = 牌子还没出现）   idx 0..3    index_block 里有几条
   //   bench          比较台摆哪一套                           verdict     亮哪块结论牌
   //   tz / fz        放大块尾 / 文件尾                        small / large / fsize  meta 里这几格填上了没有
-  //   hot [...]      这一步刚写过的变量（牌子变浅橙）
+  //   rsx 0|1        重启点的小图（假设）
+  //   hot [...]      这一步刚写过的：变量名（iter / off / last / pend / ph / small / large / fsize）变橙；
+  //                  'e3' / 's4' / 'i1' / 'rst' = 第 3 条记录 / 第 4 截文件 / 第 1 条索引 / 重启点那一行露出橙边
   function pose(s) {
     const n = {}, pieces = s.pieces || 0, blk = s.blk || 0, ent = s.ent || 0;
     n.is = s.iter != null ? 1 : 0; n.ix = recX(s.iter || 0);
-    n.fl = s.file ? 1 : 0; n.tb = s.tb ? 1 : 0; n.lk = s.last ? 1 : 0; n.ib = s.ib ? 1 : 0;
+    n.fl = s.file ? 1 : 0; n.tb = s.tb ? 1 : 0; n.lk = s.last ? 1 : 0; n.ib = s.ib ? 1 : 0; n.ph = s.ph != null ? 1 : 0;
     n.ox = offX(s.off || 0);
     for (let i = 0; i < NSEG; i++) n['s' + i] = i < pieces ? 1 : 0;
     for (let e = 0; e < 9; e++) n['e' + e] = e >= blk * 3 && e < blk * 3 + ent ? 1 : 0;
-    for (let b = 0; b < 3; b++) { n['i' + b] = b < (s.idx || 0) ? 1 : 0; n['r' + b] = s.ring === b ? 1 : 0; }
-    n.rs = s.rst ? 1 : 0; n.tz = s.tz ? 1 : 0; n.fz = s.fz ? 1 : 0;
-    return { n, d: { off: OFFS[s.off || 0], last: s.last || 'apple', pend: !!s.pend, bench: s.bench || null, verdict: s.verdict || null,
+    for (let b = 0; b < 3; b++) n['i' + b] = b < (s.idx || 0) ? 1 : 0;
+    n.rs = s.rst ? 1 : 0; n.tz = s.tz ? 1 : 0; n.fz = s.fz ? 1 : 0; n.rx = s.rsx ? 1 : 0;
+    return { n, d: { off: OFFS[s.off || 0], last: s.last || 'apple', pend: !!s.pend, ph: s.ph || 0, bench: s.bench || null, verdict: s.verdict || null,
       small: !!s.small, large: !!s.large, fsize: !!s.fsize, hot: new Set(s.hot || []) } };
   }
   function apply({ n, d }) {
-    iterG.position.x = n.ix; vis(iterG, n.is);
+    const hot = (k) => d.hot.has(k), fixed = (k, done) => (hot(k) ? CALL : done ? GOLD : PAPER), moving = (k) => (hot(k) ? CALL : PAPER);
+    iterG.position.x = n.ix; vis(iterG, n.is); K.paint(iterRing, hot('iter') ? CALL : NAME);
     metaV.smallest.show(d.small ? 'apple' : '—'); metaV.largest.show(d.large ? 'peach' : '—'); metaV.file_size.show(d.fsize ? TOTAL : 0);
-    K.paint(metaV.smallest.base, d.hot.has('small') ? HOT : PAPER);
-    K.paint(metaV.largest.base, d.hot.has('large') ? HOT : PAPER);
-    K.paint(metaV.file_size.base, d.hot.has('fsize') ? HOT : PAPER);
+    metaV.smallest.paint(fixed('small', d.small)); metaV.largest.paint(fixed('large', d.large)); metaV.file_size.paint(fixed('fsize', d.fsize));
     vis(rail, n.fl); vis(fileTitle, n.fl);
     vis(dataG, n.tb); vis(pin, n.tb); vis(offV.g, n.tb);
-    vis(lastV.g, n.lk); lastV.show(d.last); K.paint(lastV.base, d.hot.has('last') ? HOT : PAPER);
-    vis(pendG, n.ib); vis(idxG, n.ib);
-    chips.falseOn.visible = chips.trueOff.visible = !d.pend; chips.trueOn.visible = chips.falseOff.visible = d.pend;
-    K.paint(pendBase, d.hot.has('pend') ? HOT : PAPER);
-    entries.forEach((g, e) => vis(g, n['e' + e]));
-    vis(rstG, n.rs);
-    idxRows.forEach((g, b) => vis(g, n['i' + b]));
-    rings.forEach((g, b) => vis(g, n['r' + b]));
-    SEGS.forEach((s, i) => vis(s.g, n['s' + i]));
+    offV.paint(moving('off')); K.paint(pin, hot('off') ? CALL : NAME);
+    vis(lastV.g, n.lk); lastV.show(d.last); lastV.paint(moving('last'));
+    vis(pendV.g, n.ib); vis(idxG, n.ib); pendV.show(d.pend); pendV.paint(moving('pend'));
+    vis(phV.g, n.ph); phV.show(PHV[d.ph]); phV.paint(moving('ph'));
+    entries.forEach((g, e) => { vis(g, n['e' + e]); g.userData.rim.visible = hot('e' + e); });
+    vis(rstG, n.rs); rstG.userData.rim.visible = hot('rst');
+    idxRows.forEach((g, b) => { vis(g, n['i' + b]); g.userData.rim.visible = hot('i' + b); });
+    SEGS.forEach((s, i) => { vis(s.g, n['s' + i]); s.g.userData.rim.visible = hot('s' + i); });
     pin.position.x = n.ox; offV.g.position.x = clampX(n.ox); offV.show(d.off);
-    vis(tzG, n.tz); vis(fzG, n.fz);
+    vis(tzG, n.tz); vis(fzG, n.fz); vis(rsxG, n.rx);
     for (const k of Object.keys(benches)) benches[k].visible = d.bench === k;
     for (const k of Object.keys(verdicts)) verdicts[k].visible = d.verdict === k;
   }
@@ -480,32 +523,35 @@ export function deep(K, opts) {
   }
 
   // ── 小步骤
-  // 标注的锚点落在所说的那件东西上，但避开它的字：格子取后沿，两行字的牌子取两行之间
-  const YP = FT + 0.1, YC = FT + TRH + CH, EDGE = CD / 2 - 0.08;
-  const atIter = (i) => [recX(i), YP, ZI + 0.36], atRec = (i) => [recX(i), YP, ZK0 + 0.15], atMeta = (j) => [metaX(j), YP, metaZ(j)];
-  const atLast = [SCX, YP, ZS[0]], atPend = [SCX, YP, ZS[1]], atVerd = [SCX, YP, ZV];
-  const atCell = (row, col) => [colX[col], YC, RZ[1 + row] - EDGE], atTray = (row) => [DTX, FT + TRH, RZ[1 + row]];
-  const atIdx = (b) => [IXK, YC, RZ[1 + b] - EDGE];
-  const atSeg = (i) => [SEGS[i].mid, FT + RH + SH, RAILZ - FD / 2 + 0.1], atRing = (b) => [SEGS[2 * b].mid, YP, TGZ];
-  const atBench = (r) => [BWX + LCW / 2, YC, BRZ[r] - BCD / 2 + 0.08], atBV = [BVX, YP, BVZ], atOff = (k) => [clampX(offX(k)), YP, ZO];
+  // 标注的锚点落在所说那件东西的中心（页面会把编号放到旁边的空地上）
+  const YP = FT + 0.12, YC = FT + TRH + CH;
+  const atIter = (i) => [recX(i), YP, ZI], atRec = (i) => [recX(i), YP, (ZK0 + ZK1) / 2], atMeta = (j) => [metaX(j), YP, metaZ(j) + 0.25];
+  const atLast = [SCX, YP, ZS[0] + 0.25], atPend = [SCX, YP, ZS[1] + 0.25], atPh = [SCX, YP, ZS[2] + 0.25], atVerd = [SCX, YP, ZV];
+  const atCell = (row, col) => [colX[col], YC, RZ[1 + row]], atTray = (row) => [DTX, FT + TRH, RZ[1 + row]];
+  const atIdx = (b) => [IXK, YC, RZ[1 + b]];
+  const atSeg = (i) => [SEGS[i].mid, FT + RH + SH, RAILZ], atBench = (r, j = 0) => [byteX(j), YC, BRZ[r]], atBV = [BVX, YP, BVZ];
+  const atOff = (k) => [clampX(offX(k)), YP, ZO + 0.3];
   // 近景：[x0, z0, x1, z1]
-  const V_ADD = [-10.2, -6.5, 2.8, 1.7];          // 记录 + data_block + last_key
-  const V_TRAY = [-10.2, -2.75, 2.8, 1.7];        // data_block + 变量牌 + 结论牌
-  const V_FLUSH = [-10.2, -2.75, 2.8, 6.5];       // data_block + 文件的左半
-  const V_IDX = [-2, -2.75, 9.1, 1.7];            // 变量牌 + index_block
-  const V_SEP = [-2, -6.5, 9.1, 0.95];            // 比较台 + 变量牌 + index_block
+  const V_BACK = [-10.2, -6.6, 10.2, -2.95];     // 后排：记录 + iter + meta
+  const V_ADD = [-10.2, -6.5, 2.8, 2.5];         // 记录 + data_block + 变量牌 + 结论牌
+  const V_TRAY = [-10.2, -2.75, 2.8, 2.5];       // data_block + 变量牌 + 结论牌
+  const V_FLUSH = [-10.2, -2.75, 2.8, 6.5];      // data_block + 变量牌 + 文件的左半
+  const V_IDX = [-2, -2.75, 9.1, 1.3];           // 变量牌 + index_block
+  const V_SEP = [-2, -6.6, 9.1, 1.0];            // 比较台 + 变量牌 + index_block
   const F = { file: 1, tb: 1, small: 1 }, G = { ...F, ib: 1 }, E = { ...G, iter: END, large: 1 };
   const steps = [
     { title: '迭代器站到第一条',
+      view: V_BACK,
       text: 'BuildTable 拿到两样东西。一是冻结内存表的迭代器 iter：可以把它当成一根指着“当前这一条”的手指。SeekToFirst() 让它站到键最小的那条 apple 上；表里本来就按键排好了，之后一路 Next()，记录就从小到大一条条出来。二是新文件的档案 meta：文件号 48 是调用方事先领好的，大小先记 0，最小键、最大键还空着。',
       code: ['db/builder.cc', 20, 21],
-      state: { iter: 0 },
+      state: { iter: 0, hot: ['iter'] },
       notes: [
-        { at: atIter(0), title: 'iter：读到哪了', text: '橙色套环套着哪一条，迭代器此刻就站在哪一条上。' },
+        { at: atIter(0), title: 'iter：读到哪了', text: '套环套着哪一条，迭代器此刻就站在哪一条上。这一步它刚站上去，所以套环是橙色；之后不动的步骤里是深灰。' },
         { at: atRec(4), title: '冻结的内存表', text: '写满后不再改、等着被写成文件的那张内存表。九条记录已按键从小到大排好。' },
-        { at: atMeta(0), title: 'meta：新文件的档案', text: '文件号、大小、最小键、最大键。写完后交给文件清单：那张表记着每一层有哪些文件、各管哪一段键。' },
+        { at: atMeta(0), title: 'meta：新文件的档案', text: '文件号、大小、最小键、最大键。写完后交给文件清单：那张表记着每一层有哪些文件、各管哪一段键。48 是定下的，所以是金色。' },
       ] },
     { title: '新建 000048.ldb',
+      view: [-10.2, 1.3, 10.2, 5.0],
       text: '用文件号拼出文件名：48 补成六位，加上 .ldb。然后经 Env（LevelDB 访问文件、线程这些系统功能时经过的那层接口）新建一个文件。这个文件只能往末尾追加，此刻一个字节都没有。',
       code: ['db/builder.cc', 23, 26],
       state: { iter: 0, file: 1 },
@@ -513,30 +559,39 @@ export function deep(K, opts) {
         { at: [FTX, YP, FTZ], title: '文件名', text: 'TableFileName(dbname, 48) → 000048.ldb。' },
         { at: [0, FT + RH, RAILZ], title: '空文件', text: '这条灰色长条就是它。接下来从左往右一截截接长，长度按字节数的比例画。' },
       ] },
-    { title: '造 builder，记最小键',
-      text: '围着这个文件造一个 TableBuilder，往文件里写的活都归它。它带着两样东西出场：一只托盘 data_block，记录先攒在这里，攒够一块再写进文件；一个数 offset，记着文件已经写到哪了，现在是 0。接着把 iter 此刻指着的键记成这个文件的最小键：smallest = apple。迭代器从小到大走，第一条就是最小的。',
-      code: ['db/builder.cc', 31, 32],
+    { title: '造一个 TableBuilder',
+      view: [-10.2, -2.75, -1.4, 6.45],
+      text: '围着这个文件造一个 TableBuilder，往文件里写的活都归它。它带着两样东西出场：一只托盘 data_block，记录先攒在这里，攒够一块再写进文件；一个数 offset，记着文件已经写到哪了，现在是 0。',
+      code: ['db/builder.cc', 31, 31],
+      state: { iter: 0, file: 1, tb: 1, hot: ['off'] },
+      notes: [
+        { at: atTray(1), title: 'data_block：攒记录的托盘', text: '一行放一条记录，现在是空的。表头五栏的意思等第一条进来再讲。' },
+        { at: atOff(0), title: 'offset = 0', text: '游标横在文件的这个位置上：下一个字节就写在这里。' },
+      ] },
+    { title: '记下最小键',
+      view: V_BACK,
+      text: '把 iter 此刻指着的键记成这个文件的最小键：smallest = apple。迭代器从小到大走，第一条就是最小的。',
+      code: ['db/builder.cc', 32, 32],
       state: { iter: 0, ...F, hot: ['small'] },
       notes: [
-        { at: atTray(1), title: 'data_block：攒记录的托盘', text: '一行放一条记录，现在是空的。表头五栏的意思下一步讲。' },
-        { at: atOff(0), title: 'offset = 0', text: '橙色游标横在文件的这个位置上：下一个字节就写在这里。' },
-        { at: atMeta(2), title: '最小键', text: '刚写上，所以是橙色。' },
+        { at: atIter(0), title: 'iter 还在 apple', text: '读的就是它指着的这一条的键。' },
+        { at: atMeta(2), title: 'smallest = apple', text: '这一步刚写上，所以是橙色；之后不会再变，就变成金色。' },
       ] },
     { title: 'Add(apple)：第一条',
       view: [-10.2, -6.5, 2.8, -0.7],
       text: '循环第一圈：把 iter 指着的键和值交给 builder->Add。它是第一条，没有上一条可比，直接做两件事：把 apple 记进 last_key（上一个加进来的键，后面要拿它比大小）；把这条记录追加进托盘。托盘里一行就是一条记录，分五段：三个数字，然后是键、值。',
       code: ['table/table_builder.cc', 115, 117],
-      state: { iter: 0, ...F, ent: 1, last: 'apple', hot: ['last'] },
+      state: { iter: 0, ...F, ent: 1, last: 'apple', hot: ['last', 'e0'] },
       notes: [
         { at: atCell(0, 1), title: '三个数字', text: '和上一条相同的字节数 0，不同的字节数 13，值的长度 1。' },
-        { at: [(colX[3] + colX[4]) / 2, YC, RZ[1] - EDGE], title: '键：13 个字节', text: 'apple 这 5 个字节，加 8 个字节的序号和类型。序号是每条写入领到的先后编号，同一个键有新旧几条时靠它分新旧；apple 的是 97。' },
+        { at: [(colX[3] + colX[4]) / 2, YC, RZ[1]], title: '键：13 个字节', text: 'apple 这 5 个字节，加 8 个字节的序号和类型。序号是每条写入领到的先后编号，同一个键有新旧几条时靠它分新旧；apple 的是 97。' },
         { at: atCell(0, 5), title: '值', text: '示例数据没给每条记录的值，这里都印成“…”，按 1 个字节算。' },
       ] },
     { title: 'banana：先查顺序',
       view: V_ADD,
       text: 'iter 走到下一条 banana，再调 Add。这回有上一条了，先查一件事：新来的键要比 last_key 大。表文件里的记录从小到大排，读的时候才能二分查找；顺序不对，这里的断言就会失败。banana 比 apple 大，通过。',
       code: ['table/table_builder.cc', 98, 100],
-      state: { iter: 1, ...F, ent: 1, last: 'apple', verdict: 'order' },
+      state: { iter: 1, ...F, ent: 1, last: 'apple', verdict: 'order', hot: ['iter'] },
       notes: [
         { at: atIter(1), title: 'iter 走了一格', text: 'BuildTable 的循环每圈 Next() 一次，再把新的一条交给 Add。' },
         { at: atVerd, title: '比的是这两个键', text: '新来的 banana 和 last_key 里的 apple。墨色牌子是一次比较的结论，下一步就收走。' },
@@ -545,7 +600,7 @@ export function deep(K, opts) {
       view: V_TRAY,
       text: 'last_key 改记 banana，然后 banana 进托盘。进去之前，先数它和托盘里上一条的键开头有几个字节相同：相同的部分不再存，只存后面不同的那一截，键相近的记录靠这个省地方。apple 和 banana 第 1 个字节就不同，相同 0 字节，banana 整个存下：14 字节。照实说：这九个键开头两两不同，所以这个场景里每一条的“相同”都是 0，一个字节也没省。真能省字节的例子在“磁盘上的表文件”那个零件里。',
       code: ['table/block_builder.cc', 77, 89],
-      state: { iter: 1, ...F, ent: 2, last: 'banana', verdict: 'prefix', hot: ['last'] },
+      state: { iter: 1, ...F, ent: 2, last: 'banana', verdict: 'prefix', hot: ['last', 'e1'] },
       notes: [
         { at: atVerd, title: '从头逐字节比', text: 'a 和 b 不同，循环一圈都没走，相同的字节数就是 0。' },
         { at: atCell(1, 1), title: '0 · 14 · 1', text: '相同 0 字节；不同 14 字节（banana 6 + 序号和类型 8）；值 1 字节。' },
@@ -555,35 +610,35 @@ export function deep(K, opts) {
       view: V_ADD,
       text: 'cherry 照样：比 banana 大；last_key 改记 cherry；进托盘（相同还是 0）。每加完一条，都估一下托盘里这一块现在多大，到了 block_size 就封块。block_size 默认是 4096 字节，这三条才 61 字节，远远不到；演示里约定满 3 条就算够（后面两块也照这个约定），于是调 Flush()。',
       code: ['table/table_builder.cc', 115, 122],
-      state: { iter: 2, ...F, ent: 3, last: 'cherry', verdict: 'full', hot: ['last'] },
+      state: { iter: 2, ...F, ent: 3, last: 'cherry', verdict: 'full', hot: ['iter', 'last', 'e2'] },
       notes: [
         { at: atVerd, title: '演示的约定', text: '真实是估计大小到 block_size（默认 4096 字节）才封块；像这样十几字节一条的记录，一块能装两百多条。' },
-        { at: atTray(3), title: '估计大小 61', text: '三条记录 17 + 18 + 18 = 53 字节，加上封块时要在这里补的 8 字节。' },
+        { at: atTray(2), title: '估计大小 61', text: '三条记录 17 + 18 + 18 = 53 字节，加上封块时要补的 8 字节。' },
       ] },
     { title: '封块：补上重启点',
-      view: [-10.2, -2.75, -1.9, 1.7],
-      text: 'Flush 调 WriteBlock，头一件事是让托盘里这一块收尾：在三条记录后面补上“重启点”数组，再补重启点的个数，每个数字占 4 字节。重启点记的是块里那些“整个键都存下、没省开头”的记录的位置；默认每 16 条设一个，读的时候先在重启点之间二分，再往后顺着找。这一块才 3 条，只有块首那一个（位置 0，就是 apple），在这里只是占位。像这样的记录按默认设置攒满一块，里面会有十几个；它怎么帮查找，在“磁盘上的表文件”那个零件里演。',
+      view: V_TRAY,
+      text: 'Flush 调 WriteBlock，头一件事是让这一块收尾：在三条记录后面补上“重启点”数组，再补重启点的个数，各占 4 字节。重启点是块里那些整个键都存下、没省开头的记录的位置，默认每 16 条设一个；这一块才 3 条，只有块首 apple 那一个。它帮的是读：右边小图假设一块有 40 条、3 个重启点。查一个键时，先在这几个重启点的整键之间二分，选出最后一个比要找的键小的，再从它往后一条条解，最多解十几条；要是只有块首一个重启点，就得从头解过去。完整的查找在“磁盘上的表文件”那个零件里演。',
       code: ['table/block_builder.cc', 62, 66],
-      state: { iter: 2, ...F, ent: 3, rst: 1, last: 'cherry' },
+      state: { iter: 2, ...F, ent: 3, rst: 1, last: 'cherry', rsx: 1, hot: ['rst'] },
       notes: [
-        { at: [DX0 + RSW[0] / 2, YC, RZ[4] - EDGE], title: '重启点数组', text: '只有一项：0，指向块里第 0 个字节，也就是 apple 那条的开头。4 字节。' },
-        { at: [DX0 + RSW[0] + CG + RSW[1] / 2, YC, RZ[4] - EDGE], title: '重启点个数', text: '1，也占 4 字节。整块现在 53 + 8 = 61 字节。' },
+        { at: [DX0 + RSW[0] / 2, YC, RZ[4]], title: '重启点数组', text: '只有一项：0，指向块里第 0 个字节，也就是 apple 那条的开头。4 字节；后面的个数 1 也占 4 字节。整块 53 + 8 = 61 字节。' },
+        { at: [RX + CAPX, FT + 0.15, rsz(1)], title: '假设：一块 40 条', text: '第 0、16、32 条是重启点，存的是整个键，可以直接拿来比。读的时候先在这三个之间二分，选出最后一个比要找的键小的（比如带墨边的第 16 条；table/block.cc 165–209 行），再从它往后一条条解（219–227 行）。' },
       ] },
     { title: '这一块追加进文件',
       view: V_FLUSH,
-      text: 'WriteBlock 接着调 WriteRawBlock。先把这一块的位置记进 pending_handle：从文件的 offset = 0 处开始、长 61 字节；再把这 61 字节追加到文件末尾。写完，托盘清空，准备攒下一块。写之前本来还有一步压缩，演示按“原样存”来算，下一步的块尾里会讲。',
+      text: 'WriteBlock 接着调 WriteRawBlock。先把这一块的位置记进变量 pending_handle：从文件的 offset = 0 处开始、长 61 字节；再把这 61 字节追加到文件末尾。写完，托盘清空，准备攒下一块。写之前本来还有一步压缩，演示按“原样存”来算，下一步的块尾里会讲。',
       code: ['table/table_builder.cc', 195, 197],
-      state: { iter: 2, ...F, pieces: 1, ring: 0, last: 'cherry' },
+      state: { iter: 2, ...F, pieces: 1, ph: 0, last: 'cherry', hot: ['ph', 's0'] },
       notes: [
-        { at: atSeg(0), title: '第 1 块进了文件', text: '61 字节：三条记录 53 + 重启点 8。' },
-        { at: atRing(0), title: 'pending_handle', text: '金环套着的就是它记的那一块：偏移 0、大小 61。读的时候凭这两个数就能把这一块从文件里取出来。' },
+        { at: atSeg(0), title: '第 1 块进了文件', text: '61 字节：三条记录 53 + 重启点 8。底下的橙边表示它是这一步写进去的。' },
+        { at: atPh, title: 'pending_handle', text: '记的就是这一块：偏移 0、大小 61，和文件里那一块上印的一样。读的时候凭这两个数就能把这一块从文件里取出来。' },
         { at: atTray(1), title: '托盘空了', text: '三条记录和重启点都搬进了文件。' },
       ] },
     { title: '后跟 5 字节块尾',
       view: [-10.2, 1.2, -2.2, 6.5],
       text: '每个块后面都跟一个 5 字节的块尾：1 字节记这一块用了哪种压缩，4 字节是内容连同类型的校验和，读的时候拿来核对。两段都追加完，offset 才前进：61 + 5 = 66，下一块从这里开始写。',
       code: ['table/table_builder.cc', 199, 206],
-      state: { iter: 2, ...F, pieces: 2, off: 1, ring: 0, last: 'cherry', tz: 1 },
+      state: { iter: 2, ...F, pieces: 2, off: 1, ph: 0, last: 'cherry', tz: 1, hot: ['off', 's1'] },
       notes: [
         { at: [TZX[0], YP, ZO], title: '类型：怎么压的', text: '默认先用 Snappy 试着压，压完省不到八分之一就原样存。演示按原样存算，所以这一块还是 61 字节。' },
         { at: atSeg(1), title: '块尾在这', text: '深色窄条。pending_handle 记的大小 61 不含它。' },
@@ -593,18 +648,18 @@ export function deep(K, opts) {
       view: V_IDX,
       text: '回到 Flush：把 pending_index_entry 设成 true。光有数据块还不够，读的人得知道哪个键在哪一块，所以 TableBuilder 另有一只托盘 index_block，相当于块的目录：每个数据块一条，记“分隔键 → 这一块的位置”。第 1 块已经在文件里，它的那条目录却故意先不记，欠着，等下一个键来了再记。',
       code: ['table/table_builder.cc', 131, 134],
-      state: { iter: 2, ...G, pieces: 2, off: 1, ring: 0, pend: 1, last: 'cherry', hot: ['pend'] },
+      state: { iter: 2, ...G, pieces: 2, off: 1, ph: 0, pend: 1, last: 'cherry', hot: ['pend'] },
       notes: [
         { at: atPend, title: '欠账的标记', text: 'true = 上一块的索引还没记。' },
         { at: [IXH, FT + TRH, RZ[2]], title: '索引块：块的目录', text: '现在还是空的。为什么要等下一个键，下一步就知道。' },
       ] },
     { title: 'fig 来了：求分隔键',
-      view: [-7.5, -6.5, 5.2, 0.2],
-      text: 'iter 走到 fig，Add 发现还欠着一条索引，先还账。分隔键是索引里用来代表一个数据块的键：不小于这一块里所有的键，又小于下一块的第一个键。上一块最后的键 cherry 本身就够格，但可以更短：找到 cherry 和 fig 第一个不同的字节（c 和 f），把 c 加一变成 d，后面全截掉。d 比 cherry 大、比 fig 小，只有 1 个字节。等下一个键来了才记索引，为的就是这个：分隔键越短，索引块越小，而索引块在文件打开期间一直放在内存里。',
+      view: [-7.5, -6.6, 5.3, 0.2],
+      text: 'iter 走到 fig，Add 发现还欠着一条索引，先还账。分隔键是索引里用来代表一个数据块的键：不小于这一块里所有的键，又小于下一块的第一个键。上一块最后的键 cherry 本身就够格，但可以更短：从头逐字节比 cherry 和 fig，第一个不同的字节是 c 和 f（橙格），把 c 加一变成 d，后面全截掉。d 比 cherry 大、比 fig 小，只有 1 个字节。等下一个键来了才记索引，为的就是这个：分隔键越短，索引块越小，而索引块在文件打开期间一直放在内存里。',
       code: ['util/comparator.cc', 36, 48],
-      state: { iter: 3, ...G, pieces: 2, off: 1, ring: 0, pend: 1, last: 'd', bench: 'cf', hot: ['last'] },
+      state: { iter: 3, ...G, pieces: 2, off: 1, ph: 0, pend: 1, last: 'd', bench: 'cf', hot: ['iter', 'last'] },
       notes: [
-        { at: atBench(0), title: 'start 和 limit', text: 'start 是上一块最后的键 cherry（就是 last_key），limit 是新来的 fig。橙色是第一个不同的字节。' },
+        { at: atBench(0), title: '第一个不同的字节', text: 'start 是上一块最后的键 cherry（就是 last_key），limit 是新来的 fig。一个字节一格，橙格是第一个不同的字节：c 和 f。' },
         { at: atBench(2), title: '结果：d', text: 'c 加一是 d，而且 d 仍然小于 f，才允许截短；否则原样不动。' },
         { at: atLast, title: 'last_key 被改成 d', text: '算法直接改在 last_key 上。真正记下的是 d 再接 8 个字节（序号取最大值），因为表里的键都带这 8 个字节。' },
       ] },
@@ -612,16 +667,16 @@ export function deep(K, opts) {
       view: V_IDX,
       text: '把 pending_handle 记的位置（偏移 0、大小 61）和分隔键 d 配成一条，加进 index_block；账还清了，pending_index_entry 改回 false。以后要找一个不大于 d 的键，查到这一条就知道去读第 1 块。这之后 fig 才进托盘，成为第二块的第一条。',
       code: ['table/table_builder.cc', 105, 108],
-      state: { iter: 3, ...G, pieces: 2, off: 1, ring: 0, idx: 1, last: 'd', hot: ['pend'] },
+      state: { iter: 3, ...G, pieces: 2, off: 1, ph: 0, idx: 1, last: 'd', hot: ['pend', 'i0'] },
       notes: [
-        { at: atIdx(0), title: '第一条索引', text: '金色的 d 是算好的分隔键；右边是第 1 块的位置，偏移和大小各用变长数字存，这里各占 1 字节。' },
+        { at: atIdx(0), title: '第一条索引', text: '金色的 d 是算好的分隔键；右边是从 pending_handle 抄来的第 1 块的位置，偏移和大小各用变长数字存，这里各占 1 字节。' },
         { at: atPend, title: '账还清了', text: '改回 false。' },
       ] },
     { title: '第二块：又攒满三条',
       view: V_ADD,
       text: 'fig 进托盘，接着 grape、kiwi 照前面的样子一条条加进来：先查顺序，再数相同的开头（都是 0），存下，last_key 跟着改记。到 kiwi 满三条，按约定又够一块了。三条分别是 15、17、16 字节。',
       code: ['table/table_builder.cc', 115, 122],
-      state: { iter: 5, ...G, pieces: 2, off: 1, idx: 1, blk: 1, ent: 3, last: 'kiwi', verdict: 'full', hot: ['last'] },
+      state: { iter: 5, ...G, pieces: 2, off: 1, ph: 0, idx: 1, blk: 1, ent: 3, last: 'kiwi', verdict: 'full', hot: ['iter', 'last', 'e3', 'e4', 'e5'] },
       notes: [
         { at: atCell(1, 3), title: '三条都在托盘里', text: 'fig、grape、kiwi。“不同”那一栏 11、13、12 就是键长加 8。' },
         { at: atVerd, title: '又满了', text: '和第一块同一个约定。' },
@@ -630,36 +685,47 @@ export function deep(K, opts) {
       view: V_FLUSH,
       text: '和第一块一样的几步：补上重启点（8 字节），把位置记进 pending_handle，内容追加进文件，再跟 5 字节块尾。第二块从 offset = 66 开始，长 15 + 17 + 16 + 8 = 56 字节；offset 前进到 66 + 56 + 5 = 127。回到 Flush，pending_index_entry 又设成 true：第 2 块的索引也先欠着。',
       code: ['table/table_builder.cc', 129, 134],
-      state: { iter: 5, ...G, pieces: 4, off: 2, ring: 1, pend: 1, idx: 1, last: 'kiwi', hot: ['pend'] },
+      state: { iter: 5, ...G, pieces: 4, off: 2, ph: 1, pend: 1, idx: 1, last: 'kiwi', hot: ['ph', 'pend', 'off', 's2', 's3'] },
       notes: [
         { at: atSeg(2), title: '第 2 块', text: '偏移 66、大小 56。' },
-        { at: atRing(1), title: 'pending_handle 换了', text: '现在记的是第 2 块的位置。' },
+        { at: atPh, title: 'pending_handle 换了', text: '现在记的是第 2 块的位置。' },
         { at: atOff(2), title: 'offset = 127', text: '66 + 56 + 5。' },
       ] },
     { title: 'kiwi、lime：缩不了',
-      view: [-4.7, -6.5, 9.1, 0.95],
+      view: [-4.7, -6.6, 9.1, 1.0],
       text: 'iter 走到 lime，又该还账：求 kiwi 和 lime 之间的分隔键。第一个不同的字节是 k 和 l。k 加一就是 l，和 lime 的开头一样大——规则要求加一之后仍然严格小于对方那个字节，不满足。算法只看这一个字节，不再往后试，于是不缩短，原样用 kiwi。索引块照样记下第二条：kiwi →（偏移 66，大小 56），pending_index_entry 改回 false。',
       code: ['util/comparator.cc', 44, 48],
-      state: { iter: 6, ...G, pieces: 4, off: 2, ring: 1, idx: 2, last: 'kiwi', bench: 'kl', hot: ['pend'] },
+      state: { iter: 6, ...G, pieces: 4, off: 2, ph: 1, idx: 2, last: 'kiwi', bench: 'kl', hot: ['iter', 'pend', 'i1'] },
       notes: [
         { at: atBench(1), title: 'k 和 l 挨着', text: 'k + 1 = l，不小于 limit 的 l，条件不成立，start 原样不动。' },
         { at: atBV, title: '缩不了', text: '所以 last_key 还是 kiwi，没有变。' },
         { at: atIdx(1), title: '第二条索引', text: '分隔键就是 kiwi 自己（连它那 8 个字节一起），指向第 2 块。' },
       ] },
-    { title: '第三块：peach 进来就封',
-      text: 'lime、mango、peach 照样一条条进托盘（16、17、17 字节）。peach 是第三条，按约定托盘又满了，当场封块写出：第三块从 127 开始，长 58 字节，后面跟块尾，offset 前进到 190；pending_handle 改记（偏移 127，大小 58），pending_index_entry 第三次设成 true。',
+    { title: '第三块：攒满三条',
+      view: V_ADD,
+      text: '还完账，lime 进托盘，成为第三块的第一条；接着 mango、peach 照样一条条加进来（16、17、17 字节），last_key 跟着改记到 peach。peach 是第三条，按约定托盘又满了。',
       code: ['table/table_builder.cc', 115, 122],
-      state: { iter: 8, ...G, pieces: 6, off: 3, ring: 2, pend: 1, idx: 2, last: 'peach', hot: ['last', 'pend'] },
+      state: { iter: 8, ...G, pieces: 4, off: 2, ph: 1, idx: 2, blk: 2, ent: 3, last: 'peach', verdict: 'full', hot: ['iter', 'last', 'e6', 'e7', 'e8'] },
       notes: [
-        { at: atSeg(4), title: '第 3 块', text: '58 字节：lime 16 + mango 17 + peach 17，加重启点 8。三个数据块都写完了。' },
+        { at: atCell(2, 3), title: '三条都在托盘里', text: 'lime、mango、peach。“不同”那一栏 12、13、13 还是键长加 8。' },
         { at: atIter(8), title: 'iter 在最后一条上', text: '九条都交给过 Add 了。' },
+        { at: atVerd, title: '第三次满', text: '还是同一个约定。' },
+      ] },
+    { title: '第三块进文件',
+      view: V_FLUSH,
+      text: '和前两块一样：补重启点，位置记进 pending_handle，内容追加进文件，后跟块尾。第三块从 127 开始，长 58 字节；offset 前进到 127 + 58 + 5 = 190。三个数据块都写完了。pending_index_entry 第三次设成 true。',
+      code: ['table/table_builder.cc', 125, 134],
+      state: { iter: 8, ...G, pieces: 6, off: 3, ph: 2, pend: 1, idx: 2, last: 'peach', hot: ['ph', 'pend', 'off', 's4', 's5'] },
+      notes: [
+        { at: atSeg(4), title: '第 3 块', text: '58 字节：lime 16 + mango 17 + peach 17，加重启点 8。' },
+        { at: atPh, title: 'pending_handle', text: '偏移 127、大小 58。' },
         { at: atPend, title: '第三次欠账', text: '这回后面不会再有键来了，要等 Finish 自己还。' },
       ] },
     { title: '迭代器走完：记最大键',
-      view: [-10.2, -6.5, 10.2, -2.6],
+      view: V_BACK,
       text: '再 Next()，后面没有了，iter 失效，循环结束。变量 key 里还留着最后一条的键，于是 meta 的最大键记成 peach：这个文件管的键范围就是 apple … peach。以后查一个键，先看它落不落在这个范围里，不在就不用读这个文件。',
       code: ['db/builder.cc', 34, 40],
-      state: { ...E, pieces: 6, off: 3, ring: 2, pend: 1, idx: 2, last: 'peach', hot: ['large'] },
+      state: { ...E, pieces: 6, off: 3, ph: 2, pend: 1, idx: 2, last: 'peach', hot: ['iter', 'large'] },
       notes: [
         { at: atIter(END), title: 'iter 走到头', text: 'Valid() 为假，循环退出。' },
         { at: atMeta(3), title: '最大键', text: '最后一条就是最大的。' },
@@ -668,7 +734,7 @@ export function deep(K, opts) {
       view: V_FLUSH,
       text: 'BuildTable 调 builder->Finish() 收尾。它第一句就是 Flush()：万一托盘里还剩着没凑满一块的记录，要先封块写出去。这回托盘是空的——最后一块在 peach 进来时已经写掉了——Flush 看了一眼就直接返回。按默认的 4KB 封块时，最后剩下的记录通常凑不满一块，就是靠这一句写出去的。',
       code: ['table/table_builder.cc', 125, 129],
-      state: { ...E, pieces: 6, off: 3, ring: 2, pend: 1, idx: 2, last: 'peach', verdict: 'empty' },
+      state: { ...E, pieces: 6, off: 3, ph: 2, pend: 1, idx: 2, last: 'peach', verdict: 'empty' },
       notes: [
         { at: atTray(1), title: '托盘是空的', text: '没有记录可写。' },
         { at: atVerd, title: '直接返回', text: '文件没有变，offset 还停在 190。' },
@@ -677,17 +743,18 @@ export function deep(K, opts) {
       view: [-2.6, 1.2, 7.6, 6.5],
       text: '文件格式规定的顺序是：数据块、附加块、元索引块、索引块、文件尾，代码就按这个顺序写，所以索引块还要等一等。附加块眼下会写的是“过滤块”（帮读的人不读数据块就排除掉不存在的键），打开数据库时配了才有；这里没配，跳过。元索引块是附加块的目录，现在没有东西可记，是个 8 字节的空块。它照样后跟 5 字节块尾，offset 从 190 前进到 203。',
       code: ['table/table_builder.cc', 228, 241],
-      state: { ...E, pieces: 8, off: 4, ring: 2, pend: 1, idx: 2, last: 'peach' },
+      state: { ...E, pieces: 8, off: 4, ph: 2, pend: 1, idx: 2, last: 'peach', hot: ['off', 's6', 's7'] },
       notes: [
         { at: atSeg(6), title: '元索引块', text: '偏移 190、大小 8：只有一个重启点和个数，没有条目。写文件尾时要用到这个位置。' },
         { at: atOff(4), title: 'offset = 203', text: '190 + 8 + 5。' },
       ] },
     { title: '最后一条索引：q',
       view: V_SEP,
-      text: '第三块的索引还欠着，可后面没有键了，没法卡上限。这时只要一个不小于 peach 的短键：FindShortSuccessor 找到第一个还能加一的字节（p），加一变成 q，后面截掉。索引块记下第三条：q →（偏移 127，大小 58），pending_index_entry 改回 false。三块各有一条了。',
+      text: '第三块的索引还欠着，可后面没有键了，没法卡上限。这时只要一个不小于 peach 的短键：FindShortSuccessor 从头找第一个还能加一的字节（不是 0xff 的那个，这里就是第一个字节 p），加一变成 q，后面截掉。索引块记下第三条：q →（偏移 127，大小 58），pending_index_entry 改回 false。三块各有一条了。',
       code: ['table/table_builder.cc', 245, 251],
-      state: { ...E, pieces: 8, off: 4, ring: 2, idx: 3, last: 'q', bench: 'p', hot: ['last', 'pend'] },
+      state: { ...E, pieces: 8, off: 4, ph: 2, idx: 3, last: 'q', bench: 'p', hot: ['last', 'pend', 'i2'] },
       notes: [
+        { at: atBench(0), title: '第一个能加一的字节', text: 'p 不是 0xff，能加一。' },
         { at: atBench(2), title: '结果：q', text: '只要比 peach 大就行，所以取最短的 q。和前两次一样，改在 last_key 上。' },
         { at: atIdx(2), title: '第三条索引', text: '三个分隔键：d、kiwi、q。' },
       ] },
@@ -695,7 +762,7 @@ export function deep(K, opts) {
       view: [1.4, -2.75, 9.6, 6.5],
       text: '三条索引齐了，index_block 也当成一个块写进文件：61 字节，从 203 开始，后面跟块尾，offset 到 269；写完托盘清空。读的时候在这三个分隔键里二分：比如找 kiwi，第一个不小于它的分隔键是 kiwi，于是去读第 2 块。',
       code: ['table/table_builder.cc', 252, 252],
-      state: { ...E, pieces: 10, off: 5, last: 'q' },
+      state: { ...E, pieces: 10, off: 5, last: 'q', hot: ['off', 's8', 's9'] },
       notes: [
         { at: atSeg(8), title: '索引块', text: '偏移 203、大小 61：三条共 45 字节，加 3 个重启点和个数 16 字节。索引块的重启点间隔设成了 1，每一条都能参加二分。' },
         { at: atOff(5), title: 'offset = 269', text: '203 + 61 + 5。' },
@@ -704,27 +771,28 @@ export function deep(K, opts) {
       view: [-1.6, 1.2, 10.2, 6.5],
       text: '最后是定长 48 字节的文件尾：先写元索引块的位置（190, 8），再写索引块的位置（203, 61），补 0 凑满 40 字节，最后是 8 字节的魔数，用来认出“这是一个表文件”。长度固定，读的人才能从文件末尾往回数 48 字节找到它。文件尾后面没有块尾，offset 到 317：文件写完了。',
       code: ['table/format.cc', 32, 39],
-      state: { ...E, pieces: 11, off: 6, last: 'q', fz: 1 },
+      state: { ...E, pieces: 11, off: 6, last: 'q', fz: 1, hot: ['off', 's10'] },
       notes: [
         { at: [fzX[1], YP, ZO], title: '两个位置', text: '各用变长数字存，这里各占 3 字节。' },
         { at: [fzX[3], YP, ZO], title: '补齐和魔数', text: '两个位置最多占 40 字节，不足的补 0（这里补 34）。魔数是固定的 8 字节。' },
         { at: atSeg(10), title: '文件尾', text: '从偏移 269 起的 48 字节。' },
       ] },
     { title: 'Sync、Close、试读',
-      text: '回到 BuildTable：文件大小 317 记进 meta。Sync() 让操作系统把数据真正落到盘上，然后 Close()。紧接着经表缓存（TableCache，缓存打开的表文件）把它打开试读一次，读得出来才留下，否则删掉。以后读它也是这个顺序：先读末尾的文件尾，拿到索引块的位置；在索引块的分隔键里找出键可能在的那一块；再去读那一个数据块。这条读路径在“磁盘上的表文件”那个零件里一步步演。',
+      view: [1.4, -6.6, 10.2, 6.5],
+      text: '回到 BuildTable：Finish 一返回，文件大小 317（就是 offset 停下的地方）先记进 meta（第 45 行）。Sync() 让操作系统把数据真正落到盘上，然后 Close()。紧接着经表缓存（TableCache，缓存打开的表文件）把它打开试读一次，读得出来才留下，否则删掉。以后读它的顺序：先读末尾的文件尾，拿到索引块的位置；在索引块的分隔键里找出键可能在的那一块；再去读那一个数据块。这条读路径在“磁盘上的表文件”那个零件里一步步演。',
       code: ['db/builder.cc', 51, 63],
       state: { ...E, pieces: 11, off: 6, last: 'q', fsize: 1, verdict: 'ok', hot: ['fsize'] },
       notes: [
+        { at: atMeta(1), title: 'file_size = 317', text: '档案四格都填好了，交给后面的文件清单记账。' },
         { at: atSeg(10), title: '读：先到文件尾', text: '位置固定在文件末尾，里面记着索引块在哪（偏移 203，大小 61）。' },
-        { at: atSeg(8), title: '再查索引块', text: '在 d、kiwi、q 里找第一个不小于要找的键的分隔键，它指着一个数据块。' },
-        { at: atSeg(2), title: '最后读那一块', text: '比如找 grape：d 小于 grape，kiwi 不小于，于是读第 2 块，在块里顺着找到它。' },
+        { at: atSeg(8), title: '再查索引块', text: '在 d、kiwi、q 里找第一个不小于要找的键的分隔键，它指着一个数据块。比如找 grape：d 小于 grape，kiwi 不小于，于是读第 2 块。' },
       ] },
   ];
 
   return {
     group, size: [W, D], height: 1.2,
     title: '九条记录怎么压成一个表文件',
-    intro: '这是“内存表写满之后刷盘”里的一段。前面：内存表写满后被冻结（不再改，等着写成文件），后台线程接手。这里：BuildTable 把它写成磁盘上的一个表文件，也就是一个不再修改的有序文件。后面：把新文件的档案交给文件清单记账。冻结的表里有九条记录，apple … peach，新文件是 000048.ldb。演示约定满 3 条就封一块（默认是攒够约 4KB），字节数按“每个值 1 字节、不压缩”算。橙色 = 这一步正在读或写的东西；金色 = 已经记下的结果；墨色牌子 = 一次比较的结论，用完就收。',
+    intro: '这是“内存表写满之后刷盘”里的一段。前面：内存表写满后被冻结（不再改，等着写成文件），后台线程接手。这里：BuildTable 把它写成磁盘上的一个表文件，也就是一个不再修改的有序文件。后面：把新文件的档案交给文件清单记账。冻结的表里有九条记录，apple … peach，新文件是 000048.ldb。演示约定满 3 条就封一块（默认是攒够约 4KB），字节数按“每个值 1 字节、不压缩”算。本场景另有一个约定：一行记录或文件里的一截底下露出橙边，表示它是这一步刚写进去的。',
     steps, set,
   };
 }
