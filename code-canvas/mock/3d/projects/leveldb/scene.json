@@ -14,9 +14,9 @@
   ],
   "not_covered": "这一版不讲：表文件之间的合并、启动时的恢复、迭代器和快照。",
   "threads": {"caller": {"label": "调用方线程", "color": "#ff5c00", "home": "app"}, "bg": {"label": "后台线程", "color": "#1971c2", "home": "env"}},
-  "board": {"label": "你的程序 · 一个进程", "w": 20, "d": 13, "h": 0.4, "color": "#243049"},
+  "boards": [{"id": "proc", "label": "你的程序 · 一个进程", "x": 0, "z": 0, "w": 20, "d": 13, "h": 0.4, "color": "#243049"}],
   "parts": [
-    {"id": "app", "kind": "pad", "on": "board", "label": "你的代码", "x": 1.3, "z": 4.2, "w": 3.0, "d": 4.4, "color": "#e9ecef", "model": "app", "state": {"call": null}},
+    {"id": "app", "kind": "pad", "on": "proc", "label": "你的代码", "x": 1.3, "z": 4.2, "w": 3.0, "d": 4.4, "color": "#e9ecef", "model": "app", "state": {"call": null}},
     {"id": "writers", "kind": "chip", "on": "lib", "label": "写队列", "x": 5.0, "z": 0.9, "w": 4.2, "d": 1.8, "color": "#868e96", "sub": "writers_", "model": "writequeue", "state": {"waiting": 0, "grouped": 0}},
     {"id": "dbimpl", "kind": "chip", "on": "lib", "label": "DBImpl", "x": 5.0, "z": 3.9, "w": 4.2, "d": 4.2, "color": "#495057", "sub": "总调度 · 大锁 mutex_", "model": "dbimpl", "state": {"locked": false, "holder": null}},
     {"id": "versions", "kind": "chip", "on": "lib", "label": "VersionSet", "x": 5.0, "z": 9.3, "w": 4.2, "d": 2.6, "color": "#7048e8", "sub": "文件清单", "model": "versionset", "state": {"levels": [2, 3, 4, 0, 0, 0, 0]}},
@@ -46,7 +46,7 @@
     {"id": "current", "kind": "file", "on": "disk", "label": "CURRENT", "x": 28.1, "z": 10.3, "w": 2.6, "d": 1.7, "color": "#d0bfff", "model": "current"}
   ],
   "links": [
-    {"from": "env", "to": "disk", "z": 5.0, "d": 3.6}
+    {"from": "env", "to": "disk", "at": 5.0, "d": 3.6}
   ],
   "lessons": [
     {
@@ -107,6 +107,6 @@
     }
   ],
   "zones": [
-    {"id": "lib", "label": "LevelDB", "sub": "一个库 · 链接在你的程序里", "x": 4.4, "z": 0.5, "w": 15.6, "d": 12.0, "h": 0.22, "color": "#3f5a8c", "labelAt": {"x": 14.3, "z": 1.2, "w": 3.4, "d": 2.0}}
+    {"id": "lib", "on": "proc", "label": "LevelDB", "sub": "一个库 · 链接在你的程序里", "x": 4.4, "z": 0.5, "w": 15.6, "d": 12.0, "h": 0.22, "color": "#3f5a8c", "labelAt": {"x": 14.3, "z": 1.2, "w": 3.4, "d": 2.0}}
   ]
 }

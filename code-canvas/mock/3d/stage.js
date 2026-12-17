@@ -26,8 +26,7 @@ scene.add(world);
 // ---------- 零件 ----------
 const P = {}; // id -> { def, group, body, model, top: Vector3 }
 const FIXED = ['board', 'zone', 'shelf', 'mark']; // 这几类只是地面，不会被抬起，也不能点
-const B = D.board;
-const baseY = { ground: 0, board: B.h };
+const baseY = { ground: 0 }; // 每块板子、垫高区、货架的顶面高度；零件的 on 指到哪个，就摆在哪个上面
 const threadIds = Object.keys(D.threads);
 const threadColors = Object.fromEntries(threadIds.map((t) => [t, D.threads[t].color]));
 
@@ -58,40 +57,45 @@ function addPart(def) {
   const [sx, sz] = (model && model.stand) || [0, 0];
   P[def.id] = { def, group, body, model, home: group.position.clone(), top: new THREE.Vector3(def.x + def.w / 2 + sx, y0 + top, def.z + def.d / 2 + sz) };
   body.userData.partId = def.id;
-  if (def.kind === 'shelf' || def.kind === 'zone') baseY[def.id] = y0 + top; // 别的零件可以摆在它上面
+  if (FIXED.includes(def.kind)) baseY[def.id] = y0 + top; // 别的零件可以摆在它上面
 }
 
-// 板子本体 + 两排金色引脚
-addPart({ id: '@board', kind: 'board', on: 'ground', x: 0, z: 0, w: B.w, d: B.d, h: B.h, color: B.color, flat: true });
-{
+// 每块板子 = 一个进程：板子本体 + 两排金色引脚 + 左下角的名字
+for (const B of D.boards) {
+  addPart({ id: B.id, kind: 'board', on: 'ground', x: B.x, z: B.z, w: B.w, d: B.d, h: B.h, color: B.color, flat: true });
   const [name, kind] = B.label.split(' · ');
-  world.add(K.at(K.silk(name, 3.6, 2.0, { ink: '#9fb0d0', sub: kind }), 2.3, B.h + 0.012, B.d - 1.8));
+  world.add(K.at(K.silk(name, 3.6, 2.0, { ink: '#9fb0d0', sub: kind }), B.x + 2.3, B.h + 0.012, B.z + B.d - 1.8));
   const n = Math.floor((B.w - 1) / 0.55);
   const pins = new THREE.InstancedMesh(new THREE.BoxGeometry(0.2, 0.1, 0.2), new THREE.MeshLambertMaterial({ color: 0xe0b34a }), n * 2);
   const m = new THREE.Matrix4();
   for (let i = 0; i < n; i++) {
-    m.setPosition(0.7 + i * 0.55, B.h + 0.05, 0.3); pins.setMatrixAt(i, m);
-    m.setPosition(0.7 + i * 0.55, B.h + 0.05, B.d - 0.3); pins.setMatrixAt(n + i, m);
+    m.setPosition(B.x + 0.7 + i * 0.55, B.h + 0.05, B.z + 0.3); pins.setMatrixAt(i, m);
+    m.setPosition(B.x + 0.7 + i * 0.55, B.h + 0.05, B.z + B.d - 0.3); pins.setMatrixAt(n + i, m);
   }
   world.add(pins);
 }
 // 板子上垫高的一块 = 一个库：它里面的零件都是这个库的模块，它外面、板子里面的是调用它的代码
 for (const z of D.zones || []) {
-  addPart({ id: z.id, kind: 'zone', on: 'board', x: z.x, z: z.z, w: z.w, d: z.d, h: z.h, color: z.color, flat: true });
+  addPart({ id: z.id, kind: 'zone', on: z.on, x: z.x, z: z.z, w: z.w, d: z.d, h: z.h, color: z.color, flat: true });
   const a = z.labelAt;
   world.add(K.at(K.silk(z.label, a.w, a.d, { ink: '#b9c6e2', sub: z.sub }), a.x + a.w / 2, baseY[z.id] + 0.012, a.z + a.d / 2));
 }
 D.parts.filter((p) => p.kind === 'shelf').forEach(addPart);
 D.parts.filter((p) => p.kind !== 'shelf' && p.kind !== 'token').forEach(addPart);
 
-// 排线：把板边的出口和板外的东西连起来
+// 排线：把两个东西之间的空隙用一条扁平排线接起来。两者在 x 方向上隔开就横着走，否则竖着（沿 z）走；
+// at 是排线在另一个方向上的起点，d 是排线的宽度
 for (const l of D.links) {
-  const a = P[l.from].def, b = P[l.to].def, x0 = a.x + a.w - 0.1, x1 = b.x + 0.1, n = 6;
+  const a = P[l.from].def, b = P[l.to].def, n = 6;
+  const alongX = a.x + a.w <= b.x || b.x + b.w <= a.x;
+  const [p, q] = alongX ? [a.x < b.x ? a : b, a.x < b.x ? b : a] : [a.z < b.z ? a : b, a.z < b.z ? b : a];
+  const s0 = (alongX ? p.x + p.w : p.z + p.d) - 0.1, s1 = (alongX ? q.x : q.z) + 0.1;
   for (let i = 0; i < n; i++) {
-    const w = l.d / n, m = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, 0.08, w * 0.92),
+    const w = l.d / n, c = l.at + w * (i + 0.5), m = new THREE.Mesh(
+      alongX ? new THREE.BoxGeometry(s1 - s0, 0.08, w * 0.92) : new THREE.BoxGeometry(w * 0.92, 0.08, s1 - s0),
       new THREE.MeshLambertMaterial({ color: i % 2 ? 0xdee2e6 : 0xadb5bd }));
     m.castShadow = true;
-    world.add(K.at(m, (x0 + x1) / 2, 0.2, l.z + w * (i + 0.5)));
+    world.add(alongX ? K.at(m, (s0 + s1) / 2, 0.2, c) : K.at(m, c, 0.2, (s0 + s1) / 2));
   }
 }
 { // 地面只负责接影子
@@ -189,7 +193,7 @@ const toScreen = (v) => {
 let L = 0, S = 0;
 const marks = new THREE.Group(); // 轨迹和落点光圈
 world.add(marks);
-let hop = null, applyGen = 0;
+let hops = [], applyGen = 0; // 正在跳的小人（一步里可能几个一起跳）
 const lesson = () => D.lessons[L];
 const way = (st) => (Array.isArray(st.at) ? st.at : [st.at]);
 const legendOf = (id) => ((P[id].model && P[id].model.legend) || []).map((l) => ({ part: P[id], l }));
@@ -244,11 +248,14 @@ function replay(upto) {
   threadIds.forEach((t) => { on[t] = D.threads[t].home; pos[t] = standAt(on[t], t); });
   D.parts.forEach((p) => { vis[p.id] = !p.hidden; state[p.id] = { ...(p.state || {}) }; });
   lesson().steps.slice(0, upto + 1).forEach((st, i) => {
-    const pts = [pos[st.thread].clone()];
-    for (const id of way(st)) pts.push(standAt(id, st.thread));
-    pos[st.thread] = pts[pts.length - 1];
-    legs.push({ i, thread: st.thread, pts, from: on[st.thread], land: way(st).slice(-1)[0] });
-    on[st.thread] = way(st).slice(-1)[0];
+    // 这一步的主角线程走一段；also 里的线程同一时刻也各走一段（比如两张卡上的进程一起算）
+    for (const mv of [st, ...(st.also || [])]) {
+      const pts = [pos[mv.thread].clone()];
+      for (const id of way(mv)) pts.push(standAt(id, mv.thread));
+      pos[mv.thread] = pts[pts.length - 1];
+      legs.push({ i, main: mv === st, thread: mv.thread, pts, from: on[mv.thread], land: way(mv).slice(-1)[0] });
+      on[mv.thread] = way(mv).slice(-1)[0];
+    }
     for (const [op, id, arg] of st.fx || []) {
       if (op === 'set') Object.assign(state[id], arg);
       else {
@@ -286,35 +293,38 @@ function apply(animate) {
     }
   }
   marks.clear();
-  // 只画当前这一跳，上一跳留个淡影；更早的只留编号，不然线会叠成一团
-  for (const leg of legs.slice(-2)) {
+  // 只画当前这一步的几跳，上一步留个淡影；更早的只留编号，不然线会叠成一团
+  const now = legs.filter((g) => g.i === S), main = now.find((g) => g.main);
+  for (const leg of legs.filter((g) => g.i >= S - 1)) {
     const path = legCurve(leg.pts), cur = leg.i === S;
     if (!path.curves.length) continue;
     marks.add(new THREE.Mesh(new THREE.TubeGeometry(path, 48 * path.curves.length, cur ? 0.07 : 0.045, 8),
       new THREE.MeshBasicMaterial({ color: D.threads[leg.thread].color, transparent: true, opacity: cur ? 1 : 0.3 })));
   }
-  // 当前落点：抬起来一点，脚下垫一圈线程颜色的光
-  const land = steps.length ? legs[S].land : null;
-  for (const p of Object.values(P)) if (!FIXED.includes(p.def.kind)) p.body.position.set(0, p.def.id === land ? 0.14 : 0, 0);
+  // 当前落点：抬起来一点，脚下垫一圈线程颜色的光（几个线程一起动就有几处）
+  const land = steps.length ? main.land : null, lands = now.map((g) => g.land);
+  for (const p of Object.values(P)) if (!FIXED.includes(p.def.kind)) p.body.position.set(0, lands.includes(p.def.id) ? 0.14 : 0, 0);
   // 挪过来的零件：从原来那个零件的位置划一道弧飞到自己的位置（冻结的内存表、刚压好的表文件）
   if (animate) for (const [id, from] of moves) {
     const body = P[id].body, lift = body.position.y, off = P[from].home.clone().sub(P[id].home);
     body.position.set(off.x, lift + off.y, off.z);
     K.tween(850, (k) => { if (gen === applyGen) body.position.set(off.x * (1 - k), lift + off.y * (1 - k) + Math.sin(Math.PI * k) * 1.5, off.z * (1 - k)); });
   }
-  if (land) {
-    const d = P[land].def, halo = new THREE.Mesh(K.rbox(d.w + 0.36, 0.03, d.d + 0.36, 0.26),
-      new THREE.MeshBasicMaterial({ color: D.threads[legs[S].thread].color }));
+  for (const g of now) {
+    const d = P[g.land].def, halo = new THREE.Mesh(K.rbox(d.w + 0.36, 0.03, d.d + 0.36, 0.26),
+      new THREE.MeshBasicMaterial({ color: D.threads[g.thread].color }));
     marks.add(K.at(halo, d.x + d.w / 2, (baseY[d.on] ?? 0) + 0.005, d.z + d.d / 2));
   }
-  hop = null;
+  hops = [];
   threadIds.forEach((t) => T[t].position.copy(pos[t]));
   if (steps.length) {
-    const leg = legs[S], path = legCurve(leg.pts);
-    if (animate && path.curves.length) hop = { path, tok: T[leg.thread], end: pos[leg.thread], t0: performance.now(), ms: 520 * path.curves.length };
-    const shown = legendFor(steps[S]); // 镜头把落点和被讲到的零件都框进来
-    focus([...new Set([P[land], ...shown.map((x) => x.part)])].flatMap(partBox), animate ? 700 : 0);
-    cards(shown, [land, leg.from]);
+    if (animate) for (const g of now) {
+      const path = legCurve(g.pts);
+      if (path.curves.length) hops.push({ path, tok: T[g.thread], end: pos[g.thread], t0: performance.now(), ms: 520 * path.curves.length });
+    }
+    const shown = legendFor(steps[S]); // 镜头把这一步所有落点和被讲到的零件都框进来
+    focus([...new Set([...lands.map((id) => P[id]), ...shown.map((x) => x.part)])].flatMap(partBox), animate ? 700 : 0);
+    cards(shown, [...lands, main.from]);
   } else {
     overview(animate ? 620 : 0);
     cards(null);
@@ -329,7 +339,7 @@ const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt
 // 哪几步经过这个零件（落在它上面，或者点名讲了它的图例），点一下就跳过去
 function visits(id) {
   const rows = D.lessons.flatMap((ls, l) => ls.steps.map((st, i) => ({ l, i, st }))
-    .filter(({ st }) => way(st).slice(-1)[0] === id || (st.cards || []).some(([p]) => p === id)));
+    .filter(({ st }) => [st, ...(st.also || [])].some((mv) => way(mv).slice(-1)[0] === id) || (st.cards || []).some(([p]) => p === id)));
   return rows.length ? '<h3>经过它的步骤</h3><ol class="steps">' + rows.map(({ l, i, st }) =>
     `<li data-l="${l}" data-i="${i}"><span class="n" style="background:${D.threads[st.thread].color}">${i + 1}</span><div><b>${esc(D.lessons[l].title)} · ${esc(st.title)}</b></div></li>`).join('') + '</ol>' : '';
 }
@@ -596,25 +606,27 @@ function draw() {
   queued = true;
   requestAnimationFrame((now) => {
     queued = false;
-    if (hop) {
-      const k = Math.min(1, (now - hop.t0) / hop.ms), e = k < 0.5 ? 2 * k * k : 1 - 2 * (1 - k) * (1 - k);
-      hop.tok.position.copy(hop.path.getPointAt(e)).y -= 0.35;
-      if (k >= 1) { hop.tok.position.copy(hop.end); hop = null; }
-    }
+    hops = hops.filter((h) => {
+      const k = Math.min(1, (now - h.t0) / h.ms), e = k < 0.5 ? 2 * k * k : 1 - 2 * (1 - k) * (1 - k);
+      h.tok.position.copy(h.path.getPointAt(e)).y -= 0.35;
+      if (k < 1) return true;
+      h.tok.position.copy(h.end);
+      return false;
+    });
     if (fly) {
       const k = fly.ms ? Math.min(1, (now - fly.t0) / fly.ms) : 1, e = k * k * (3 - 2 * k);
       target.lerpVectors(fly.from, fly.to, e);
       zoom = fly.fz + (fly.z - fly.fz) * e;
       if (k >= 1) fly = null;
     }
-    const moving = !!hop, busy = K.runTweens(now);
+    const moving = hops.length > 0, busy = K.runTweens(now);
     renderer.shadowMap.needsUpdate = shadowStale || busy || moving || spin;
     shadowStale = busy || moving || spin; // 动画的最后一帧之后再补算一次
     for (const p of tickers) if (p.body.visible) p.model.tick(now / 1000);
     placeCam();
     renderer.render(scene, cam);
     layout();
-    if (hop || fly || spin || busy || tickers.length) draw();
+    if (moving || fly || spin || busy || tickers.length) draw();
   });
 }
 K.hooks.draw = draw;
