@@ -119,7 +119,7 @@ function standAt(partId, threadId) {
 }
 
 // ---------- 相机：锁定等距视角，只能平移 / 缩放 / 每次转 90° ----------
-let az = Math.PI / 4, zoom = 1, fitHalf = 10;
+let az = Math.PI / 4, el = K.EL, zoom = 1, fitHalf = 10; // el = 俯角：K.EL 是等距的斜视，接近 90° 是正上方俯视
 const target = new THREE.Vector3(), home = new THREE.Vector3();
 const bounds = new THREE.Box3();
 const solids = () => Object.values(P).filter((p) => p.def.kind === 'board' || p.def.kind === 'shelf');
@@ -127,7 +127,7 @@ const corners = (def, h) => [0, 1].flatMap((i) => [0, 1].flatMap((j) => [0, 1].m
   new THREE.Vector3(def.x + def.w * i, h * k, def.z + def.d * j))));
 for (const p of solids()) for (const q of corners(p.def, 2)) bounds.expandByPoint(q);
 const center = bounds.getCenter(new THREE.Vector3());
-const camDir = () => new THREE.Vector3(Math.sin(az) * Math.cos(K.EL), Math.sin(K.EL), Math.cos(az) * Math.cos(K.EL));
+const camDir = () => new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el));
 const camRight = () => new THREE.Vector3(Math.cos(az), 0, -Math.sin(az));
 const camUp = () => new THREE.Vector3().crossVectors(camDir(), camRight());
 const small = () => stage.clientWidth < 700;
@@ -148,7 +148,7 @@ function flyTo(to, z, ms = 520) {
   fly = { from: target.clone(), fz: zoom, to, z, t0: performance.now(), ms };
   draw();
 }
-const overview = (ms) => flyTo(home.clone(), 1, ms);
+const overview = (ms) => { fit(); flyTo(home.clone(), 1, ms); }; // 视角可能被转过，先按当前朝向重算全景
 // 一个零件连同站在它上面的小人所占的盒子
 const partBox = (p) => corners(p.def, 1).map((q) => q.setY(q.y ? p.top.y + 1.5 : p.home.y));
 // 镜头对准这一步落脚的零件，四周留出放图例的地方。不把出发点也框进来：
@@ -170,7 +170,7 @@ function placeCam() {
   renderer.setSize(W, H, false);
   cam.top = half; cam.bottom = -half; cam.left = -half * W / H; cam.right = half * W / H;
   cam.position.copy(target).addScaledVector(camDir(), 150);
-  cam.up.set(0, 1, 0);
+  cam.up.copy(camUp()); // 俯视到正上方时 (0,1,0) 会和视线重合，所以用屏幕的上方向
   cam.lookAt(target);
   cam.updateProjectionMatrix();
   cam.updateMatrixWorld();
@@ -620,16 +620,22 @@ function draw() {
 K.hooks.draw = draw;
 
 // ---------- 操作 ----------
-function rotate(dir) {
-  const from = az, to = az + dir * Math.PI / 2, t0 = performance.now();
+// 转到某个朝向（方位角、俯角），平滑过去
+const EL_MIN = 0.2, EL_MAX = 1.553; // 约 11° 到 89°：再低平放的字就看不见了；到 90° 方向会退化
+function turnTo(az2, el2, ms = 360) {
+  const a0 = az, e0 = el, t0 = performance.now();
+  el2 = Math.max(EL_MIN, Math.min(EL_MAX, el2));
   spin = true;
   (function tick() {
-    const k = Math.min(1, (performance.now() - t0) / 320);
-    az = from + (to - from) * (k * k * (3 - 2 * k));
-    if (k < 1) requestAnimationFrame(tick); else { spin = false; fit(); }
+    const k = Math.min(1, (performance.now() - t0) / ms), e = k * k * (3 - 2 * k);
+    az = a0 + (az2 - a0) * e; el = e0 + (el2 - e0) * e;
+    if (k < 1) requestAnimationFrame(tick); else spin = false;
     draw();
   })();
 }
+const rotate = (dir) => turnTo(az + dir * Math.PI / 2, el);
+const nearestAxis = () => Math.round((az - 0.01) / (Math.PI / 2)) * (Math.PI / 2); // 斜视默认 45° 正好在两轴中间：偏向 0°，场景沿左右排开、字是正的 // 正着看：方位对齐到最近的正方向，板子横平竖直
+const nearestIso = () => Math.round((az - Math.PI / 4) / (Math.PI / 2)) * (Math.PI / 2) + Math.PI / 4;
 function zoomBy(f) { fly = null; zoom = Math.max(0.6, Math.min(12, zoom * f)); draw(); }
 const ptrs = new Map();
 let pinch = 0;
@@ -646,21 +652,36 @@ function pick(x, y) {
   }
   return null;
 }
-gl.addEventListener('pointerdown', (e) => { gl.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]); pinch = 0; downAt = ptrs.size === 1 ? [e.clientX, e.clientY] : null; });
+let dragMode = 'orbit';
+gl.addEventListener('contextmenu', (e) => e.preventDefault());
+gl.addEventListener('pointerdown', (e) => {
+  gl.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]); pinch = 0;
+  downAt = ptrs.size === 1 ? [e.clientX, e.clientY] : null;
+  dragMode = e.button === 2 || e.button === 1 || e.shiftKey ? 'pan' : 'orbit'; // 左键 / 单指转视角，右键或按住 Shift 平移
+});
 gl.addEventListener('pointermove', (e) => {
   const p = ptrs.get(e.pointerId);
   if (!p) return;
   const dx = e.clientX - p[0], dy = e.clientY - p[1];
   ptrs.set(e.pointerId, [e.clientX, e.clientY]);
-  if (ptrs.size === 1) {
+  const pan = (mx, my) => {
     const k = 2 * (fitHalf / zoom) / stage.clientHeight;
     fly = null;
-    target.addScaledVector(camRight(), -dx * k).addScaledVector(camUp(), dy * k);
+    target.addScaledVector(camRight(), -mx * k).addScaledVector(camUp(), my * k);
+  };
+  if (ptrs.size === 1) {
+    if (dragMode === 'pan') pan(dx, dy);
+    else { // 绕着画面中心转：左右拖动转方位，上下拖动改俯角
+      az -= dx * 0.008;
+      el = Math.max(EL_MIN, Math.min(EL_MAX, el + dy * 0.006));
+    }
     draw();
-  } else if (ptrs.size === 2) {
+  } else if (ptrs.size === 2) { // 双指：捏合缩放，一起移动是平移
     const [a, b] = [...ptrs.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
     if (pinch) zoomBy(d / pinch);
     pinch = d;
+    pan(dx / 2, dy / 2);
+    draw();
   }
 });
 ['pointerup', 'pointercancel'].forEach((t) => gl.addEventListener(t, (e) => { ptrs.delete(e.pointerId); pinch = 0; }));
@@ -674,11 +695,15 @@ window.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
   if (k === 'arrowright') next(); else if (k === 'arrowleft') prev();
   else if (k === 'q') rotate(-1); else if (k === 'e') rotate(1);
+  else if (k === 'w') turnTo(az, el + Math.PI / 12); else if (k === 's') turnTo(az, el - Math.PI / 12);
+  else if (k === 't') turnTo(nearestAxis(), EL_MAX); else if (k === 'r') turnTo(nearestIso(), K.EL);
 });
 $('#next').onclick = next;
 $('#prev').onclick = prev;
 $('#rl').onclick = () => rotate(-1);
 $('#rr').onclick = () => rotate(1);
+$('#top').onclick = () => turnTo(nearestAxis(), EL_MAX); // 正上方俯视，并摆正
+$('#iso').onclick = () => turnTo(nearestIso(), K.EL); // 回到斜视
 $('#zi').onclick = () => zoomBy(1.25);
 $('#zo').onclick = () => zoomBy(0.8);
 $('#home').onclick = () => (deep ? focus(deepBox(deep.m), 420, true) : overview(420)); // 内部场景里也是回到全貌
