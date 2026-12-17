@@ -149,7 +149,7 @@ export default function app(K, opts) {
     { at: [SX, H + SH + 0.05, zLLM], title: 'LLM 即引擎',
       text: 'LLM 就是 LLMEngine，建它就建起整个引擎；演示用 2 张卡。', ref: ['nanovllm/llm.py', 4, 5] },
     { at: [SX, H + SH + 0.05, zGEN], title: '交进三条',
-      text: '三条 prompt 各配一份采样参数：温度 0.6，最多生成 256、3、8 个。', ref: ['nanovllm/engine/llm_engine.py', 60, 70] },
+      text: '演示的三条各配一份采样参数：温度 0.6，最多生成 256、3、8 个。', ref: ['nanovllm/engine/llm_engine.py', 60, 70] },
     { at: [TX + 0.2, H + TT + 0.1, TZ + 0.1], title: '按序号交回',
       text: '做完是 B、C、A，但按序号排回 A、B、C；每项含文字和 token。', ref: ['nanovllm/engine/llm_engine.py', 88, 90] },
   ];

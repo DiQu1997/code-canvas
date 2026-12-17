@@ -225,7 +225,7 @@ export default function scheduler(K, { w, d, color, label, sub, threads }) {
   const at = (x, y, z) => [x * w / 4.6, y, z * d / 3.0];
   const legend = [
     { at: at(WX(0) + CUBE / 2 + 0.1, BELT_T + 0.14, ZW), title: '等待队列',
-      text: '新请求排在队尾；prefill 从排头起逐条看，算完的才移进运行队列。', ref: ['nanovllm/engine/scheduler.py', 48, 51] },
+      text: '新请求排队尾；prefill 从排头逐条看，剩下的这步全排上了才移进运行队列。', ref: ['nanovllm/engine/scheduler.py', 22, 51] },
     { at: at(KX, portTop + 0.02, (KZ0 + KZ1) / 2), title: '请队尾下车',
       text: 'decode 时块不够，就把运行队列的队尾退回等待队列最前面，让出它的块。', ref: ['nanovllm/engine/scheduler.py', 60, 62] },
     { at: at(COL[0], COL_Y + COL_H, COL[1]), title: '预算 512',

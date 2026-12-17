@@ -146,7 +146,7 @@ export default function nccl(K, { w, d, color, label, sub, threads }) {
         ref: ['nanovllm/engine/model_runner.py', 26, 26] },
       { at: [bayX, bayTop, zc],                                    // 右托盘中央
         title: '部分和相加',
-        text: '每层 2 次：两卡的部分和相加，两边都拿到整份；会合的是 GPU，主线程不等。',
+        text: '每层 2 次：两卡的部分和相加，两边都拿到整份结果。',
         ref: ['nanovllm/layers/linear.py', 154, 155] },
       { at: [-bayX, bayTop, zc - SL / 2],                          // 左托盘后半
         title: '拼到 rank 0',
@@ -155,7 +155,7 @@ export default function nccl(K, { w, d, color, label, sub, threads }) {
       { at: [0, baseH + 0.3, zc + gz],                             // 圆台前面那根闸柱
         title: '等齐再走',
         text: '开机搭共享内存时、退出时各一次 barrier：两边都到了才一起往下走。',
-        ref: ['nanovllm/engine/model_runner.py', 44, 46] },
+        ref: ['nanovllm/engine/model_runner.py', 42, 53] },
     ],
   };
 }

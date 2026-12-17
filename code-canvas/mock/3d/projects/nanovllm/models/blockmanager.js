@@ -212,7 +212,7 @@ export default function blockmanager(K, { w, d, color, label, sub, threads }) {
     { at: [cx(1), BASE + TRAY + COINH * 1.5, CZ + COINZ],
       title: '引用计数',
       text: '几条序列在共用这一块。B 借 A 的前缀时块 0、1 变成 2；降到 0 才算空闲。',
-      ref: ['nanovllm/engine/block_manager.py', 94, 99] },
+      ref: ['nanovllm/engine/block_manager.py', 83, 99] },
     { at: [qx(0) - 0.3, BASE + QH, QZ],
       title: '空闲队列',
       text: '分配从左边取，释放接到右边，所以顺序有意义。',

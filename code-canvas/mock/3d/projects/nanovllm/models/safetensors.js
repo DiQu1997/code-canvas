@@ -145,7 +145,7 @@ export default function safetensors(K, { w, d, color, label, threads }) {
         ref: ['nanovllm/models/qwen3.py', 187, 193] },
       { at: [gx, yT, bandZ[5]],
         title: '两个进程各读一遍',
-        text: '每个进程都把文件里的张量按名字逐个读一遍，只把自己那一半装上卡。',
+        text: '每个进程都把文件里的张量按名字逐个读一遍，只把归自己的那份装上卡。',
         ref: ['nanovllm/utils/loader.py', 14, 16] },
     ],
   };

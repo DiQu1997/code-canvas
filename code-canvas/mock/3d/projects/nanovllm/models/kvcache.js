@@ -174,8 +174,8 @@ export default function kvcache(K, { w, d, color, label, threads }) {
       ref: ['nanovllm/engine/block_manager.py', 20, 23] },
     { at: [x0 + L * 0.75, y0 + stackH, rowZ(4) + chD / 2 + wallT / 2],
       title: '写入只认槽号',
-      text: '每层注意力先按槽号把新 K/V 写进来，再经块表读出；亮起的是这一步写的块。',
-      ref: ['nanovllm/layers/attention.py', 62, 63] },
+      text: '每层注意力先按槽号写入新 K/V，有块表才从缓存读；亮起的是这一步写的块。',
+      ref: ['nanovllm/layers/attention.py', 62, 74] },
   ];
 
   return { group, top: baseH, stand: [-hw + 0.5, frontZ], set, legend };

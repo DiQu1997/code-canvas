@@ -164,7 +164,7 @@ export default function gpumem(K, opts) {
       ref: ['nanovllm/engine/model_runner.py', 112, 113] },
     { at: [tapes[20].position.x, SHELF + TH, TZ],
       title: '36 张录像',
-      text: '批大小 1、2、4、8、16…512 各录一次；用时挑不小于批大小的最小一张。',
+      text: '批 1、2、4、8，再从 16 起每隔 16 到 512；用时挑够用的最小一张。',
       ref: ['nanovllm/engine/model_runner.py', 234, 238] },
   ];
 
