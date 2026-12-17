@@ -492,7 +492,7 @@ export function deep(K, opts) {
   const HYPO = { ...HY, call: 'match', ti: 1, f: 36 }, H1 = { ...HY, call: 'feo', level: 1, idx1: 1 };
   const steps = [
     { title: '轮到文件清单',
-      text: 'Get("lemon") 查过内存表（最新写入先放在内存里的一张有序表），没有；冻结的那张此刻不存在。于是 DBImpl::Get 来问文件清单（Version）：它记着磁盘上每一层有哪些表文件、各管哪一段键。表文件是内存表写满后刷到磁盘上、不再修改的有序文件，一共分 7 层，画面上一级台阶一层。',
+      text: 'Get("lemon") 查过内存表（最新写入先放在内存里的一张有序表），没有；冻结的那张此刻不存在。于是 DBImpl::Get 来问文件清单（Version）：它记着磁盘上每一层有哪些表文件、各管哪一段键。表文件是磁盘上写好就不再修改的有序文件：内存表写满后刷下来的是它，后台整理合并出来的也是它。表文件一共分 7 层，画面上一级台阶一层。',
       code: ['db/db_impl.cc', 1147, 1153],
       state: { call: 'db' },
       notes: [
@@ -512,7 +512,7 @@ export function deep(K, opts) {
       code: ['db/version_set.cc', 382, 395],
       state: { ...B, call: 'get' },
       notes: [
-        { at: [-8.55, YD + 0.15, ZA], title: 'State 这一排', text: '深色底板上的五格都是它带着的东西。Version::Get 一返回，这一排就没了。' },
+        { at: [-8.55, YD + 0.15, ZA], title: 'State 这一排', text: '深色底板上的五格都是这次查找要用的东西。Version::Get 一返回，State 就没了；只有 seek_file 记在 DBImpl::Get 的 stats 里，会留下来。' },
         { at: [UKX, YC + 0.14, ZA + LANE], title: '要找的键', text: 'user_key 是 lemon。另有一份 ikey：lemon 加上此刻最新的序号 103（序号是每条写入领到的先后编号），读文件和二分时用它。' },
         { at: [XL, YL[0] + 0.2, ZF], title: 'lemon 的位置', text: '从这块名牌往前的深灰线标出 lemon 在键序里的位置：它穿过哪张卡，lemon 就落在哪个文件的范围里。' },
       ] },
@@ -564,7 +564,7 @@ export function deep(K, opts) {
         { at: seekCell.at, title: '还不记', text: 'seek_file 要等“读了不止一个文件”才记，现在还是空。' },
       ] },
     { title: '读 000039：里面没有', view: V_MATCH,
-      text: 'Match 把文件号交给表缓存（TableCache：缓存着已经打开的表文件）。000039 正好开着，直接用：按索引定位到一块数据读出来，这一块里没有 lemon，回执 saver 的状态没被改，还是 kNotFound。这一次磁盘白读了。怎么在文件里定位，在“表文件”那个零件里演。',
+      text: 'Match 把文件号交给表缓存（TableCache：缓存着已经打开的表文件）。000039 正好开着，直接用：按索引定位到一块数据读出来，这一块里没有 lemon，回执 saver 的状态没被改，还是 kNotFound。这一次白读了一块。怎么在文件里定位，在“表文件”那个零件里演。',
       code: ['db/version_set.cc', 354, 356],
       state: { ...M1, call: 'tc', read: ['39'] },
       notes: [
@@ -626,12 +626,12 @@ export function deep(K, opts) {
         { at: linkAt('upd'), title: 'UpdateStats', text: 'DBImpl::Get 在 Version::Get 之后调的第二个函数。' },
       ] },
     { title: '没扣完，先不整理', view: V_AFTER,
-      text: '再看额度用完没有：减到 0、而且还没有别的文件在排队，才把它记进 file_to_compact_ 并返回 true，让 DBImpl::Get 去安排后台整理。用意（650–662 行的注释）：白读一次就是多一次磁盘查找，注释估算它的代价约等于整理 40KB 数据；一个文件白读攒够了次数，就值得把它合并进下一层，以后落在这段范围的读不用再白读它。现在是 99，什么都不做。',
+      text: '再看额度用完没有：减到 0、而且还没有别的文件在排队，才把它记进 file_to_compact_ 并返回 true，让 DBImpl::Get 去安排后台整理。用意（650–662 行的注释）：白读一次就是多一次磁盘查找，注释估算它的代价约等于整理 40KB 数据，所以大约每 16KB 给一次额度，用完就安排整理。现在是 99，什么都不做。',
       code: ['db/version_set.cc', 406, 410],
       state: { ...AFTER, call: 'upd', f: 39, seeks: 'after', cmp: ['q99'], ftc: 1 },
       notes: [
         { at: verd.q99.at, title: '99 还大于 0', text: '条件不成立，UpdateStats 返回 false。' },
-        { at: rowAt(RETX), title: '还是空', text: '额度减到 0 时，000039 会被记在这里，等后台线程来整理。' },
+        { at: rowAt(RETX), title: '还是空', text: '额度减到 0、又没有别的文件在排队时，000039 会被记在这里，等后台线程来整理。' },
       ] },
     { title: '假设：倒回读 000036 那一刻',
       text: '以下是假设，不是这次读取真实发生的事：把时间倒回 Match 刚读 000036 的那一刻，假如它里面也没有 lemon。从这一步到最后都是假设：桌面上和第 1 层前沿各挂一条“假设”横幅，虚线边、半透明的牌子是只在假设里才有的东西。画面回到那一刻：State 和 tmp 又出现了，调用链回到 Match，大锁放开着。哪几个值倒回去了，下一步推近看。',
@@ -682,7 +682,7 @@ export function deep(K, opts) {
         { at: bsAt(1, 0), title: 'left = 1', text: '和 right 落在同一个文件上，这就是返回值。' },
       ] },
     { title: '假设：再比一次最小键', view: V_L1,
-      text: 'FindFile 返回 1，f 是 000032（fig … lime）。二分只保证它的最大键不小于 lemon，所以再比一次最小键：lemon 不小于 fig，确实落在它的范围里。要是 lemon 比最小键还小，说明它掉在两个文件之间的空当里，这一层直接跳过。',
+      text: 'FindFile 返回 1，f 是 000032（fig … lime）。二分只保证它的最大键不小于 lemon，所以再比一次最小键：lemon 不小于 fig，确实落在它的范围里。要是 lemon 比最小键还小，说明它掉在这个文件前面的空当里（和左边那个文件之间，或者在整层最前面），这一层直接跳过。',
       code: ['db/version_set.cc', 310, 313],
       state: { ...H1, f: 32, cmp: ['in1'], hot: ['f'] },
       notes: [

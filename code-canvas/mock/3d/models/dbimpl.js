@@ -142,7 +142,7 @@ export default function dbimpl(K, { w, d, color, label, sub, threads }) {
 // ───────────────────────────── 进入内部 ─────────────────────────────
 // 讲两件事：写之前要过的一排关卡（MakeRoomForWrite），和一次写入里大锁什么时候拿、什么时候放（Write）。
 // 分三段，每段只摆这一段用到的道具；换段的那一步地板换色、横幅换字：
-//   ① 线程 A 写 kiwi 这一次怎么过关     ② 很久以后内存表攒满的那一次怎么换表     ③ 回到写 kiwi 那一次，看大锁的时间线
+//   ① 线程 A 写 kiwi 这一次怎么过关     ② 之后内存表攒满的那一次怎么换表     ③ 回到写 kiwi 那一次，看大锁的时间线
 //
 // 部件 → 源码
 //   后面一排亭子      MakeRoomForWrite 里那串 if / else if，一个亭子一个条件；亭顶两行 = 条件 + 成立了会怎样   db/db_impl.cc:1337-1366
@@ -282,7 +282,7 @@ export function deep(K, opts) {
   const BANX = -6.2, BANW = 8.6, BAND = 0.9, ZBAN = 4.9;
   const banner = swap(group, {
     1: noShadow(plate('① 这一次：线程 A 写 kiwi，过关卡', BANW, BAND, color)),
-    2: noShadow(plate('② 很久以后的另一次写入：内存表攒满了', BANW, BAND, color)),
+    2: noShadow(plate('② 之后的另一次写入：内存表攒满了（演示里 9 条就算满）', BANW, BAND, color)),
     3: noShadow(plate('③ 回到 A 写 kiwi 那一次：看大锁的起落', BANW, BAND, color)),
   }, BANX, FT, ZBAN);
 
@@ -383,7 +383,7 @@ export function deep(K, opts) {
   const tabX = put(memG, K.box(TW, 1, KD, PAPER, 0.06), XA, FT, ZK);
   const tabXShow = swap(memG, {
     a: text(['内存表 · 6 条', '已用约 4KB'], TW, KD, INK),
-    c: text(['内存表', '已攒到 4MB 多'], TW, KD, INK),
+    c: text(['内存表', '攒满了（演示：9 条）'], TW, KD, INK),
     d: text(['冻结了 · 只读', '等后台刷成文件'], TW, KD, INK),
   }, XA, 0, ZK);
   const memT = put(memG, tag('mem_', -0.6, TW), XA, FT, ZF);
@@ -663,7 +663,7 @@ export function deep(K, opts) {
   const steps = [
     // ① 这一次：线程 A 写 kiwi
     { title: '写之前，先过一排关卡',
-      text: '线程 A 要写 Put("kiwi", "7")。它已经拿到大锁 mutex_、排到了写队列的队首；动手写之前，Write 先调 MakeRoomForWrite(force) 看看“现在能不能写”。参数 force 的意思是“不管内存表满没满，都要换一张新表”：平常的写入传的是假，A 这次也是假；库里自己传真的只有测试用的 TEST_CompactMemTable（它传一个空批次进来，db_impl.cc:645）。函数体是一个循环，里面一串“如果…否则如果…”，画成后面这一排关卡：亭顶印着条件和它成立时的后果。A 从左往右挨个判断，条件不成立就抬起这一关的栏杆，走到下一关。',
+      text: '线程 A 要写 Put("kiwi", "7")。它已经拿到大锁 mutex_、排到了写队列的队首；动手写之前，Write 先调 MakeRoomForWrite(force) 看看“现在能不能写”。参数 force 的意思是“不管内存表满没满，都要换一张新表”：平常的写入传的是假，A 这次也是假；库里传真的只有 TEST_CompactMemTable：它调 Write 时不带批次（传空指针，db_impl.cc:645）；名字带 TEST，公开的 CompactRange 也会调它（593 行）。函数体是一个循环，里面一串“如果…否则如果…”，画成后面这一排关卡：亭顶印着条件和它成立时的后果。A 从左往右挨个判断，条件不成立就抬起这一关的栏杆，走到下一关。',
       code: ['db/db_impl.cc', 1329, 1336],
       state: { ...A1, at: 'in' },
       notes: [
@@ -700,14 +700,14 @@ export function deep(K, opts) {
         { at: onLimit(XA), title: '上限 4MB', text: '薄块后面这堵矮墙的顶是上限。薄块远远低于墙顶：有地方。' },
         { at: onWalker(XOUT, ZV), title: 'break', text: 'A 走上出口：循环结束，函数返回“一切正常”，Write 往下写日志、写内存表。' },
       ] },
-    // ② 很久以后：内存表攒满的那一次
-    { title: '很久以后：内存表攒满了',
+    // ② 之后：内存表攒满的那一次
+    { title: '之后：内存表攒满了',
       view: VIEW.act2,
-      text: '换一个时间点。写 kiwi 那次早就结束了；又过了很久、写进了很多数据，现在是另一次写入走到这排关卡前（另一个写线程，同样拿着大锁、排在队首）。不同的是内存表：已用的内存攒到了 4MB 多。像 kiwi 这样的小记录，要十几万条才攒得到。地板换成了沙色，横幅换了字，表示时间变了。',
+      text: '换一个时间点。写 kiwi 那次已经结束，现在是之后的另一次写入走到这排关卡前（另一个写线程，同样拿着大锁、排在队首）。不同的是内存表：它攒满了。真实要攒到默认 4MB，像 kiwi 这样的小记录约十几万条；演示里当它 9 条就满了，也就是 kiwi、fig、lime 写完后的那 9 条。地板换成了沙色，横幅换了字，表示时间变了。',
       code: ['db/db_impl.cc', 1331, 1336],
       state: { ...A2, at: 'in', p: ['mem'] },
       notes: [
-        { at: [BANX, FT + 0.1, ZBAN], title: '换了时间', text: '横幅上写着现在讲的是哪一次。这个场景一共三段：① 写 kiwi 这次过关，② 很久以后换表，③ 回到写 kiwi 那次看锁。' },
+        { at: [BANX, FT + 0.1, ZBAN], title: '换了时间', text: '横幅上写着现在讲的是哪一次。这个场景一共三段：① 写 kiwi 这次过关，② 内存表攒满时换表，③ 回到写 kiwi 那次看锁。' },
         { at: onTab(XA, HFULL), title: '攒满的内存表', text: '薄块长高了，顶过了后面那堵墙（上限 4MB）。' },
         { at: onWalker(XIN), title: '另一个写线程', text: '大锁照样涂成调用方的橙色，摆在它身边。' },
       ] },
@@ -741,7 +741,7 @@ export function deep(K, opts) {
       ] },
     { title: '换表：先要一个新文件号',
       view: VIEW.logs,
-      text: '五个条件都不成立，落到最后的 else：换表——开一个新日志，冻结旧表，换上一张空表；这一串都拿着大锁做，中间不放。第一件：向 VersionSet 要一个新文件号。VersionSet 管着“每一层有哪些文件”那张清单，也管着一个只增不减的文件号计数器：日志、表文件、账本（MANIFEST，把清单每次变化记下来的文件）都从这里领号。当前日志是 41 号，这次领到 47。',
+      text: '五个条件都不成立，落到最后的 else：换表——开一个新日志，冻结旧表，换上一张空表；这一串都拿着大锁做，中间不放。第一件：向 VersionSet 要一个新文件号。VersionSet 管着“每一层有哪些文件”那张清单，也管着一个文件号计数器：日志、表文件、账本（MANIFEST，把清单每次变化记下来的文件）都从这里领号（领了没用上的号会还回去）。当前日志是 41 号，这次领到 47。',
       code: ['db/db_impl.cc', 1366, 1369],
       state: { ...SW, sw: 1, p: LOGP, hot: ['chip'] },
       notes: [
@@ -766,7 +766,7 @@ export function deep(K, opts) {
       state: { ...SW, sw: 3, p: LOGP, hot: ['logA'] },
       notes: [
         { at: onWr(XL1), title: '写日志的对象删掉了', text: '半透明、虚线边表示已经不存在。log_ 这时指着一个没了的对象，logfile_ 也一样，下一步马上改；这一瞬间没有别人用它们：写日志的只有队首这个线程。' },
-        { at: onLog(XL1), title: '关上了，没删', text: '变灰表示不会再往里写。文件还在磁盘上，掉电重启时靠它把那张表的数据找回来。' },
+        { at: onLog(XL1), title: '关上了，没删', text: '变灰表示不会再往里写。文件还在磁盘上：那张表刷成文件之前要是崩溃重启，就靠它把表里的数据找回来。' },
       ] },
     { title: '日志换成新的',
       view: VIEW.logs,
@@ -789,7 +789,7 @@ export function deep(K, opts) {
       ] },
     { title: 'mem_ 换成一张新表',
       view: VIEW.tabs,
-      text: '新建一张空的内存表，mem_ 改成指着它（下一行的 Ref 是给新表记一个引用）。旧表从此只剩 imm_ 指着：没有线程再往里写，只能读，等着刷盘。再把 force 置成假：平常的写入 force 本来就是假，这一行对它不起作用；它是给“force 为真”的那种调用准备的——不改回来，下一圈第 3 关不会放行，会接着再换一张表。',
+      text: '新建一张空的内存表，mem_ 改成指着它（下一行的 Ref 是给新表记一个引用）。旧表从此只剩 imm_ 指着：没有线程再往里写，只能读，等着刷盘。再把 force 置成假：平常的写入 force 本来就是假，这一行对它不起作用；它是给“force 为真”的那种调用准备的——不改回来，下一圈第 3 关不会放行：会在第 4 关等刚冻结的表刷完，然后再换一张表。注释说的就是“有地方就别再强制换”。',
       code: ['db/db_impl.cc', 1398, 1400],
       state: { ...SW, sw: 7, p: LOGP, hot: ['tabB'], mv: ['mem'] },
       notes: [
@@ -911,14 +911,14 @@ export function deep(K, opts) {
       state: { ...A3, cur: [14, 14], q: 4, seq: 103, wrote: 1 },
       notes: [
         { at: onItem(14), title: '放锁', text: '等着这把锁的线程（刚被叫醒的 B、C，后台线程，要读的线程）现在可以拿到它了。' },
-        { at: lockAt(LK3X, LK3Z, 0.85), title: '锁空出来了', text: '整次写入里，锁合着的时候平常只做内存里的快活：改几个指针和数、把排队的批次抄到一起；写日志、写内存表这两件慢事，都在中间放开的那一段（换表那一次例外：建新日志文件是在锁里做的）。' },
+        { at: lockAt(LK3X, LK3Z, 0.85), title: '锁空出来了', text: '整次写入里，锁合着的时候平常只做内存里的快活：改几个指针和数、把排队的批次抄到一起；写日志、写内存表这两件慢事，都在中间放开的那一段（换表那一次例外：建新日志文件、关旧日志文件都是在锁里做的）。' },
       ] },
   ];
 
   return {
     group, size: [W, D], height: 1.6,
     title: '写之前的关卡和那把大锁',
-    intro: '这是一次写入（Put）中间的一段：你的代码调 Put，DBImpl::Write 先让线程在写队列里排队；排到队首以后、动手写日志和内存表之前，要先过这里的一排关卡，过完才把数据交给日志和内存表。分三段看：① 线程 A 写 kiwi 这一次怎么过关；② 很久以后内存表攒满的那一次怎么换表；③ 回到写 kiwi 那一次，看大锁什么时候合上、什么时候放开。本场景的画法：小人是线程（橙 = 调用方，蓝 = 后台；站着在跑，躺下睡着）；挂锁涂成谁的颜色、摆在谁身边，就在谁手里。',
+    intro: '这是一次写入（Put）中间的一段：你的代码调 Put，DBImpl::Write 先让线程在写队列里排队；排到队首以后、动手写日志和内存表之前，要先过这里的一排关卡，过完才把数据交给日志和内存表。分三段看：① 线程 A 写 kiwi 这一次怎么过关；② 内存表攒满的那一次怎么换表（演示里当它 9 条就满）；③ 回到写 kiwi 那一次，看大锁什么时候合上、什么时候放开。本场景的画法：小人是线程（橙 = 调用方，蓝 = 后台；站着在跑，躺下睡着）；挂锁涂成谁的颜色、摆在谁身边，就在谁手里。',
     steps, set,
   };
 }

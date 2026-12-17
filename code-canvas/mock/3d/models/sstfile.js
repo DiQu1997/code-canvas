@@ -512,7 +512,7 @@ export function deep(K, opts) {
   const SEEK = { ...IN, drp: 1 };                                           // 在数据块里查找
   const steps = [
     { title: '表文件的布局', view: V_FILE,
-      text: '表文件是内存表写满后刷到磁盘上的、不再修改的有序文件。000036.ldb 从头到尾依次是：4 个数据块（键值按键排好序）、元索引块、索引块，最后是固定 48 字节的文件尾。每个块后面紧跟着 5 字节的尾巴。画面上从左到右就是文件里从前到后。',
+      text: '表文件是磁盘上写好就不再修改的有序文件（000036 是内存表写满后刷下来的那种）。000036.ldb 从头到尾依次是：4 个数据块（键值按键排好序）、元索引块、索引块，最后是固定 48 字节的文件尾。每个块后面紧跟着 5 字节的尾巴。画面上从左到右就是文件里从前到后。',
       code: ['doc/table_format.md', 4, 15],
       state: {},
       notes: [
@@ -553,7 +553,7 @@ export function deep(K, opts) {
       state: { ...IDX, card: 1, left: I(1), right: I(1), mid: I(1), cmp: 1, verdict: 'imid1', hot: ['mid', 'left'] },
       notes: [
         { at: verdAt(1), title: '比的是这两个', text: '橙框里的 h 和 target 卡片上的 lemon。' },
-        { at: tagAt('i', 1, -1), title: 'left = right = 1', text: '4 条索引比了 2 次。真实的文件有几百条索引，二分省下的就多了。' },
+        { at: tagAt('i', 1, -1), title: 'left = right = 1', text: '4 条索引比了 2 次。真实的文件常有几百条索引，二分省下的就多了。' },
       ] },
     { title: '顺着比：停在 lj', view: V_IDX,
       text: 'SeekToRestartPoint(1) 把 iiter 放到 1 号，再一条条解开往后比：h 小于 lemon，往后；下一条 lj 不小于，Seek 返回，iiter 停在 2 号这一条。索引块每条都是重启点，这一段在这里只是把 h 重比一遍；它的用处要到数据块里才看得出来。',
@@ -626,7 +626,7 @@ export function deep(K, opts) {
       code: ['table/block.cc', 165, 169],
       state: { ...SEEK, left: Dd(0), right: Dd(0), key: 'empty', tgt: 1, hot: ['left', 'right'] },
       notes: [
-        { at: rpAt('d', 0), title: '只有一个重启点', text: '真实的一块有上百条、好几个重启点：二分跳到附近，再顺着解码十来条。' },
+        { at: rpAt('d', 0), title: '只有一个重启点', text: '真实的一块往往有几十上百条、好几个重启点：二分跳到附近，再顺着解码至多十几条。' },
         { at: keyAt(1.8), title: 'key_', text: '迭代器拼出来的当前键。块里的键省掉了开头，单看一条拼不出完整的键，所以要自己攒着。此刻还是空的。' },
         { at: tgtAt(1.8), title: 'target', text: '还是那个要找的键：lemon，序号 103。和 key_ 上下对齐，方便比。' },
       ] },
@@ -694,13 +694,13 @@ export function deep(K, opts) {
         { at: rz(0), title: '正在读 user_key', text: '另外两块这一步没动，回到深灰。' },
       ] },
     { title: '类型 1：取出 "4"', view: V_DATA,
-      text: '用户键相同，再看类型：1 是普通值（0 是删除标记，碰到它就回答“已删除”）。于是把这一条的值——键后面那 1 个字节 "4"——拷出来，状态记成“找到了”。Match 见到“找到了”就返回 false，不再看别的文件（version_set.cc:364–366）：Get("lemon") 得到 "4"。',
+      text: '用户键相同，再看类型：1 是普通值（0 是删除标记，碰到它就记成“已删除”，Get 最后回答“没有”）。于是把这一条的值——键后面那 1 个字节 "4"——拷出来，状态记成“找到了”。Match 见到“找到了”就返回 false，不再看别的文件（version_set.cc:364–366）：Get("lemon") 得到 "4"。',
       code: ['db/version_set.cc', 269, 272],
       state: { ...SEEK, bit: 2, save: 'type', verdict: 'type', vcell: 1, val: 1 },
       notes: [
         { at: rz(2), title: 'type = 1', text: '这一步读的就是它。' },
         { at: [dX(2), YC, ROWZ[2]], title: '值在这一格', text: '按 value_length 读出键后面的 1 个字节。' },
-        { at: rz(0), title: '取回的值', text: '金色带墨边的小牌 = 算定的结果。Get("lemon") 到此结束。' },
+        { at: rz(0), title: '取回的值', text: '金色带墨边的小牌 = 算定的结果。这个文件里的查找到此结束，值交回给 Get。' },
       ] },
   ];
 

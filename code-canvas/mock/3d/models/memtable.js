@@ -617,7 +617,7 @@ export function deep(K, opts) {
       ] },
     { title: '把记录编码成一串字节',
       view: [RX0 - 0.6, 1.0, xk + 1.3, 4.8, 1.0],
-      text: '这一批要写三条：kiwi、fig、lime，序号 101、102、103。序号是每条写入领到的先后编号，和键的大小无关；同一个键有新旧几条时靠它分新旧。先看第一条 Put("kiwi", "7")：MemTable::Add 向 arena（内存表自己的一大块内存，只往后切）要 15 个连续的字节，依次写进键长、键、8 字节的“序号和类型”、值长、值。键长写的是 12：排序用的键 = kiwi 这 4 个字节 + 后面那 8 个字节。',
+      text: '这一批要写三条：kiwi、fig、lime，序号 101、102、103。序号是每条写入领到的先后编号，和键的大小无关；同一个键有新旧几条时靠它分新旧。先看第一条 Put("kiwi", "7")：MemTable::Add 向 arena（内存表自己的内存池：一块块向系统要，块里只往后切）要 15 个连续的字节，依次写进键长、键、8 字节的“序号和类型”、值长、值。键长写的是 12：排序用的键 = kiwi 这 4 个字节 + 后面那 8 个字节。',
       code: ['db/memtable.cc', 86, 98],
       state: { card: KIWI, zoom: 1 },
       notes: [
@@ -714,11 +714,11 @@ export function deep(K, opts) {
       notes: [
         { at: [xk, Y0 + LIFT + FLAG + 0.08, zc], title: 'Insert 里的 x', text: '立在节点上的名牌“新节点 x”：Insert 自己的变量，套环套着刚造出的节点；套环变橙 = 这一步刚赋值。' },
         { at: [xk, Y0, ZL], title: '键指向那条记录', text: '节点里不存键的内容，只存一个指针，指向前面编码好的那 15 个字节。' },
-        { at: [WRX, FT + 0.4, -0.5], title: '只有线程 A 在写', text: '橙色小人是线程 A，此刻是写队列的队首。大锁开着（灰色、锁梁甩开）：读的线程不用锁，写的线程靠写队列一个接一个来。' },
+        { at: [WRX, FT + 0.4, -0.5], title: '只有线程 A 在写', text: '橙色小人是线程 A，此刻是写队列的队首。大锁开着（灰色、锁梁甩开）：读的线程在跳表里查找时不拿锁，写的线程靠写队列一个接一个来。' },
       ] },
     { title: '第 0 层：新节点先指出去',
       view: VK0,
-      text: '循环从 i = 0 开始，每层做两件事。第一件：把新节点第 0 层的“下一个”填成 prev[0]（grape）此刻的下一个，也就是 mango。这时还没有指针指向新节点，正在读的线程（橙色小人“读者”）看不到它，照旧从 grape 走到 mango。所以这一笔用不带屏障的普通写入（NoBarrier_SetNext）就够：还没有人能顺着指针读到它。',
+      text: '循环从 i = 0 开始，每层做两件事。第一件：把新节点第 0 层的“下一个”填成 prev[0]（grape）此刻的下一个，也就是 mango。这时还没有指针指向新节点，正在读的线程（橙色小人“读者”）看不到它，照旧从 grape 走到 mango。所以这一笔用不带屏障的普通写入（NoBarrier_SetNext）就够：此刻没人读得到它，下一步用带屏障的写入公布新节点时，这一笔会跟着一起被看见（skiplist.h:361-362）。',
       code: ['db/skiplist.h', 360, 363],
       state: { ...NEW, out: 'ghost', link: 1, i: 0, hot: ['6:0'], lit: ['5:0'], mv: ['i'], readers: [on(mid(tail(GRAPE, 0), tip(MANGO, 0), 0.2))] },
       notes: [
@@ -827,7 +827,7 @@ export function deep(K, opts) {
       code: ['db/memtable.cc', 116, 127],
       state: { ...DONE, look: ['kiwi', KIWI], next: [KIWI, 0], cmp: KIWI, verdict: 'hit', zoom: 1, zh: 1, val: 1 },
       notes: [
-        { at: [segX[1], FT + 0.6, ZR], title: '用户键相同', text: '去掉末尾 8 个字节，剩下的就是用户键，和要找的键逐字节比较。' },
+        { at: [segX[1], FT + 0.6, ZR], title: '用户键相同', text: '去掉末尾 8 个字节，剩下的就是用户键，用用户的比较器（默认是逐字节比）和要找的键比。' },
         { at: [segX[2], FT + 0.6, ZR], title: '类型是 1', text: '普通值。删除在这里也是一条记录，只是类型为 0。' },
         { at: [segX[4], FT + 0.6, ZR], title: '取出值', text: '按“值长”读出后面的 1 个字节："7"。金色牌子是交还给调用方的结果。' },
       ] },

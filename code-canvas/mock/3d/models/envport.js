@@ -610,14 +610,14 @@ export function deep(K, opts) {
       ] },
     { title: '数据 35 字节照样拷进来', view: V.left,
       text: '日志模块紧接着第二次调 Append，交来记录的数据部分：35 字节，是三条写入合成的一个批次（12 字节的批次头，加 kiwi、fig、lime 各 8、7、8 字节）。走的还是刚才那几行：35 比剩下的空位 65529 小得多，全拷进 buf_，pos_ 从 7 移到 42，返回。',
-      code: ['db/log_writer.cc', 99, 101],
+      code: ['util/env_posix.cc', 298, 305],
       state: { ...BUFS, pm: 1, hot: ['pay'], show: ['r3'] },
       notes: [
         { at: onBlock('buf', 24), title: '整条记录都在缓冲里', text: '7 + 35 = 42 个字节，头和数据挨着放，仍然没有出进程。卡片的大小不代表字节多少：这两块正好铺到折断线，只因为折断线左边画的就是前 42 个字节。' },
         { at: posAt(42), title: 'pos_ = 42', text: '两次 Append 之后攒了 42 个字节，等着一起交出去。' },
       ] },
     { title: 'Flush：把缓冲交出去', view: V.tray,
-      text: '日志模块每写完一条记录就调一次 Flush（db/log_writer.cc 第 103 行）。Flush 就是 FlushBuffer：把 buf_ 里攒着的 pos_ 个字节整个交给 WriteUnbuffered。后者有两个变量：data 指着还没写出去的第一个字节，现在是 buf_ 的开头；size 是还剩多少没写，现在是 42。',
+      text: '日志模块每写出一段记录就调一次 Flush（db/log_writer.cc 第 103 行；这条 42 字节的记录只有一段）。Flush 就是 FlushBuffer：把 buf_ 里攒着的 pos_ 个字节整个交给 WriteUnbuffered。后者有两个变量：data 指着还没写出去的第一个字节，现在是 buf_ 的开头；size 是还剩多少没写，现在是 42。',
       code: ['util/env_posix.cc', 354, 355],
       state: { ...BUFS, data: 0, size: 42, dm: 1 },
       notes: [
@@ -653,7 +653,7 @@ export function deep(K, opts) {
       code: ['include/leveldb/options.h', 176, 179],
       state: { ...PC, show: ['r8'] },
       notes: [
-        { at: [DURX.pc, FT + 0.1, ZV], title: '数据停在这', text: '橙框框住的是数据现在所在的地方。不要求 sync 的写入，保障和直接调 write() 一样：扛得住进程崩溃，扛不住掉电。' },
+        { at: [DURX.pc, FT + 0.1, ZV], title: '数据停在这', text: '橙框框住的是数据现在所在的地方。不要求 sync 的写入，扛崩溃的能力和直接调 write() 差不多：扛得住进程崩溃，扛不住掉电。' },
         { at: [DKX, YD + 0.03, ZT], title: '盘上还没有', text: '什么时候真正写盘由操作系统决定，LevelDB 不等。' },
       ] },
     { title: '假设：这次写入要求 sync', view: V.three,
@@ -670,7 +670,7 @@ export function deep(K, opts) {
       state: { hdr: 'disk', pay: 'disk', hot: ['hdr', 'pay'], pos: 0, dur: 1, here: 'disk', fs: 1, hypo: 'sync', bn: [7.0, ZF], show: ['r10'] },
       notes: [
         { at: [FSX, FT + 0.1, ZT + 0.8], title: '等在这一步', text: '线程 A 停在这个系统调用里，直到操作系统说写好了。' },
-        { at: [DURX.disk, FT + 0.1, ZV], title: '到盘上了', text: '要求 sync 的写入，保障等于 write() 之后再 fsync()：机器掉电也不丢。' },
+        { at: [DURX.disk, FT + 0.1, ZV], title: '到盘上了', text: '要求 sync 的写入，扛崩溃的能力和 write() 之后再 fsync() 差不多：机器掉电也不丢。' },
       ] },
     { title: '假设：换成一次 200000 字节', view: V.leftF,
       text: '换一个例子，仍然是假设：刚才那条记录不看了，缓冲是空的（pos_ = 0），这时有人一次 Append 交来 200000 字节。还是先算能拷多少：空位只有 65536，比 200000 小，所以这次只拷得下 65536 字节，后面还有 134464 字节没着落。这三步里托盘没有折断线，整个托盘就代表 65536 字节。',
@@ -698,7 +698,7 @@ export function deep(K, opts) {
         { at: [PC0 + B1 + B2 / 2, YP + BH + 0.03, ZT], title: '134464 字节', text: '它们一个字节都没在 buf_ 里停过。' },
       ] },
     { title: '第二件事：派活给后台线程', view: [-9.3, -3.6, 8.0, 2.9, 2.2],
-      text: '换一块板，讲第二件事；时间也往后跳。后来有一次写入发现内存表（最新数据先放在内存里的那张有序表）写满了，调用方线程把它冻结（不再改）、换上一张新的，接着要找人把冻结的那张写成表文件（磁盘上不再修改的有序文件）。左边这块台子是 DBImpl（数据库的总管）那边：调用方此刻拿着它的大锁 mutex_，这把锁保护 DBImpl 的全部状态。右边这块是 Env 里面：Env 的后台线程早就建好了，这会儿没活，躺着睡觉（小人躺下 = 在等，不占 CPU）。',
+      text: '换一块板，讲第二件事；时间也往后跳。后来有一次写入发现内存表（最新数据先放在内存里的那张有序表）写满了，调用方线程把它冻结（不再改）、换上一张新的，接着要找人把冻结的那张写成表文件（磁盘上不再修改的有序文件）。左边这块台子是 DBImpl（数据库的总管）那边：调用方此刻拿着它的大锁 mutex_，DBImpl 的大部分状态都归这把锁保护。右边这块是 Env 里面：Env 的后台线程早就建好了，这会儿没活，躺着睡觉（小人躺下 = 在等，不占 CPU）。',
       code: ['db/db_impl.cc', 668, 669],
       state: { ...E0, caller: 'dbHome', cb: 'db' },
       notes: [
@@ -757,7 +757,7 @@ export function deep(K, opts) {
         { at: [QX + QS, YQ + 0.1, QZ], title: '队首空了', text: 'pop 之后队列回到空的状态。' },
       ] },
     { title: '先放 Env 的锁，再去调用', view: V.envL,
-      text: '先放开 Env 的锁，然后才调用 background_work_function(background_work_arg)。顺序要紧：这件活要写文件，会跑很久；要是拿着 Env 的锁去跑，这期间谁调 Schedule 都会卡在第一行拿不到锁，派活的人就被干活的人挡住了。Env 的这把锁只保护队列，取完就放。后台线程带着这一对离开队列，往 DBImpl 那边去。',
+      text: '先放开 Env 的锁，然后才调用 background_work_function(background_work_arg)。顺序要紧：这件活要写文件，会跑很久；要是拿着 Env 的锁去跑，这期间谁调 Schedule 都会卡在第一行拿不到锁，派活的人就被干活的人挡住了。Env 的这把锁只管标志、条件变量和队列这几样，活取完就放。后台线程带着这一对离开队列，往 DBImpl 那边去。',
       code: ['util/env_posix.cc', 849, 850],
       state: { ...E1, item: 'carry', hi: 1, bgp: 'carry', bb: 'carry' },
       notes: [
@@ -773,7 +773,7 @@ export function deep(K, opts) {
         { at: head('dbWait'), title: '后台线程在等', text: '这时它手里一把锁都没有：Env 的锁已经放了，DBImpl 的锁还没拿到。' },
       ] },
     { title: '调用方放大锁，后台开工', view: V.db,
-      text: '调用方那边：Schedule 返回后，它确认新换上的内存表有空位，给这次写入排好序号，然后在动手写日志之前放开大锁（db/db_impl.cc 第 1235 行）。写日志就是第一段演的那条流水线，慢，不拿着大锁做。大锁放开后，等着的后台线程拿到了，开始干那件活：把冻结的内存表写成表文件（这件活在表文件的场景里演）。那这时第三个线程想写入，会不会和调用方同时往日志里 Append？不会：它拿到大锁后先把自己挂到写队列 writers_ 的队尾，不是队首就睡下等（db/db_impl.cc 1212–1216），只有队首线程会走到写日志这一步——见“写队列”那个零件。',
+      text: '调用方那边：Schedule 返回后，它确认新换上的内存表有空位，给这次写入排好序号，然后在动手写日志之前放开大锁（db/db_impl.cc 第 1235 行）。写日志就是第一段演的那条流水线，慢，不拿着大锁做。大锁放开后，等着的后台线程拿到了，开始干那件活：把冻结的内存表写成表文件（这件活在表文件的场景里演；真正写文件那一段它会把大锁暂时放开，db/db_impl.cc 518–520）。那这时第三个线程想写入，会不会和调用方同时往日志里 Append？不会：它拿到大锁后先把自己挂到写队列 writers_ 的队尾，不是队首就睡下等（db/db_impl.cc 1212–1216），只有队首线程会走到写日志这一步——见“写队列”那个零件。',
       code: ['db/db_impl.cc', 1234, 1236],
       state: { ...E1, caller: 'log', cb: 'log', dbmu: 'bg', item: 'bench', bgp: 'work', bb: 'work' },
       notes: [

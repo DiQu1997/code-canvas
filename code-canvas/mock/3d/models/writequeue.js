@@ -648,7 +648,7 @@ export function deep(K, opts) {
       ] },
     { title: '前一个写完，叫醒 A',
       text: '前一个线程写完了，拿回大锁做收尾：把自己从队首弹出去；队列还不空，就叫醒新的队首——Signal 的是 A 那个 Writer 的条件变量。B 和 C 它没有叫：这一下只叫新队首。',
-      code: ['db/db_impl.cc', 1271, 1274],
+      code: ['db/db_impl.cc', 1260, 1274],
       view: VIEW.left,
       state: { th: { P: 'run', A: 'woke', B: 'sleep', C: 'sleep' }, wr: 'PABC', q: 'ABC', lock: 'P', pst: 1, hi: ['A.cv', 'p.front'] },
       notes: [
@@ -741,7 +741,7 @@ export function deep(K, opts) {
       ] },
     { title: '看 C：照样并进来',
       text: '下一轮的 w 是 C，照此类推：C 不要求 sync；size 加 20 得 59，没超。这回 result 已经是 tmp_batch_，不用再换，直接追加，last_writer 指向 C。队列到头，循环结束，返回 result。注意 size 是 59，而合并后其实是 35 字节：size 把每份批次自己的头也算了进去，它是用来卡上限的估算。',
-      code: ['db/db_impl.cc', 1316, 1326],
+      code: ['db/db_impl.cc', 1309, 1326],
       view: VIEW.all3,
       state: { ...GROUP, iter: 'C', size: 2, result: 'tmp', tray: 3, last: 'C', hi: ['C.sync', 'C.batch', 'cnt', 'rec2', 'size', 'p.iter', 'p.last'], verdict: ['okC', LANE.C.x - 1.0] },
       notes: [
@@ -787,7 +787,7 @@ export function deep(K, opts) {
         { at: trayAt(TOTX), title: '三份一起去', text: '35 字节：一个头加 kiwi、fig、lime 三条记录。' },
       ] },
     { title: '再写内存表',
-      text: '日志写成功后，把同一个批次里的三条记录依次插进内存表（内存表：最新写入的数据先放在内存里的一张有序表）：kiwi、fig、lime 分别带着序号 101、102、103。这时大锁仍然放开着，能保证只有一个线程在写内存表的是写队列：只有队首在写，B、C 睡着，新来的只能排在队尾。读的线程不用拿锁，可以同时读（怎么做到的，在“内存表”那个零件里演）。要是上一步日志没写成，status 就不是 OK，1244 行的 if 不成立，内存表一条也不动。',
+      text: '日志写成功后，把同一个批次里的三条记录依次插进内存表（内存表：最新写入的数据先放在内存里的一张有序表）：kiwi、fig、lime 分别带着序号 101、102、103。这时大锁仍然放开着，能保证只有一个线程在写内存表的是写队列：只有队首在写，B、C 睡着，新来的只能排在队尾。读线程查内存表时不拿大锁，可以同时读（怎么做到的，在“内存表”那个零件里演）。要是上一步日志没写成，status 就不是 OK，1244 行的 if 不成立，内存表一条也不动。',
       code: ['db/db_impl.cc', 1244, 1246],
       view: VIEW.out,
       state: { ...MERGED, lock: null, io: 'mem', hi: ['recs'] },
