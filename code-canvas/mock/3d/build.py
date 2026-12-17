@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """把一份场景数据拼成一个自包含的 3D 页面。
 
-    python3 build.py leveldb.json --repo /path/to/leveldb --out ../3d-leveldb.html
+    python3 build.py projects/leveldb --repo /path/to/leveldb --out ../3d-leveldb.html
+
+一个项目目录里有：scene.json（板子、零件、几课）、models/（每个零件一个造型文件）、story.md（示例数据，给人和 agent 看）。
 
 每一步引用的代码按 [文件, 起, 止] 从 --repo 逐字截取，不手抄；提交对不上就报错。
 three.js 和 esbuild 用本机已有的：CANVAS_THREE 指到 three 包目录，CANVAS_ESBUILD 指到 esbuild。
@@ -28,12 +30,14 @@ def excerpt(repo, ref):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("data")
+    ap.add_argument("project")
     ap.add_argument("--repo", required=True)
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
 
-    data = json.loads(Path(args.data).read_text(encoding="utf-8"))
+    proj = Path(args.project).resolve()
+    models = proj / "models"
+    data = json.loads((proj / "scene.json").read_text(encoding="utf-8"))
     repo = Path(args.repo).resolve()
     head = subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip()
     if not head.startswith(data["commit"]):
@@ -55,25 +59,27 @@ def main():
                     sys.exit("步骤里有看不懂的改动: %r" % (fx,))
             for pid, title in st.get("cards", []):
                 model = next((p.get("model") for p in data["parts"] if p["id"] == pid), None)
-                text = (HERE / "models" / ("%s.js" % model)).read_text(encoding="utf-8") if model else ""
+                text = (models / ("%s.js" % model)).read_text(encoding="utf-8") if model else ""
                 if title not in re.findall(r"title:\s*['\"]([^'\"]+)['\"]", text):
                     sys.exit("步骤点名了不存在的图例: %s「%s」" % (pid, title))
             src["%s:%d-%d" % tuple(st["code"])] = excerpt(repo, st["code"])
             n += 1
 
     # 零件模型目录：models/ 下每个文件一个模型，文件名就是模型名
-    names = sorted(p.stem for p in (HERE / "models").glob("*.js") if not p.stem.startswith("_"))
-    (HERE / "models" / "_index.js").write_text(
-        "".join("import * as m%d from './%s.js';\n" % (i, n) for i, n in enumerate(names))
-        + "export default { %s };\n" % ", ".join("'%s': m%d" % (n, i) for i, n in enumerate(names)), encoding="utf-8")
+    names = sorted(p.stem for p in models.glob("*.js") if not p.stem.startswith("_"))
+    index = models / "_index.js"  # 引擎自带的 slab 是兜底造型，项目里的模型可以同名覆盖它
+    index.write_text(
+        "import * as slab from %s;\n" % json.dumps(str(HERE / "slab.js"))
+        + "".join("import * as m%d from './%s.js';\n" % (i, n) for i, n in enumerate(names))
+        + "export default { slab, %s };\n" % ", ".join("'%s': m%d" % (n, i) for i, n in enumerate(names)), encoding="utf-8")
     wanted = {p["model"] for p in data["parts"] if p.get("model")}
-    if wanted - set(names):
+    if wanted - set(names) - {"slab"}:
         print("还没有模型（先用方块顶着）: " + ", ".join(sorted(wanted - set(names))))
 
     # 图例里的出处 ref: ['文件', 起, 止] 必须在仓库里存在（只核"有这几行"，不核"说得对不对"）
     refs = 0
     for name in names:
-        text = (HERE / "models" / (name + ".js")).read_text(encoding="utf-8")
+        text = (models / (name + ".js")).read_text(encoding="utf-8")
         found = re.findall(r"ref:\s*\[\s*['\"]([^'\"]+)['\"]\s*,\s*(\d+)\s*(?:,\s*(\d+))?\s*\]", text)
         if len(found) != len(re.findall(r"\bref:", text)):  # 写成常量或别的样子就读不到；读不到不许放行
             sys.exit("models/%s.js 里有 %d 条出处，只读懂了 %d 条：出处必须写成 ref: ['文件', 起, 止] 的字面量"
@@ -88,7 +94,7 @@ def main():
     # 零件内部的小步骤引用的代码 code: ['文件', 起, 止]，同样逐字取出；读不懂的写法不放行
     deep_n = 0
     for name in names:
-        text = (HERE / "models" / (name + ".js")).read_text(encoding="utf-8")
+        text = (models / (name + ".js")).read_text(encoding="utf-8")
         found = re.findall(r"\bcode:\s*\[\s*['\"]([^'\"]+)['\"]\s*,\s*(\d+)\s*,\s*(\d+)\s*\]", text)
         if len(found) != len(re.findall(r"\bcode:\s*\[", text)):
             sys.exit("models/%s.js 里有读不懂的 code 引用：必须写成 code: ['文件', 起, 止] 的字面量" % name)
@@ -101,7 +107,7 @@ def main():
     three = Path(os.environ["CANVAS_THREE"]) / "build" / "three.module.js"
     js = subprocess.check_output([
         os.environ["CANVAS_ESBUILD"], str(HERE / "stage.js"), "--bundle", "--minify",
-        "--format=iife", "--target=es2020", "--alias:three=" + str(three), "--log-level=warning",
+        "--format=iife", "--target=es2020", "--alias:three=" + str(three), "--alias:@models=" + str(index), "--log-level=warning",
     ], text=True)
 
     page = (HERE / "page.html").read_text(encoding="utf-8")

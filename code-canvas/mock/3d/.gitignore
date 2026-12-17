@@ -1,2 +1,3 @@
 .try/
-models/_index.js
+projects/*/.try/
+projects/*/models/_index.js

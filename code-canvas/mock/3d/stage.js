@@ -1,8 +1,8 @@
 // 3D 系统层原型：一块板子 = 一个进程，零件 = 模块，小人 = 线程，板外 = 外部资源。
-// 场景完全由数据（leveldb.json）决定；每个零件长什么样由 models/ 里的模型决定；
+// 场景完全由项目的数据（projects/<项目>/scene.json）决定；每个零件长什么样由那个项目 models/ 里的模型决定；
 // 这里只有相机、步骤回放、状态下发和标注。
 import * as K from './kit.js';
-import MODELS from './models/_index.js';
+import MODELS from '@models'; // 构建时指到 projects/<项目>/models/_index.js
 
 const THREE = K.THREE;
 const D = JSON.parse(document.getElementById('scene-data').textContent);
