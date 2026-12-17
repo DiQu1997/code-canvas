@@ -167,7 +167,8 @@ function focus(pts, ms, fill) { // fill：内部场景，尽量占满画面，�
   const sm = small(), half = Math.max((v1 - v0) / 2 + (fill ? 0.5 : sm ? 1.4 : 2.3), ((u1 - u0) / 2 + (fill ? 0.5 : sm ? 1.0 : 4.4)) / (W / H));
   const mid = new THREE.Vector3().addScaledVector(r, (u0 + u1) / 2).addScaledVector(u, (v0 + v1) / 2)
     .addScaledVector(camDir(), center.dot(camDir()));
-  flyTo(mid, fill ? fitHalf / half : Math.max(1, Math.min(sm ? 3.4 : 2.6, fitHalf / half)), ms);
+  // 最近只推到画面半高 5.3 个单位（手机 3.9）：用绝对尺度，场景再大，放大后的零件也一样大
+  flyTo(mid, fill ? fitHalf / half : Math.max(1, fitHalf / Math.max(half, sm ? 3.9 : 5.3)), ms);
 }
 function placeCam() {
   const W = stage.clientWidth, H = stage.clientHeight, half = fitHalf / zoom;
@@ -745,4 +746,4 @@ const m = /^#(\d+)-(\d+)$/.exec(location.hash), din = /^#in-(\w+)-(\d+)$/.exec(l
 go(m ? m[1] - 1 : 0, m ? m[2] - 1 : 0, false);
 if (din && P[din[1]]) enter(din[1], din[2] - 1);
 new ResizeObserver(() => { fit(); if (deep) deepView(0); else apply(false); }).observe(stage);
-window.__stage = { go, overview, inspect, enter, info: () => ({ ...renderer.info.render, inspecting }), ready: true };
+window.__stage = { go, overview, inspect, enter, info: () => ({ ...renderer.info.render, inspecting, fitHalf, zoom }), ready: true };
