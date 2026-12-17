@@ -58,17 +58,22 @@
   .steps p { margin: 4px 0 8px; font-size: 14px; }
   .code { border: 1.5px solid var(--line); border-radius: 8px; background: #fff; overflow: hidden; }
   .code .ref { padding: 4px 9px; font: 12px/1.5 ui-monospace, Menlo, monospace; color: var(--mute); border-bottom: 1.5px solid var(--line); background: #faf5ea; }
-  .code pre { margin: 0; padding: 8px 9px; max-height: 300px; overflow: auto; font: 11.5px/1.55 ui-monospace, Menlo, Consolas, monospace; tab-size: 2; }
+  .code pre { margin: 0; padding: 8px 9px; max-height: 340px; overflow: auto; font: 11.5px/1.55 ui-monospace, Menlo, Consolas, monospace; tab-size: 2; white-space: pre-wrap; overflow-wrap: anywhere; }
   .code pre i { display: inline-block; width: 34px; margin-right: 8px; text-align: right; color: #b5aa95; font-style: normal; user-select: none; }
   .lg { display: none; list-style: none; margin: 10px 0 2px; padding: 0; font-size: 13.5px; line-height: 1.55; }
   .lg li { display: block; padding: 6px 0; border-top: 1.5px dashed var(--line); cursor: default; }
   .lg b { display: block; }
   .lg.open { display: block; }
   #back { margin: 14px 0 6px; padding: 8px 14px; font: inherit; color: var(--ink); background: var(--panel); border: 1.5px solid var(--line); border-radius: 9px; cursor: pointer; }
-  #leads text.pin { fill: var(--ink); font-size: 13px; }
+  #leads text.pin { fill: #fff; font-size: 12px; }
+  #leads path.pinline { stroke: #1b1f27; stroke-width: 1.5; stroke-dasharray: none; }
+  #app.inside #legend { display: none; }
+  #app.inside #lessons { opacity: .4; }
+  #app.inside #lessons button.on { background: var(--panel); color: var(--ink); border-color: var(--line); }
+  #app.inside #lessons button.on em { background: var(--line); color: var(--ink); }
   .pins { list-style: none; margin: 2px 0 10px; padding: 0; font-size: 13.5px; line-height: 1.55; }
   .pins li { display: flex; gap: 8px; padding: 4px 0; cursor: default; }
-  .pins em { flex: none; width: 20px; height: 20px; margin-top: 1px; border-radius: 50%; color: #fff; font: 700 12px/20px -apple-system, sans-serif; text-align: center; }
+  .pins em { flex: none; width: 20px; height: 20px; margin-top: 1px; border-radius: 50%; background: #1b1f27 !important; color: #fff; font: 700 12px/20px -apple-system, sans-serif; text-align: center; }
   .pins b { display: block; }
   button.dive { display: block; margin: 10px 0 2px; padding: 8px 12px; font: inherit; font-weight: 600; color: #fff; background: var(--ink); border: 0; border-radius: 9px; cursor: pointer; }
   .kicker a { color: inherit; text-decoration: underline; cursor: pointer; }

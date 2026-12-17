@@ -202,6 +202,12 @@ const DEEPS = {};
 const hasDeep = (id) => !!(MODELS[P[id].def.model] && MODELS[P[id].def.model].deep);
 const deepBox = (m) => [0, 1].flatMap((i) => [0, 1].flatMap((j) => [0, 1].map((k) =>
   new THREE.Vector3((i - 0.5) * m.size[0], k * (m.height || 3), (j - 0.5) * m.size[1]))));
+// 这一小步镜头框住哪一块：步骤里给了 view: [x0, z0, x1, z1, 高?] 就推近到那一块，没给就看整个场景
+function deepView(ms) {
+  const v = deep.m.steps[deep.i].view;
+  focus(v ? [0, 1].flatMap((k) => [[v[0], v[1]], [v[2], v[1]], [v[0], v[3]], [v[2], v[3]]].map(([x, z]) => new THREE.Vector3(x, k * (v[4] ?? 1.6), z)))
+    : deepBox(deep.m), ms, true);
+}
 function enter(id, i = 0, animate = false) {
   if (!hasDeep(id)) return;
   const d = P[id].def;
@@ -216,7 +222,7 @@ function enter(id, i = 0, animate = false) {
   inspecting = null;
   shadowStale = true;
   m.set(m.steps[deep.i].state || {}, animate && !fresh);
-  if (fresh) focus(deepBox(m), 0, true);
+  deepView(animate && !fresh ? 650 : 0);
   // 内部场景占满了画面，没有空地放卡片：画面上只留带编号的小圆点，文字放在右边面板里
   $('#cards').innerHTML = '';
   avoid = [];
@@ -345,10 +351,13 @@ function panel() {
     $('#prev').disabled = false;
     $('#next').disabled = false;
     $('#next').textContent = deep.i < m.steps.length - 1 ? '下一步 →' : '回到整体 →';
+    $('#app').classList.add('inside');
     const cur = $('#body li.cur');
-    if (cur && !small()) cur.scrollIntoView({ block: 'nearest' });
+    if (deep.i === 0) $('#body').scrollTop = 0; // 第一步要能看到标题和开场白
+    else if (cur && !small()) cur.scrollIntoView({ block: 'nearest' });
     return;
   }
+  $('#app').classList.remove('inside');
   if (inspecting) {
     const d = P[inspecting].def;
     $('#body').innerHTML = `<div class="kicker">零件</div><h2>${esc(d.label)}</h2>${d.sub ? `<p class="intro">${esc(d.sub)}</p>` : ''}`
@@ -379,7 +388,8 @@ function panel() {
   $('#next').disabled = last && L === D.lessons.length - 1;
   document.querySelectorAll('#lessons button').forEach((b, i) => b.classList.toggle('on', i === L));
   const cur = $('#body li.cur');
-  if (cur && !small()) cur.scrollIntoView({ block: 'nearest' });
+  if (S === 0) $('#body').scrollTop = 0;
+  else if (cur && !small()) cur.scrollIntoView({ block: 'nearest' });
 }
 function go(l, s, animate) {
   L = Math.max(0, Math.min(D.lessons.length - 1, l));
@@ -498,8 +508,11 @@ function layout() {
     svg += `<g opacity="${cur ? 1 : 0.6}"><circle cx="${bx.toFixed(1)}" cy="${y.toFixed(1)}" r="${(cur ? 11 : 9) * (sm ? 0.75 : 1)}" fill="${D.threads[leg.thread].color}" stroke="#fff" stroke-width="2"/><text x="${bx.toFixed(1)}" y="${(y + 4).toFixed(1)}">${leg.i + 1}</text></g>`;
   }
   if (deep) (deep.m.steps[deep.i].notes || []).forEach((nt, k) => { // 标注的编号，对应面板里的 1、2、3
-    const [x, y] = toScreen(new THREE.Vector3(...nt.at)), c = P[deep.id].def.color;
-    svg += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="12" fill="#fffdf8" stroke="${c}" stroke-width="2.5"/><text class="pin" x="${x.toFixed(1)}" y="${(y + 4.5).toFixed(1)}" fill="${c}">${k + 1}</text>`;
+    // 圆点不压在所指的东西上：锚点处只留一个小点，编号用一根短线引到旁边
+    const [ax, ay] = toScreen(new THREE.Vector3(...nt.at)), x = ax + 30, y = ay - 34;
+    svg += `<path class="under" d="M${ax.toFixed(1)} ${ay.toFixed(1)}L${x.toFixed(1)} ${y.toFixed(1)}"/><path class="pinline" d="M${ax.toFixed(1)} ${ay.toFixed(1)}L${x.toFixed(1)} ${y.toFixed(1)}"/>`
+      + `<circle cx="${ax.toFixed(1)}" cy="${ay.toFixed(1)}" r="3.5" fill="#1b1f27" stroke="#fffdf8" stroke-width="1.5"/>`
+      + `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="11" fill="#1b1f27" stroke="#fffdf8" stroke-width="2"/><text class="pin" x="${x.toFixed(1)}" y="${(y + 4.5).toFixed(1)}">${k + 1}</text>`;
   });
   $('#leads').setAttribute('viewBox', `0 0 ${W} ${H}`);
   $('#leads').innerHTML = svg;
@@ -598,7 +611,7 @@ $('#rl').onclick = () => rotate(-1);
 $('#rr').onclick = () => rotate(1);
 $('#zi').onclick = () => zoomBy(1.25);
 $('#zo').onclick = () => zoomBy(0.8);
-$('#home').onclick = () => (deep ? focus(deepBox(deep.m), 420, true) : overview(420));
+$('#home').onclick = () => (deep ? focus(deepBox(deep.m), 420, true) : overview(420)); // 内部场景里也是回到全貌
 $('#body').addEventListener('click', (e) => {
   if (e.target.closest('#back') || e.target.closest('#up')) return apply(false);
   const dive = e.target.closest('button.dive'), ds = e.target.closest('li[data-d]');
@@ -619,5 +632,5 @@ target.copy(home);
 const m = /^#(\d+)-(\d+)$/.exec(location.hash), din = /^#in-(\w+)-(\d+)$/.exec(location.hash);
 go(m ? m[1] - 1 : 0, m ? m[2] - 1 : 0, false);
 if (din && P[din[1]]) enter(din[1], din[2] - 1);
-new ResizeObserver(() => { fit(); if (deep) focus(deepBox(deep.m), 0, true); else apply(false); }).observe(stage);
+new ResizeObserver(() => { fit(); if (deep) deepView(0); else apply(false); }).observe(stage);
 window.__stage = { go, overview, inspect, enter, info: () => ({ ...renderer.info.render, inspecting }), ready: true };

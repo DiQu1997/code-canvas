@@ -106,11 +106,13 @@ export function runDeep(mod, cfg) {
   const right = new THREE.Vector3(Math.cos(az), 0, -Math.sin(az)), up = new THREE.Vector3().crossVectors(dir, right);
   const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, -300, 600);
   const cap = document.getElementById('labels');
+  let view = null;
   function frame() {
     const W = innerWidth, H = innerHeight;
     renderer.setSize(W, H, false);
     let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
-    for (const x of [-w / 2, w / 2]) for (const y of [0, h]) for (const z of [-d / 2, d / 2]) {
+    const vw = view || [-w / 2, -d / 2, w / 2, d / 2, h]; // 这一步指定了 view 就框那一块，和页面上一致
+    for (const x of [vw[0], vw[2]]) for (const y of [0, vw[4] ?? 1.6]) for (const z of [vw[1], vw[3]]) {
       const q = new THREE.Vector3(x, y, z), a = q.dot(right), b = q.dot(up);
       u0 = Math.min(u0, a); u1 = Math.max(u1, a); v0 = Math.min(v0, b); v1 = Math.max(v1, b);
     }
@@ -130,6 +132,7 @@ export function runDeep(mod, cfg) {
       if (k > 0) { m.set(m.steps[k - 1].state || {}, false); m.set(st.state || {}, true); K.runTweens(performance.now() + 60000); } // 过渡也跑一遍，只为抓异常
       m.set(st.state || {}, false);
     } catch (e) { errs.push(`第 ${k + 1} 步: ` + String(e && e.stack || e)); }
+    view = st.view || null;
     dots.clear(); // 洋红小球 = 这一步各条标注的锚点
     for (const n of st.notes || []) {
       const dot = new THREE.Mesh(new THREE.SphereGeometry(0.09, 12, 8), new THREE.MeshBasicMaterial({ color: 0xff00aa, depthTest: false }));
