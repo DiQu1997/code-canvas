@@ -245,11 +245,14 @@ function leave() {
 function replay(upto) {
   const pos = {}, vis = {}, state = {}, legs = [], moves = [];
   const on = {}; // 每个线程此刻站在哪个零件上
-  threadIds.forEach((t) => { on[t] = D.threads[t].home; pos[t] = standAt(on[t], t); });
-  D.parts.forEach((p) => { vis[p.id] = !p.hidden; state[p.id] = { ...(p.state || {}) }; });
-  lesson().steps.slice(0, upto + 1).forEach((st, i) => {
-    // 这一步的主角线程走一段；also 里的线程同一时刻也各走一段（比如两张卡上的进程一起算）
+  // 每课从时间线上不同的地方开始：课里可以给开头的状态（state），也可以列出这时还不存在的零件和线程（absent，线程写 @id）
+  const ls = lesson(), absent = ls.absent || [], init = ls.state || {};
+  threadIds.forEach((t) => { on[t] = D.threads[t].home; pos[t] = standAt(on[t], t); vis['@' + t] = !absent.includes('@' + t); });
+  D.parts.forEach((p) => { vis[p.id] = !p.hidden && !absent.includes(p.id); state[p.id] = { ...(p.state || {}), ...(init[p.id] || {}) }; });
+  ls.steps.slice(0, upto + 1).forEach((st, i) => {
+    // 这一步的主角线程走一段；also 里的线程同一时刻也各走一段（比如两张卡上的进程一起算）。还没出现的线程第一次走就出现
     for (const mv of [st, ...(st.also || [])]) {
+      vis['@' + mv.thread] = true;
       const pts = [pos[mv.thread].clone()];
       for (const id of way(mv)) pts.push(standAt(id, mv.thread));
       pos[mv.thread] = pts[pts.length - 1];
@@ -316,7 +319,7 @@ function apply(animate) {
     marks.add(K.at(halo, d.x + d.w / 2, (baseY[d.on] ?? 0) + 0.005, d.z + d.d / 2));
   }
   hops = [];
-  threadIds.forEach((t) => T[t].position.copy(pos[t]));
+  threadIds.forEach((t) => { T[t].position.copy(pos[t]); T[t].visible = vis['@' + t]; });
   if (steps.length) {
     if (animate) for (const g of now) {
       const path = legCurve(g.pts);

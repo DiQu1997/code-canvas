@@ -50,10 +50,16 @@ def main():
         for c in lesson.get("callouts", []):
             if c["at"][0] != "@" and c["at"] not in ids:
                 sys.exit("标注指向不存在的零件: " + c["at"])
+        for a in lesson.get("absent", []) + list(lesson.get("state", {})):
+            if (a[1:] not in data["threads"]) if a[0] == "@" else a not in ids:
+                sys.exit("课的开头状态指向不存在的零件或线程: " + a)
         for st in lesson["steps"]:
-            for at in st["at"] if isinstance(st["at"], list) else [st["at"]]:
-                if at not in ids:
-                    sys.exit("步骤落在不存在的零件上: " + at)
+            for mv in [st] + st.get("also", []):
+                if mv["thread"] not in data["threads"]:
+                    sys.exit("步骤里有不存在的线程: " + mv["thread"])
+                for at in mv["at"] if isinstance(mv["at"], list) else [mv["at"]]:
+                    if at not in ids:
+                        sys.exit("步骤落在不存在的零件上: " + at)
             for fx in st.get("fx", []):
                 if fx[0] not in ("show", "hide", "set") or fx[1] not in ids:
                     sys.exit("步骤里有看不懂的改动: %r" % (fx,))
