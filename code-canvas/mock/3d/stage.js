@@ -1,11 +1,13 @@
-// 3D 系统层原型：一块板子 = 一个进程，芯片 = 模块，小人 = 线程，板外 = 外部资源。
-// 场景完全由数据（leveldb.json）决定；这里只有零件、相机、步骤回放和标注。
-import * as THREE from 'three';
+// 3D 系统层原型：一块板子 = 一个进程，零件 = 模块，小人 = 线程，板外 = 外部资源。
+// 场景完全由数据（leveldb.json）决定；每个零件长什么样由 models/ 里的模型决定；
+// 这里只有相机、步骤回放、状态下发和标注。
+import * as K from './kit.js';
+import MODELS from './models/_index.js';
 
+const THREE = K.THREE;
 const D = JSON.parse(document.getElementById('scene-data').textContent);
 const $ = (s) => document.querySelector(s);
 const stage = $('#stage');
-const INK = '#1b1f27';
 
 // ---------- 渲染器、相机、灯 ----------
 const renderer = new THREE.WebGLRenderer({ canvas: $('#gl'), antialias: true, preserveDrawingBuffer: true });
@@ -13,67 +15,16 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setClearColor(0xf4ecdd);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-
 const scene = new THREE.Scene();
 const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, -300, 600);
-scene.add(new THREE.HemisphereLight(0xffffff, 0xd9cdb8, 1.25));
-const sun = new THREE.DirectionalLight(0xffffff, 1.7);
-sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
-sun.shadow.radius = 4;
-scene.add(sun, sun.target);
+const sun = K.lights(scene);
 
 // ---------- 零件 ----------
-function rbox(w, h, d, r) {
-  r = Math.max(0.01, Math.min(r, w / 2 - 0.01, d / 2 - 0.01));
-  const x = -w / 2, y = -d / 2, s = new THREE.Shape();
-  s.moveTo(x + r, y);
-  s.lineTo(x + w - r, y); s.quadraticCurveTo(x + w, y, x + w, y + r);
-  s.lineTo(x + w, y + d - r); s.quadraticCurveTo(x + w, y + d, x + w - r, y + d);
-  s.lineTo(x + r, y + d); s.quadraticCurveTo(x, y + d, x, y + d - r);
-  s.lineTo(x, y + r); s.quadraticCurveTo(x, y, x + r, y);
-  const g = new THREE.ExtrudeGeometry(s, { depth: h, bevelEnabled: false, curveSegments: 6 });
-  g.rotateX(-Math.PI / 2); // 挤出方向转到 +Y，底面落在 y=0
-  return g;
-}
-
-const lum = (c) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
-
-const silks = [];
-// 印在零件顶面的字（像电路板上的丝印）。rot=90 时字沿 z 方向排，给又窄又长的零件用。
-function silk(def, ink) {
-  const rot = def.labelRot === 90;
-  const lw = rot ? def.d : def.w, ld = rot ? def.w : def.d; // 字的走向长度 / 字高方向长度
-  const PX = 110, cw = Math.round(lw * PX), ch = Math.round(ld * PX);
-  const cv = document.createElement('canvas');
-  cv.width = cw; cv.height = ch;
-  const g = cv.getContext('2d');
-  g.fillStyle = ink; g.textAlign = 'center'; g.textBaseline = 'middle';
-  const font = (px, bold) => `${bold ? 700 : 500} ${px}px -apple-system, "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif`;
-  const fit = (text, px, bold) => {
-    g.font = font(px, bold);
-    while (px > 12 && g.measureText(text).width > cw * 0.88) { px -= 2; g.font = font(px, bold); }
-    return px;
-  };
-  const two = !!def.sub;
-  let px = fit(def.label, Math.min(ch * (two ? 0.34 : 0.5), 92), true);
-  g.fillText(def.label, cw / 2, two ? ch * 0.36 : ch / 2);
-  if (two) {
-    g.globalAlpha = 0.8;
-    fit(def.sub, Math.min(px * 0.62, ch * 0.2), false);
-    g.fillText(def.sub, cw / 2, ch * 0.7);
-  }
-  const tex = new THREE.CanvasTexture(cv);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
-  const geo = new THREE.PlaneGeometry(lw, ld);
-  geo.rotateX(-Math.PI / 2);
-  const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));
-  m.userData.base = rot ? Math.PI / 2 : 0;
-  m.rotation.y = m.userData.base;
-  silks.push(m);
-  return m;
-}
+const P = {}; // id -> { def, group, body, model, top: Vector3 }
+const B = D.board;
+const baseY = { ground: 0, board: B.h };
+const threadIds = Object.keys(D.threads);
+const threadColors = Object.fromEntries(threadIds.map((t) => [t, D.threads[t].color]));
 
 function dashedRect(w, d, color) {
   const pts = [[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2], [-w / 2, -d / 2]]
@@ -84,62 +35,34 @@ function dashedRect(w, d, color) {
   return line;
 }
 
-const P = {}; // id -> { def, group, top: Vector3, mat, base }
-const B = D.board;
-const baseY = { ground: 0, board: B.h };
-
-function addBox(def) {
+function addPart(def) {
   const y0 = baseY[def.on] ?? 0;
-  const color = new THREE.Color(def.color);
-  const group = new THREE.Group();
+  const group = new THREE.Group(), body = new THREE.Group(); // body 会被隐藏 / 抬起，插座留在原地
   group.position.set(def.x + def.w / 2, y0, def.z + def.d / 2);
-  const body = new THREE.Group(); // 会被隐藏/抬起的部分；插座留在原地
   group.add(body);
-  const mat = new THREE.MeshLambertMaterial({ color });
-  const geo = rbox(def.w, def.h, def.d, def.kind === 'chip' ? 0.16 : 0.1);
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.castShadow = mesh.receiveShadow = true;
-  body.add(mesh, new THREE.LineSegments(new THREE.EdgesGeometry(geo, 40),
-    new THREE.LineBasicMaterial({ color: color.clone().multiplyScalar(0.5) })));
-  if (def.label) {
-    // 大底座的名字印在远端一条窄边上，中间留给放在它上面的东西
-    const far = def.labelAt === 'far';
-    const s = silk(far ? { w: def.w * 0.8, d: 0.95, label: def.label } : def, lum(color) > 0.3 ? INK : '#ffffff');
-    s.position.y = def.h + 0.012;
-    if (far) s.position.z = -def.d / 2 + 0.62;
-    body.add(s);
+  let model = null, top = 0;
+  if (def.kind === 'mark') {
+    body.add(K.at(K.silk(def.label, def.w, def.d, { ink: '#8a7f6a' }), 0, 0.012, 0));
+  } else {
+    const make = MODELS[def.model] || MODELS.slab;
+    model = make(K, { w: def.w, d: def.d, h: def.h, color: def.color, label: def.label, sub: def.sub, flat: def.flat, threads: threadColors });
+    body.add(model.group);
+    top = model.top;
   }
-  if (def.socket) {
-    const sock = dashedRect(def.w + 0.16, def.d + 0.16, def.on === 'board' ? 0xaab4c8 : 0x9a8f7a);
-    sock.position.y = 0.02;
-    group.add(sock);
-  }
+  if (def.socket) group.add(K.at(dashedRect(def.w + 0.16, def.d + 0.16, def.on === 'board' ? 0xaab4c8 : 0x9a8f7a), 0, 0.02, 0));
   scene.add(group);
-  P[def.id] = { def, group, body, mat, top: new THREE.Vector3(def.x + def.w / 2, y0 + def.h, def.z + def.d / 2) };
-  if (def.kind === 'shelf') baseY[def.id] = def.h;
-}
-
-function addMark(def) {
-  const group = new THREE.Group();
-  const y0 = baseY[def.on] ?? 0;
-  group.position.set(def.x + def.w / 2, y0, def.z + def.d / 2);
-  const s = silk({ ...def, label: def.label }, '#8a7f6a');
-  s.position.y = 0.012;
-  group.add(s);
-  scene.add(group);
-  P[def.id] = { def, group, body: group, top: new THREE.Vector3(def.x + def.w / 2, y0, def.z + def.d / 2) };
+  const [sx, sz] = (model && model.stand) || [0, 0];
+  P[def.id] = { def, group, body, model, top: new THREE.Vector3(def.x + def.w / 2 + sx, y0 + top, def.z + def.d / 2 + sz) };
+  if (def.kind === 'shelf') baseY[def.id] = top;
 }
 
 // 板子本体 + 两排金色引脚
-addBox({ id: '@board', kind: 'board', on: 'ground', x: 0, z: 0, w: B.w, d: B.d, h: B.h, color: B.color });
+addPart({ id: '@board', kind: 'board', on: 'ground', x: 0, z: 0, w: B.w, d: B.d, h: B.h, color: B.color, flat: true });
 {
   const [name, kind] = B.label.split(' · ');
-  const s = silk({ w: 3.4, d: 1.9, label: name, sub: kind }, '#9fb0d0');
-  s.position.set(2.2, B.h + 0.012, B.d - 1.75);
-  scene.add(s);
+  scene.add(K.at(K.silk(name, 3.6, 2.0, { ink: '#9fb0d0', sub: kind }), 2.3, B.h + 0.012, B.d - 1.8));
   const n = Math.floor((B.w - 1) / 0.55);
-  const pins = new THREE.InstancedMesh(new THREE.BoxGeometry(0.2, 0.1, 0.2),
-    new THREE.MeshLambertMaterial({ color: 0xe0b34a }), n * 2);
+  const pins = new THREE.InstancedMesh(new THREE.BoxGeometry(0.2, 0.1, 0.2), new THREE.MeshLambertMaterial({ color: 0xe0b34a }), n * 2);
   const m = new THREE.Matrix4();
   for (let i = 0; i < n; i++) {
     m.setPosition(0.7 + i * 0.55, B.h + 0.05, 0.3); pins.setMatrixAt(i, m);
@@ -147,108 +70,101 @@ addBox({ id: '@board', kind: 'board', on: 'ground', x: 0, z: 0, w: B.w, d: B.d, 
   }
   scene.add(pins);
 }
-D.parts.filter((p) => p.kind === 'shelf').forEach(addBox);
-D.parts.filter((p) => !['shelf', 'token', 'mark'].includes(p.kind)).forEach(addBox);
-D.parts.filter((p) => p.kind === 'mark').forEach(addMark);
+D.parts.filter((p) => p.kind === 'shelf').forEach(addPart);
+D.parts.filter((p) => p.kind !== 'shelf' && p.kind !== 'token').forEach(addPart);
 
 // 排线：把板边的出口和板外的东西连起来
 for (const l of D.links) {
-  const a = P[l.from].def, b = P[l.to].def;
-  const x0 = a.x + a.w - 0.1, x1 = b.x + 0.1, cols = [0xadb5bd, 0xdee2e6, 0xadb5bd, 0xdee2e6, 0xadb5bd, 0xdee2e6];
-  cols.forEach((c, i) => {
-    const w = l.d / cols.length;
-    const m = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, 0.08, w * 0.92), new THREE.MeshLambertMaterial({ color: c }));
-    m.position.set((x0 + x1) / 2, 0.2, l.z + w * (i + 0.5));
+  const a = P[l.from].def, b = P[l.to].def, x0 = a.x + a.w - 0.1, x1 = b.x + 0.1, n = 6;
+  for (let i = 0; i < n; i++) {
+    const w = l.d / n, m = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, 0.08, w * 0.92),
+      new THREE.MeshLambertMaterial({ color: i % 2 ? 0xdee2e6 : 0xadb5bd }));
     m.castShadow = true;
-    scene.add(m);
-  });
+    scene.add(K.at(m, (x0 + x1) / 2, 0.2, l.z + w * (i + 0.5)));
+  }
 }
-
-// 地面只负责接影子
-{
-  const g = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.ShadowMaterial({ opacity: 0.16 }));
+{ // 地面只负责接影子
+  const g = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), new THREE.ShadowMaterial({ opacity: 0.16 }));
   g.rotation.x = -Math.PI / 2; g.position.y = -0.01; g.receiveShadow = true;
   scene.add(g);
 }
 
 // 线程小人
-const threadIds = Object.keys(D.threads);
 function makeToken(color) {
-  const g = new THREE.Group(), c = new THREE.Color(color);
-  const mat = new THREE.MeshLambertMaterial({ color: c });
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.22, 0.46, 20), mat);
-  body.position.y = 0.23;
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 20, 14), mat);
-  head.position.y = 0.6;
-  const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.03, 28), new THREE.MeshLambertMaterial({ color: 0xffffff }));
-  ring.position.y = 0.015;
-  [body, head, ring].forEach((m) => { m.castShadow = true; g.add(m); });
+  const g = new THREE.Group();
+  g.add(K.cyl(0.3, 0.03, '#ffffff', { edges: false, seg: 28 }));
+  g.add(K.cyl(0.22, 0.46, color, { rTop: 0.1, edges: false, seg: 20 }));
+  g.add(K.at(K.solid(new THREE.SphereGeometry(0.17, 20, 14), color, { edges: false }), 0, 0.6, 0));
   g.scale.setScalar(1.3);
   scene.add(g);
   return g;
 }
-const T = {}; // 线程 id -> 小人
+const T = {};
 threadIds.forEach((id) => { T[id] = makeToken(D.threads[id].color); });
-// 小人站在零件顶上；不同线程错开一点，免得叠在一起
+// 小人站在零件给的位置上；不同线程错开一点，免得叠在一起
 function standAt(partId, threadId) {
   const p = P[partId], i = threadIds.indexOf(threadId), n = threadIds.length;
-  const spread = Math.min(p.def.d * 0.28, 0.55);
-  return p.top.clone().add(new THREE.Vector3(0, 0, (i - (n - 1) / 2) * 2 * spread));
-}
-for (const def of D.parts.filter((p) => p.kind === 'token')) {
-  const g = makeToken(D.threads[def.thread].color);
-  g.position.copy(P[def.at].top).add(new THREE.Vector3(def.dx || 0, 0, def.dz || 0));
-  g.scale.setScalar(1.05);
-  P[def.id] = { def, group: g, body: g, top: g.position };
+  return p.top.clone().add(new THREE.Vector3(0, 0, (i - (n - 1) / 2) * 2 * Math.min(p.def.d * 0.2, 0.5)));
 }
 
 // ---------- 相机：锁定等距视角，只能平移 / 缩放 / 每次转 90° ----------
-const EL = Math.atan(1 / Math.SQRT2);
 let az = Math.PI / 4, zoom = 1, fitHalf = 10;
-const target = new THREE.Vector3();
+const target = new THREE.Vector3(), home = new THREE.Vector3();
 const bounds = new THREE.Box3();
-for (const p of Object.values(P)) if (p.def.w) bounds.expandByObject(p.group);
-bounds.max.y += 1.2;
-const camDir = () => new THREE.Vector3(Math.sin(az) * Math.cos(EL), Math.sin(EL), Math.cos(az) * Math.cos(EL));
+const solids = () => Object.values(P).filter((p) => p.def.kind === 'board' || p.def.kind === 'shelf');
+const corners = (def, h) => [0, 1].flatMap((i) => [0, 1].flatMap((j) => [0, 1].map((k) =>
+  new THREE.Vector3(def.x + def.w * i, h * k, def.z + def.d * j))));
+for (const p of solids()) for (const q of corners(p.def, 2)) bounds.expandByPoint(q);
+const center = bounds.getCenter(new THREE.Vector3());
+const camDir = () => new THREE.Vector3(Math.sin(az) * Math.cos(K.EL), Math.sin(K.EL), Math.cos(az) * Math.cos(K.EL));
 const camRight = () => new THREE.Vector3(Math.cos(az), 0, -Math.sin(az));
 const camUp = () => new THREE.Vector3().crossVectors(camDir(), camRight());
+const small = () => stage.clientWidth < 700;
 
-function size() {
-  const W = stage.clientWidth, H = stage.clientHeight;
-  renderer.setSize(W, H, false);
-  return [W, H];
-}
-// 让整个场景刚好装进画面
+// 算出"刚好装下整个场景"的相机位置
 function fit() {
-  const [W, H] = size(), r = camRight(), u = camUp(), c = bounds.getCenter(new THREE.Vector3());
+  const W = stage.clientWidth, H = stage.clientHeight, r = camRight(), u = camUp();
   let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
-  for (const p of solids()) for (const q of corners({ ...p.def, h: p.def.h + 1.6 }, 0)) {
-    const a = q.sub(c).dot(r), b = q.dot(u);
+  for (const p of solids()) for (const q of corners(p.def, 2.2)) {
+    const a = q.sub(center).dot(r), b = q.dot(u);
     u0 = Math.min(u0, a); u1 = Math.max(u1, a); v0 = Math.min(v0, b); v1 = Math.max(v1, b);
   }
-  target.copy(c).addScaledVector(r, (u0 + u1) / 2).addScaledVector(u, (v0 + v1) / 2);
-  fitHalf = Math.max((v1 - v0) / 2, (u1 - u0) / 2 / (W / H)) * (W < 700 ? 1.04 : 1.1);
-  zoom = 1;
+  home.copy(center).addScaledVector(r, (u0 + u1) / 2).addScaledVector(u, (v0 + v1) / 2);
+  fitHalf = Math.max((v1 - v0) / 2, (u1 - u0) / 2 / (W / H)) * (small() ? 1.04 : 1.1);
+}
+let fly = null; // 相机飞向某处的过渡
+function flyTo(to, z, ms = 520) {
+  fly = { from: target.clone(), fz: zoom, to, z, t0: performance.now(), ms };
+  draw();
+}
+const overview = (ms) => flyTo(home.clone(), 1, ms);
+// 把这一步的起点和落点都框进画面，尽量放大到能看清零件内部
+function focus(pts, ms) {
+  const r = camRight(), u = camUp(), W = stage.clientWidth, H = stage.clientHeight;
+  let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
+  for (const p of pts) {
+    const a = p.dot(r), b = p.dot(u);
+    u0 = Math.min(u0, a); u1 = Math.max(u1, a); v0 = Math.min(v0, b); v1 = Math.max(v1, b);
+  }
+  const half = Math.max((v1 - v0) / 2 + 3.4, ((u1 - u0) / 2 + 4.2) / (W / H));
+  const mid = new THREE.Vector3().addScaledVector(r, (u0 + u1) / 2).addScaledVector(u, (v0 + v1) / 2)
+    .addScaledVector(camDir(), center.dot(camDir()));
+  flyTo(mid, Math.max(1, Math.min(small() ? 3.2 : 2.4, fitHalf / half)), ms);
 }
 function placeCam() {
-  const [W, H] = size(), half = fitHalf / zoom;
+  const W = stage.clientWidth, H = stage.clientHeight, half = fitHalf / zoom;
+  renderer.setSize(W, H, false);
   cam.top = half; cam.bottom = -half; cam.left = -half * W / H; cam.right = half * W / H;
-  cam.position.copy(target).addScaledVector(camDir(), 120);
+  cam.position.copy(target).addScaledVector(camDir(), 150);
   cam.up.set(0, 1, 0);
   cam.lookAt(target);
   cam.updateProjectionMatrix();
   cam.updateMatrixWorld();
-  // 转了视角以后，字要跟着掉头，保证永远从左往右读
-  const right = camRight();
-  for (const m of silks) {
-    const b = m.userData.base;
-    m.rotation.y = b + (Math.cos(b) * right.x - Math.sin(b) * right.z < -0.01 ? Math.PI : 0);
-  }
-  const c = bounds.getCenter(new THREE.Vector3());
-  sun.target.position.copy(c);
-  sun.position.copy(c).add(new THREE.Vector3(-10, 26, 4).applyAxisAngle(new THREE.Vector3(0, 1, 0), az - Math.PI / 4));
+  K.faceSilks(camRight());
+  sun.target.position.copy(center);
+  sun.position.copy(center).add(new THREE.Vector3(-10, 26, 4).applyAxisAngle(new THREE.Vector3(0, 1, 0), az - Math.PI / 4));
   const s = sun.shadow.camera;
-  s.left = s.bottom = -24; s.right = s.top = 24; s.near = 1; s.far = 80; s.updateProjectionMatrix();
+  s.left = s.bottom = -30; s.right = s.top = 30; s.near = 1; s.far = 90; s.updateProjectionMatrix();
 }
 const toScreen = (v) => {
   const q = v.clone().project(cam);
@@ -257,28 +173,28 @@ const toScreen = (v) => {
 
 // ---------- 步骤回放 ----------
 let L = 0, S = 0;
-const trails = new THREE.Group();
-scene.add(trails);
-let tween = null;
-
+const marks = new THREE.Group(); // 轨迹和落点光圈
+scene.add(marks);
+let hop = null;
 const lesson = () => D.lessons[L];
 const way = (st) => (Array.isArray(st.at) ? st.at : [st.at]);
 
-// 从这一课开头重放到第 upto 步，得到：每个线程走过的折线、零件显隐、每一步的落点
+// 从这一课开头重放到第 upto 步：每个线程在哪、零件显隐、每个零件的状态、每一步走过的折线
 function replay(upto) {
-  const pos = {}, vis = {}, legs = [];
+  const pos = {}, vis = {}, state = {}, legs = [];
   threadIds.forEach((t) => { pos[t] = standAt(D.threads[t].home, t); });
-  D.parts.forEach((p) => { vis[p.id] = !p.hidden; });
+  D.parts.forEach((p) => { vis[p.id] = !p.hidden; state[p.id] = { ...(p.state || {}) }; });
   lesson().steps.slice(0, upto + 1).forEach((st, i) => {
     const pts = [pos[st.thread].clone()];
     for (const id of way(st)) pts.push(standAt(id, st.thread));
     pos[st.thread] = pts[pts.length - 1];
     legs.push({ i, thread: st.thread, pts, land: way(st).slice(-1)[0] });
-    for (const [op, id] of st.fx || []) vis[id] = op === 'show';
+    for (const [op, id, arg] of st.fx || []) {
+      if (op === 'set') Object.assign(state[id], arg); else vis[id] = op === 'show';
+    }
   });
-  return { pos, vis, legs };
+  return { pos, vis, state, legs };
 }
-
 // 两点之间一道抛物线；走的时候像跳过去，不用在板子上绕路
 function arc(a, b) {
   const mid = a.clone().lerp(b, 0.5);
@@ -292,38 +208,42 @@ function legCurve(pts) {
 }
 
 function apply(animate) {
-  const steps = lesson().steps, { pos, vis, legs } = replay(S);
-  for (const p of D.parts) P[p.id].body.visible = vis[p.id];
-  // 轨迹
-  trails.clear();
+  const steps = lesson().steps, { pos, vis, state, legs } = replay(S);
+  for (const p of D.parts) {
+    const q = P[p.id];
+    if (!q) continue;
+    q.body.visible = vis[p.id];
+    if (q.model && q.model.set) {
+      const js = JSON.stringify(state[p.id]);
+      if (js !== q.stateJs) { q.model.set(state[p.id], animate && q.stateJs !== undefined); q.stateJs = js; }
+    }
+  }
+  marks.clear();
   // 只画当前这一跳，上一跳留个淡影；更早的只留编号，不然线会叠成一团
   for (const leg of legs.slice(-2)) {
-    const path = legCurve(leg.pts);
+    const path = legCurve(leg.pts), cur = leg.i === S;
     if (!path.curves.length) continue;
-    const cur = leg.i === S;
-    const tube = new THREE.Mesh(new THREE.TubeGeometry(path, 48 * path.curves.length, cur ? 0.07 : 0.045, 8),
-      new THREE.MeshBasicMaterial({ color: D.threads[leg.thread].color, transparent: true, opacity: cur ? 1 : 0.3 }));
-    trails.add(tube);
+    marks.add(new THREE.Mesh(new THREE.TubeGeometry(path, 48 * path.curves.length, cur ? 0.07 : 0.045, 8),
+      new THREE.MeshBasicMaterial({ color: D.threads[leg.thread].color, transparent: true, opacity: cur ? 1 : 0.3 })));
   }
-  // 当前落点抬起来一点并提亮
+  // 当前落点：抬起来一点，脚下垫一圈线程颜色的光
   const land = steps.length ? legs[S].land : null;
-  for (const p of Object.values(P)) {
-    if (!p.mat || p.def.kind === 'board' || p.def.kind === 'shelf') continue;
-    const on = p.def.id === land;
-    p.body.position.y = on ? 0.14 : 0;
-    p.mat.emissive.set(on ? p.def.color : '#000000');
-    p.mat.emissiveIntensity = on ? 0.28 : 0;
+  for (const p of Object.values(P)) if (p.def.kind !== 'board' && p.def.kind !== 'shelf') p.body.position.y = p.def.id === land ? 0.14 : 0;
+  if (land) {
+    const d = P[land].def, halo = new THREE.Mesh(K.rbox(d.w + 0.36, 0.03, d.d + 0.36, 0.26),
+      new THREE.MeshBasicMaterial({ color: D.threads[legs[S].thread].color }));
+    marks.add(K.at(halo, d.x + d.w / 2, (baseY[d.on] ?? 0) + 0.005, d.z + d.d / 2));
   }
-  // 小人
-  tween = null;
+  hop = null;
   threadIds.forEach((t) => T[t].position.copy(pos[t]));
-  if (animate && steps.length) {
+  if (steps.length) {
     const leg = legs[S], path = legCurve(leg.pts);
-    if (path.curves.length) tween = { path, tok: T[leg.thread], end: pos[leg.thread], t0: performance.now(), ms: 520 * path.curves.length };
-  }
+    if (animate && path.curves.length) hop = { path, tok: T[leg.thread], end: pos[leg.thread], t0: performance.now(), ms: 520 * path.curves.length };
+    focus([leg.pts[0], leg.pts[leg.pts.length - 1]], animate ? 620 : 0);
+  } else overview(animate ? 620 : 0);
   panel();
   cards(land);
-  location.hash = `${L + 1}-${S + 1}`;
+  history.replaceState(null, '', `#${L + 1}-${S + 1}`);
   draw();
 }
 
@@ -356,7 +276,7 @@ function panel() {
   $('#next').disabled = last && L === D.lessons.length - 1;
   document.querySelectorAll('#lessons button').forEach((b, i) => b.classList.toggle('on', i === L));
   const cur = $('#body li.cur');
-  if (cur && window.innerWidth >= 760) cur.scrollIntoView({ block: 'nearest' });
+  if (cur && !small()) cur.scrollIntoView({ block: 'nearest' });
 }
 function go(l, s, animate) {
   L = Math.max(0, Math.min(D.lessons.length - 1, l));
@@ -376,13 +296,13 @@ function cards(land) {
   $('#cards').innerHTML = '';
   cardEls = lesson().callouts.map((c) => {
     const raw = new THREE.Color(c.at[0] === '@' ? D.threads[c.at.slice(1)].color : P[c.at].def.color);
-    const color = '#' + (lum(raw) > 0.45 ? raw.lerp(new THREE.Color(INK), 0.5) : raw).getHexString(); // 浅色零件的卡片描边压深一点
+    const color = '#' + (K.lum(raw) > 0.45 ? raw.lerp(new THREE.Color(K.INK), 0.5) : raw).getHexString(); // 浅色零件的卡片描边压深一点
     const el = document.createElement('div');
     el.className = 'card' + (c.at === land ? ' on' : '');
     el.style.setProperty('--c', color);
     el.innerHTML = `<b>${esc(c.title)}</b><p>${esc(c.text)}</p>`;
     $('#cards').appendChild(el);
-    return { el, at: c.at, color };
+    return { el, at: c.at, color, on: c.at === land };
   });
 }
 // 凸包（屏幕坐标），用来知道板子和底座在画面上占了哪一块
@@ -404,14 +324,11 @@ function hitsPoly(poly, x, y, w, h) {
   for (let i = 0; i <= 5; i++) for (let j = 0; j <= 3; j++) if (inside(poly, x + w * i / 5, y + h * j / 3)) return true;
   return poly.some(([px, py]) => px > x && px < x + w && py > y && py < y + h);
 }
-const corners = (def, y0) => [0, 1].flatMap((i) => [0, 1].flatMap((j) => [0, 1].map((k) =>
-  new THREE.Vector3(def.x + def.w * i, y0 + def.h * k, def.z + def.d * j))));
-const solids = () => Object.values(P).filter((p) => p.def.kind === 'board' || p.def.kind === 'shelf');
-
-// 标注卡不许压在板子和底座上：从锚点朝四周各个方向往外找第一个放得下的空位，取引线最短的那个
+// 标注卡不许压在板子和底座上：从锚点朝四周找第一个放得下的空位，取引线最短的那个。
+// 放大以后画面里没有空位了，就只留当前这一步的那张，贴着锚点放。
 function layout() {
-  const W = stage.clientWidth, H = stage.clientHeight, small = W < 700;
-  const polys = solids().map((p) => hull(corners(p.def, 0).map(toScreen)));
+  const W = stage.clientWidth, H = stage.clientHeight, sm = small();
+  const polys = solids().map((p) => hull(corners(p.def, p.top.y).map(toScreen)));
   const keep = [...document.querySelectorAll('#title, #legend, #tools')].map((el) => {
     const r = el.getBoundingClientRect(), s = stage.getBoundingClientRect();
     return { x: r.left - s.left - 6, y: r.top - s.top - 6, w: r.width + 12, h: r.height + 12 };
@@ -421,17 +338,20 @@ function layout() {
     && !polys.some((q) => hitsPoly(q, x, y, w, h))
     && !boxes.concat(keep).some((b) => x < b.x + b.w + 8 && b.x < x + w + 8 && y < b.y + b.h + 8 && b.y < y + h + 8);
   for (const c of cardEls) {
-    const [ax, ay] = toScreen(anchorOf(c.at)), w = c.el.offsetWidth, h = c.el.offsetHeight;
+    const [ax, ay] = toScreen(anchorOf(c.at)), w = c.el.offsetWidth || 1, h = c.el.offsetHeight || 1;
     let best = null;
-    for (let k = 0; k < 32 && !(best && best.r < 30); k++) {
-      const t = k / 32 * Math.PI * 2, dx = Math.cos(t), dy = Math.sin(t), ext = Math.abs(dx) * w / 2 + Math.abs(dy) * h / 2;
-      for (let r = small ? 14 : 26; r < (best ? best.r : 900); r += 10) {
-        const x = ax + dx * (r + ext) - w / 2, y = ay + dy * (r + ext) - h / 2;
-        if (free(x, y, w, h)) { best = { r, x, y }; break; }
+    if (ax > -40 && ax < W + 40 && ay > -40 && ay < H + 40) {
+      for (let k = 0; k < 32 && !(best && best.r < 30); k++) {
+        const t = k / 32 * Math.PI * 2, dx = Math.cos(t), dy = Math.sin(t), ext = Math.abs(dx) * w / 2 + Math.abs(dy) * h / 2;
+        for (let r = sm ? 14 : 26; r < (best ? best.r : 420); r += 10) {
+          const x = ax + dx * (r + ext) - w / 2, y = ay + dy * (r + ext) - h / 2;
+          if (free(x, y, w, h)) { best = { r, x, y }; break; }
+        }
       }
+      if (!best && c.on) best = { x: Math.max(6, Math.min(W - w - 6, ax - w / 2)), y: Math.max(6, Math.min(H - h - 6, ay - h - 70)) };
     }
-    if (!best) best = { x: Math.max(6, Math.min(W - w - 6, ax - w / 2)), y: Math.max(6, ay - h - 30) };
-    boxes.push({ c, ax, ay, x: best.x, y: best.y, w, h });
+    c.el.style.visibility = best ? 'visible' : 'hidden';
+    if (best) boxes.push({ c, ax, ay, x: best.x, y: best.y, w, h });
   }
   let svg = '';
   for (const b of boxes) {
@@ -439,53 +359,58 @@ function layout() {
     const px = Math.max(b.x, Math.min(b.x + b.w, b.ax)), py = Math.max(b.y, Math.min(b.y + b.h, b.ay));
     svg += `<path d="M${px.toFixed(1)} ${py.toFixed(1)}L${b.ax.toFixed(1)} ${b.ay.toFixed(1)}" stroke="${b.c.color}"/><circle cx="${b.ax.toFixed(1)}" cy="${b.ay.toFixed(1)}" r="4" fill="${b.c.color}"/>`;
   }
-  // 每一步落点上的编号
+  // 每一步落点上的编号：当前这一步顶在小人头上，走过的贴着落点
   const { legs } = lesson().steps.length ? replay(S) : { legs: [] }, seen = {};
   for (const leg of legs) {
-    const k = (seen[leg.land] = (seen[leg.land] || 0) + 1);
-    const cur = leg.i === S, end = leg.pts[leg.pts.length - 1];
-    // 当前这一步的编号顶在小人头上；走过的编号贴着落点，免得飘到旁边的零件上
-    const [x, y] = toScreen(end.clone().setY(end.y + (cur ? 1.3 : 0.3)));
-    const bx = x + (k - 1) * (small ? 14 : 19);
-    svg += `<g opacity="${cur ? 1 : 0.6}"><circle cx="${bx.toFixed(1)}" cy="${y.toFixed(1)}" r="${(cur ? 11 : 9) * (small ? 0.75 : 1)}" fill="${D.threads[leg.thread].color}" stroke="#fff" stroke-width="2"/><text x="${bx.toFixed(1)}" y="${(y + 4).toFixed(1)}">${leg.i + 1}</text></g>`;
+    const k = (seen[leg.land] = (seen[leg.land] || 0) + 1), cur = leg.i === S, end = leg.pts[leg.pts.length - 1];
+    const [x, y] = toScreen(end.clone().setY(end.y + (cur ? 1.3 : 0.3))), bx = x + (k - 1) * (sm ? 14 : 19);
+    svg += `<g opacity="${cur ? 1 : 0.6}"><circle cx="${bx.toFixed(1)}" cy="${y.toFixed(1)}" r="${(cur ? 11 : 9) * (sm ? 0.75 : 1)}" fill="${D.threads[leg.thread].color}" stroke="#fff" stroke-width="2"/><text x="${bx.toFixed(1)}" y="${(y + 4).toFixed(1)}">${leg.i + 1}</text></g>`;
   }
-  const leads = $('#leads');
-  leads.setAttribute('viewBox', `0 0 ${W} ${H}`);
-  leads.innerHTML = svg;
+  $('#leads').setAttribute('viewBox', `0 0 ${W} ${H}`);
+  $('#leads').innerHTML = svg;
 }
 
 // ---------- 画一帧 ----------
-let queued = false;
+const tickers = Object.values(P).filter((p) => p.model && p.model.tick);
+let queued = false, spin = false;
 function draw() {
   if (queued) return;
   queued = true;
   requestAnimationFrame((now) => {
     queued = false;
-    if (tween) {
-      const k = Math.min(1, (now - tween.t0) / tween.ms), e = k < 0.5 ? 2 * k * k : 1 - 2 * (1 - k) * (1 - k);
-      tween.tok.position.copy(tween.path.getPointAt(e)).y -= 0.35;
-      if (k >= 1) { tween.tok.position.copy(tween.end); tween = null; }
+    if (hop) {
+      const k = Math.min(1, (now - hop.t0) / hop.ms), e = k < 0.5 ? 2 * k * k : 1 - 2 * (1 - k) * (1 - k);
+      hop.tok.position.copy(hop.path.getPointAt(e)).y -= 0.35;
+      if (k >= 1) { hop.tok.position.copy(hop.end); hop = null; }
     }
+    if (fly) {
+      const k = fly.ms ? Math.min(1, (now - fly.t0) / fly.ms) : 1, e = k * k * (3 - 2 * k);
+      target.lerpVectors(fly.from, fly.to, e);
+      zoom = fly.fz + (fly.z - fly.fz) * e;
+      if (k >= 1) fly = null;
+    }
+    const busy = K.runTweens(now);
+    for (const p of tickers) if (p.body.visible) p.model.tick(now / 1000);
     placeCam();
     renderer.render(scene, cam);
     layout();
-    if (tween || spin) draw();
+    if (hop || fly || spin || busy || tickers.length) draw();
   });
 }
+K.hooks.draw = draw;
 
 // ---------- 操作 ----------
-let spin = null;
 function rotate(dir) {
   const from = az, to = az + dir * Math.PI / 2, t0 = performance.now();
   spin = true;
   (function tick() {
     const k = Math.min(1, (performance.now() - t0) / 320);
     az = from + (to - from) * (k * k * (3 - 2 * k));
-    if (k < 1) requestAnimationFrame(tick); else { spin = null; }
+    if (k < 1) requestAnimationFrame(tick); else { spin = false; fit(); }
     draw();
   })();
 }
-function zoomBy(f) { zoom = Math.max(0.6, Math.min(5, zoom * f)); draw(); }
+function zoomBy(f) { fly = null; zoom = Math.max(0.6, Math.min(6, zoom * f)); draw(); }
 const ptrs = new Map();
 let pinch = 0;
 const gl = $('#gl');
@@ -497,6 +422,7 @@ gl.addEventListener('pointermove', (e) => {
   ptrs.set(e.pointerId, [e.clientX, e.clientY]);
   if (ptrs.size === 1) {
     const k = 2 * (fitHalf / zoom) / stage.clientHeight;
+    fly = null;
     target.addScaledVector(camRight(), -dx * k).addScaledVector(camUp(), dy * k);
     draw();
   } else if (ptrs.size === 2) {
@@ -518,7 +444,7 @@ $('#rl').onclick = () => rotate(-1);
 $('#rr').onclick = () => rotate(1);
 $('#zi').onclick = () => zoomBy(1.25);
 $('#zo').onclick = () => zoomBy(0.8);
-$('#home').onclick = () => { az = Math.PI / 4; fit(); draw(); };
+$('#home').onclick = () => overview(420);
 $('#body').addEventListener('click', (e) => { const li = e.target.closest('li[data-i]'); if (li) go(L, +li.dataset.i, false); });
 
 // ---------- 页面骨架 ----------
@@ -526,9 +452,10 @@ $('#title').innerHTML = `<b>${esc(D.title)}</b><span>${esc(D.subtitle)}</span>`;
 $('#legend').innerHTML = threadIds.map((t) => `<span><i style="background:${D.threads[t].color}"></i>${esc(D.threads[t].label)}</span>`).join('');
 $('#lessons').innerHTML = D.lessons.map((l, i) => `<button data-l="${i}"><em>${i + 1}</em>${esc(l.title)}</button>`).join('');
 $('#lessons').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) go(+b.dataset.l, 0, false); });
-new ResizeObserver(() => { fit(); draw(); }).observe(stage);
 
 fit();
+target.copy(home);
 const m = /^#(\d+)-(\d+)$/.exec(location.hash);
 go(m ? m[1] - 1 : 0, m ? m[2] - 1 : 0, false);
-window.__stage = { go, ready: true };
+new ResizeObserver(() => { fit(); apply(false); }).observe(stage);
+window.__stage = { go, overview, ready: true };

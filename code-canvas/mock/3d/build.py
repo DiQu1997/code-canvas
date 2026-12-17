@@ -48,11 +48,20 @@ def main():
             for at in st["at"] if isinstance(st["at"], list) else [st["at"]]:
                 if at not in ids:
                     sys.exit("步骤落在不存在的零件上: " + at)
-            for _, target in st.get("fx", []):
-                if target not in ids:
-                    sys.exit("步骤改动了不存在的零件: " + target)
+            for fx in st.get("fx", []):
+                if fx[0] not in ("show", "hide", "set") or fx[1] not in ids:
+                    sys.exit("步骤里有看不懂的改动: %r" % (fx,))
             st["src"] = excerpt(repo, st["code"])
             n += 1
+
+    # 零件模型目录：models/ 下每个文件一个模型，文件名就是模型名
+    names = sorted(p.stem for p in (HERE / "models").glob("*.js") if not p.stem.startswith("_"))
+    (HERE / "models" / "_index.js").write_text(
+        "".join("import m%d from './%s.js';\n" % (i, n) for i, n in enumerate(names))
+        + "export default { %s };\n" % ", ".join("'%s': m%d" % (n, i) for i, n in enumerate(names)), encoding="utf-8")
+    wanted = {p["model"] for p in data["parts"] if p.get("model")}
+    if wanted - set(names):
+        print("还没有模型（先用方块顶着）: " + ", ".join(sorted(wanted - set(names))))
 
     three = Path(os.environ["CANVAS_THREE"]) / "build" / "three.module.js"
     js = subprocess.check_output([

@@ -5,64 +5,58 @@
   "commit": "2946558",
   "howto": [
     ["板子", "一个进程"],
-    ["芯片", "一个模块，位置不变"],
+    ["板上的零件", "一个模块，位置不变，造型就是它内部的结构"],
     ["小人", "一个线程，会走动"],
     ["板外的东西", "项目依赖的外部资源"],
     ["颜色", "磁盘上的文件和管它的模块同色"]
   ],
   "not_covered": "这一版不讲：表文件之间的合并、启动时的恢复、迭代器和快照。",
-  "threads": {
-    "caller": { "label": "调用方线程", "color": "#ff5c00", "home": "app" },
-    "bg": { "label": "后台线程", "color": "#1971c2", "home": "env" }
-  },
-  "board": { "label": "你的程序 · 一个进程", "w": 17, "d": 11, "h": 0.4, "color": "#243049" },
+  "threads": {"caller": {"label": "调用方线程", "color": "#ff5c00", "home": "app"}, "bg": {"label": "后台线程", "color": "#1971c2", "home": "env"}},
+  "board": {"label": "你的程序 · 一个进程", "w": 20, "d": 13, "h": 0.4, "color": "#243049"},
   "parts": [
-    { "id": "app", "kind": "pad", "on": "board", "label": "你的代码", "x": 0.7, "z": 3.6, "w": 2.6, "d": 3.8, "h": 0.12, "color": "#e9ecef" },
-    { "id": "writers", "kind": "chip", "on": "board", "label": "写队列", "sub": "writers_", "x": 4.3, "z": 1.0, "w": 3.4, "d": 1.4, "h": 0.35, "color": "#868e96" },
-    { "id": "dbimpl", "kind": "chip", "on": "board", "label": "DBImpl", "sub": "总调度 · 大锁 mutex_", "x": 4.3, "z": 3.4, "w": 3.4, "d": 3.6, "h": 0.9, "color": "#495057" },
-    { "id": "versions", "kind": "chip", "on": "board", "label": "VersionSet", "sub": "文件清单", "x": 4.3, "z": 8.0, "w": 3.4, "d": 1.9, "h": 0.6, "color": "#7048e8" },
-    { "id": "logw", "kind": "chip", "on": "board", "label": "log::Writer", "sub": "写日志", "x": 8.9, "z": 1.0, "w": 2.6, "d": 1.6, "h": 0.6, "color": "#e03131" },
-    { "id": "mem", "kind": "chip", "on": "board", "label": "mem_", "sub": "内存表", "x": 8.9, "z": 3.5, "w": 2.6, "d": 1.7, "h": 0.7, "color": "#2f9e44" },
-    { "id": "imm", "kind": "chip", "on": "board", "label": "imm_", "sub": "冻结的内存表", "x": 8.9, "z": 6.0, "w": 2.6, "d": 1.7, "h": 0.7, "color": "#74b816", "hidden": true, "socket": true },
-    { "id": "tcache", "kind": "chip", "on": "board", "label": "TableCache", "sub": "打开的表文件", "x": 8.9, "z": 8.6, "w": 2.6, "d": 1.5, "h": 0.5, "color": "#f59f00" },
-    { "id": "builder", "kind": "chip", "on": "board", "label": "BuildTable", "sub": "写表文件", "x": 12.3, "z": 6.0, "w": 2.2, "d": 1.7, "h": 0.6, "color": "#f59f00" },
-    { "id": "env", "kind": "port", "on": "board", "label": "Env · 通往操作系统的唯一出口", "x": 15.3, "z": 1.5, "w": 1.9, "d": 8.0, "h": 0.55, "color": "#ced4da", "labelRot": 90 },
-
-    { "id": "disk", "kind": "shelf", "on": "ground", "label": "磁盘 · 数据库目录", "x": 20.0, "z": 0.0, "w": 8.0, "d": 10.5, "h": 0.3, "color": "#fffaf0", "labelAt": "far" },
-    { "id": "wal", "kind": "file", "on": "disk", "label": "000005.log", "x": 20.6, "z": 1.5, "w": 4.2, "d": 0.9, "h": 0.35, "color": "#ffa8a8" },
-    { "id": "walgrow", "kind": "file", "on": "disk", "label": "+", "x": 24.8, "z": 1.5, "w": 0.9, "d": 0.9, "h": 0.35, "color": "#ff6b6b", "hidden": true },
-    { "id": "wal2", "kind": "file", "on": "disk", "label": "000008.log", "x": 20.6, "z": 2.7, "w": 2.4, "d": 0.9, "h": 0.35, "color": "#ffa8a8", "hidden": true },
-    { "id": "l0", "kind": "mark", "on": "disk", "label": "第 0 层", "x": 20.4, "z": 4.2, "w": 1.6, "d": 0.8 },
-    { "id": "sst01", "kind": "file", "on": "disk", "label": ".ldb", "x": 22.2, "z": 4.2, "w": 1.2, "d": 0.8, "h": 0.45, "color": "#ffd43b" },
-    { "id": "sst02", "kind": "file", "on": "disk", "label": ".ldb", "x": 23.6, "z": 4.2, "w": 1.2, "d": 0.8, "h": 0.45, "color": "#ffd43b" },
-    { "id": "sstnew", "kind": "file", "on": "disk", "label": "新", "x": 25.0, "z": 4.2, "w": 1.2, "d": 0.8, "h": 0.45, "color": "#fab005", "hidden": true, "socket": true },
-    { "id": "l1", "kind": "mark", "on": "disk", "label": "第 1 层", "x": 20.4, "z": 5.4, "w": 1.6, "d": 0.8 },
-    { "id": "sst11", "kind": "file", "on": "disk", "label": ".ldb", "x": 22.2, "z": 5.4, "w": 1.2, "d": 0.8, "h": 0.45, "color": "#ffe066" },
-    { "id": "sst12", "kind": "file", "on": "disk", "label": ".ldb", "x": 23.6, "z": 5.4, "w": 1.2, "d": 0.8, "h": 0.45, "color": "#ffe066" },
-    { "id": "sst13", "kind": "file", "on": "disk", "label": ".ldb", "x": 25.0, "z": 5.4, "w": 1.2, "d": 0.8, "h": 0.45, "color": "#ffe066" },
-    { "id": "l2", "kind": "mark", "on": "disk", "label": "第 2 层", "x": 20.4, "z": 6.6, "w": 1.6, "d": 0.8 },
-    { "id": "sst21", "kind": "file", "on": "disk", "label": ".ldb", "x": 22.2, "z": 6.6, "w": 1.2, "d": 0.8, "h": 0.45, "color": "#ffec99" },
-    { "id": "sst22", "kind": "file", "on": "disk", "label": ".ldb", "x": 23.6, "z": 6.6, "w": 1.2, "d": 0.8, "h": 0.45, "color": "#ffec99" },
-    { "id": "sst23", "kind": "file", "on": "disk", "label": ".ldb", "x": 25.0, "z": 6.6, "w": 1.2, "d": 0.8, "h": 0.45, "color": "#ffec99" },
-    { "id": "sst24", "kind": "file", "on": "disk", "label": ".ldb", "x": 26.4, "z": 6.6, "w": 1.2, "d": 0.8, "h": 0.45, "color": "#ffec99" },
-    { "id": "manifest", "kind": "file", "on": "disk", "label": "MANIFEST", "x": 20.6, "z": 8.6, "w": 2.8, "d": 1.1, "h": 0.5, "color": "#b197fc" },
-    { "id": "current", "kind": "file", "on": "disk", "label": "CURRENT", "x": 23.8, "z": 8.6, "w": 2.2, "d": 1.1, "h": 0.2, "color": "#d0bfff" },
-
-    { "id": "tokB", "kind": "token", "thread": "caller", "at": "writers", "dx": 0.75, "dz": -0.39, "hidden": true },
-    { "id": "tokC", "kind": "token", "thread": "caller", "at": "writers", "dx": 1.4, "dz": -0.39, "hidden": true }
+    {"id": "app", "kind": "pad", "on": "board", "label": "你的代码", "x": 0.8, "z": 4.2, "w": 3.0, "d": 4.4, "color": "#e9ecef", "model": "app", "state": {"call": null}},
+    {"id": "writers", "kind": "chip", "on": "board", "label": "写队列", "x": 5.0, "z": 0.9, "w": 4.2, "d": 1.8, "color": "#868e96", "sub": "writers_", "model": "writequeue", "state": {"waiting": 0, "grouped": 0}},
+    {"id": "dbimpl", "kind": "chip", "on": "board", "label": "DBImpl", "x": 5.0, "z": 3.9, "w": 4.2, "d": 4.2, "color": "#495057", "sub": "总调度 · 大锁 mutex_", "model": "dbimpl", "state": {"locked": false, "holder": null}},
+    {"id": "versions", "kind": "chip", "on": "board", "label": "VersionSet", "x": 5.0, "z": 9.3, "w": 4.2, "d": 2.6, "color": "#7048e8", "sub": "文件清单", "model": "versionset", "state": {"levels": [2, 3, 4, 0, 0, 0, 0]}},
+    {"id": "logw", "kind": "chip", "on": "board", "label": "log::Writer", "x": 10.6, "z": 0.9, "w": 3.2, "d": 2.2, "color": "#e03131", "sub": "写日志", "model": "logwriter", "state": {"records": 2}},
+    {"id": "mem", "kind": "chip", "on": "board", "label": "mem_", "x": 10.6, "z": 4.0, "w": 3.2, "d": 2.2, "color": "#2f9e44", "sub": "内存表", "model": "memtable", "state": {"fill": 0.4, "frozen": false}},
+    {"id": "imm", "kind": "chip", "on": "board", "label": "imm_", "x": 10.6, "z": 7.0, "w": 3.2, "d": 2.2, "color": "#2f9e44", "sub": "冻结的内存表", "model": "memtable", "state": {"fill": 1, "frozen": true}, "hidden": true, "socket": true},
+    {"id": "tcache", "kind": "chip", "on": "board", "label": "TableCache", "x": 10.6, "z": 10.0, "w": 3.2, "d": 2.2, "color": "#f59f00", "sub": "打开的表文件", "model": "tablecache", "state": {"open": 3, "hit": -1}},
+    {"id": "builder", "kind": "chip", "on": "board", "label": "BuildTable", "x": 14.5, "z": 7.0, "w": 2.8, "d": 2.2, "color": "#f59f00", "sub": "写表文件", "model": "tablebuilder", "state": {"progress": 0}},
+    {"id": "env", "kind": "port", "on": "board", "label": "Env", "x": 18.0, "z": 1.5, "w": 2.2, "d": 10.0, "color": "#ced4da", "sub": "通往操作系统的唯一出口", "model": "envport", "state": {"queued": 0, "io": null}},
+    {"id": "disk", "kind": "shelf", "on": "ground", "label": "磁盘 · 数据库目录", "x": 23.5, "z": 0.0, "w": 9.5, "d": 13.0, "color": "#fffaf0", "model": "shelf", "flat": "far"},
+    {"id": "wal", "kind": "file", "on": "disk", "label": "000005.log", "x": 24.2, "z": 1.7, "w": 5.0, "d": 1.1, "color": "#ffa8a8", "model": "logfile", "state": {"records": 4}},
+    {"id": "wal2", "kind": "file", "on": "disk", "label": "000008.log", "x": 24.2, "z": 3.1, "w": 5.0, "d": 1.1, "color": "#ffa8a8", "model": "logfile", "state": {"records": 0}, "hidden": true},
+    {"id": "l0", "kind": "mark", "on": "disk", "label": "第 0 层", "x": 24.0, "z": 5.0, "w": 1.8, "d": 1.0},
+    {"id": "sst01", "kind": "file", "on": "disk", "label": ".ldb", "x": 26.0, "z": 5.0, "w": 1.5, "d": 1.0, "color": "#ffd43b", "model": "sstfile", "state": {"reading": false, "fresh": false}},
+    {"id": "sst02", "kind": "file", "on": "disk", "label": ".ldb", "x": 27.7, "z": 5.0, "w": 1.5, "d": 1.0, "color": "#ffd43b", "model": "sstfile", "state": {"reading": false, "fresh": false}},
+    {"id": "sstnew", "kind": "file", "on": "disk", "label": ".ldb", "x": 29.4, "z": 5.0, "w": 1.5, "d": 1.0, "color": "#fab005", "model": "sstfile", "state": {"reading": false, "fresh": false}, "hidden": true, "socket": true},
+    {"id": "l1", "kind": "mark", "on": "disk", "label": "第 1 层", "x": 24.0, "z": 6.4, "w": 1.8, "d": 1.0},
+    {"id": "sst11", "kind": "file", "on": "disk", "label": ".ldb", "x": 26.0, "z": 6.4, "w": 1.5, "d": 1.0, "color": "#ffe066", "model": "sstfile", "state": {"reading": false, "fresh": false}},
+    {"id": "sst12", "kind": "file", "on": "disk", "label": ".ldb", "x": 27.7, "z": 6.4, "w": 1.5, "d": 1.0, "color": "#ffe066", "model": "sstfile", "state": {"reading": false, "fresh": false}},
+    {"id": "sst13", "kind": "file", "on": "disk", "label": ".ldb", "x": 29.4, "z": 6.4, "w": 1.5, "d": 1.0, "color": "#ffe066", "model": "sstfile", "state": {"reading": false, "fresh": false}},
+    {"id": "l2", "kind": "mark", "on": "disk", "label": "第 2 层", "x": 24.0, "z": 7.8, "w": 1.8, "d": 1.0},
+    {"id": "sst21", "kind": "file", "on": "disk", "label": ".ldb", "x": 26.0, "z": 7.8, "w": 1.5, "d": 1.0, "color": "#ffec99", "model": "sstfile", "state": {"reading": false, "fresh": false}},
+    {"id": "sst22", "kind": "file", "on": "disk", "label": ".ldb", "x": 27.7, "z": 7.8, "w": 1.5, "d": 1.0, "color": "#ffec99", "model": "sstfile", "state": {"reading": false, "fresh": false}},
+    {"id": "sst23", "kind": "file", "on": "disk", "label": ".ldb", "x": 29.4, "z": 7.8, "w": 1.5, "d": 1.0, "color": "#ffec99", "model": "sstfile", "state": {"reading": false, "fresh": false}},
+    {"id": "sst24", "kind": "file", "on": "disk", "label": ".ldb", "x": 31.1, "z": 7.8, "w": 1.5, "d": 1.0, "color": "#ffec99", "model": "sstfile", "state": {"reading": false, "fresh": false}},
+    {"id": "manifest", "kind": "file", "on": "disk", "label": "MANIFEST", "x": 24.2, "z": 10.3, "w": 3.4, "d": 1.7, "color": "#b197fc", "model": "manifest", "state": {"entries": 3}},
+    {"id": "current", "kind": "file", "on": "disk", "label": "CURRENT", "x": 28.1, "z": 10.3, "w": 2.6, "d": 1.7, "color": "#d0bfff", "model": "current"}
   ],
-  "links": [{ "from": "env", "to": "disk", "z": 4.0, "d": 3.0 }],
+  "links": [
+    {"from": "env", "to": "disk", "z": 5.0, "d": 3.6}
+  ],
   "lessons": [
     {
       "title": "认识 LevelDB",
       "intro": "LevelDB 是一个库，不是一个服务。它没有自己的进程：你的程序调用它，它就在你的线程里干活。所以板子就是你的进程，板子上的芯片是 LevelDB 的几个模块，板子外面只有一样东西——磁盘上的一个目录。",
       "callouts": [
-        { "at": "app", "title": "你的代码", "text": "调用 Put / Get。谁调用，谁的线程干活。" },
-        { "at": "dbimpl", "title": "DBImpl · 总调度", "text": "所有请求的入口，一把大锁管着其余模块。" },
-        { "at": "mem", "title": "内存表", "text": "最新写入的数据先放这里，按键排好序。默认写满 4MB 换一张。" },
-        { "at": "env", "title": "Env · 出口", "text": "开文件、写文件、起线程，全从这一个口出去。" },
-        { "at": "disk", "title": "磁盘上的一个目录", "text": "日志、分层的表文件、一本记账的 MANIFEST。" },
-        { "at": "@bg", "title": "后台线程", "text": "只有一个，第一次有活才创建，负责把内存表刷到磁盘。" }
+        {"at": "app", "title": "你的代码", "text": "调用 Put / Get。谁调用，谁的线程干活。"},
+        {"at": "dbimpl", "title": "DBImpl · 总调度", "text": "所有请求的入口，一把大锁管着其余模块。"},
+        {"at": "mem", "title": "内存表", "text": "最新写入的数据先放这里，按键排好序。默认写满 4MB 换一张。"},
+        {"at": "env", "title": "Env · 出口", "text": "开文件、写文件、起线程，全从这一个口出去。"},
+        {"at": "disk", "title": "磁盘上的一个目录", "text": "日志、分层的表文件、一本记账的 MANIFEST。"},
+        {"at": "@bg", "title": "后台线程", "text": "只有一个，第一次有活才创建，负责把内存表刷到磁盘。"}
       ],
       "steps": []
     },
@@ -70,61 +64,61 @@
       "title": "写一条数据",
       "intro": "一次 Put 从头到尾在调用方线程上完成：先记日志，再写内存表。磁盘只被碰一次，而且只碰日志文件。",
       "callouts": [
-        { "at": "writers", "title": "写队列", "text": "一次只放行队首的线程。" },
-        { "at": "logw", "title": "先记日志", "text": "掉电后靠它把内存里的数据找回来。" },
-        { "at": "mem", "title": "再写内存表", "text": "写到这里，别人就能读到了。" },
-        { "at": "wal", "title": "只碰这一个文件", "text": "一次写入只在日志末尾追加。" }
+        {"at": "writers", "title": "写队列", "text": "一次只放行队首的线程。"},
+        {"at": "logw", "title": "先记日志", "text": "掉电后靠它把内存里的数据找回来。"},
+        {"at": "mem", "title": "再写内存表", "text": "写到这里，别人就能读到了。"},
+        {"at": "wal", "title": "只碰这一个文件", "text": "一次写入只在日志末尾追加。"}
       ],
       "steps": [
-        { "thread": "caller", "at": "app", "title": "你的代码调用 Put", "text": "Put 只做一件事：把这一对键值包成一个批次（WriteBatch），交给 Write。", "code": ["db/db_impl.cc", 1489, 1493] },
-        { "thread": "caller", "at": "writers", "title": "排进写队列", "text": "所有要写的线程都先排队。只有排在队首的线程往下走，其余线程睡着等。图上另外两个小人是同时来写的别的线程。", "code": ["db/db_impl.cc", 1206, 1219], "fx": [["show", "tokB"], ["show", "tokC"]] },
-        { "thread": "caller", "at": "dbimpl", "title": "队首把后面的顺手带上", "text": "队首线程把排在它后面的几个批次并成一个大批次，一起写。三个线程要写，磁盘只写一次。", "code": ["db/db_impl.cc", 1221, 1228] },
-        { "thread": "caller", "at": "logw", "title": "交给日志模块", "text": "合并后的批次作为一条记录追加到日志。这一段不拿大锁：此刻只有队首线程在写，别人进不来。", "code": ["db/db_impl.cc", 1234, 1243] },
-        { "thread": "caller", "at": ["env", "wal"], "title": "经过 Env，落到磁盘", "text": "日志文件变长了一截。如果调用时要求 sync，线程会在这里等到数据真正落盘才回头。", "code": ["util/env_posix.cc", 334, 351], "fx": [["show", "walgrow"]] },
-        { "thread": "caller", "at": ["env", "mem"], "title": "再写进内存表", "text": "同一个批次里的每一条插进内存表。到这里，数据既在日志里（掉电不丢），又在内存里（马上能读到）。", "code": ["db/write_batch.cc", 116, 137] },
-        { "thread": "caller", "at": "writers", "title": "叫醒被带上的线程", "text": "队首线程把被它带上的线程标记为“已完成”并叫醒，再叫醒新的队首。那几个线程醒来发现活已经被干完，直接返回。", "code": ["db/db_impl.cc", 1260, 1276], "fx": [["hide", "tokB"], ["hide", "tokC"]] }
+        {"thread": "caller", "at": "app", "title": "你的代码调用 Put", "text": "Put 只做一件事：把这一对键值包成一个批次（WriteBatch），交给 Write。", "code": ["db/db_impl.cc", 1489, 1493], "fx": [["set", "app", {"call": "Put"}]]},
+        {"thread": "caller", "at": "writers", "title": "排进写队列", "text": "所有要写的线程都先排队。只有排在队首的线程往下走，其余线程睡着等。队列里另外两个是同时来写的别的线程。", "code": ["db/db_impl.cc", 1206, 1219], "fx": [["set", "writers", {"waiting": 3, "grouped": 0}], ["set", "dbimpl", {"locked": true, "holder": "caller"}]]},
+        {"thread": "caller", "at": "dbimpl", "title": "队首把后面的顺手带上", "text": "队首线程把排在它后面的几个批次并成一个大批次，一起写。三个线程要写，磁盘只写一次。", "code": ["db/db_impl.cc", 1221, 1228], "fx": [["set", "writers", {"waiting": 3, "grouped": 3}]]},
+        {"thread": "caller", "at": "logw", "title": "交给日志模块", "text": "合并后的批次作为一条记录追加到日志。这一段不拿大锁：此刻只有队首线程在写，别人进不来。", "code": ["db/db_impl.cc", 1234, 1243], "fx": [["set", "dbimpl", {"locked": false, "holder": null}], ["set", "logw", {"records": 3}]]},
+        {"thread": "caller", "at": ["env", "wal"], "title": "经过 Env，落到磁盘", "text": "日志文件变长了一截。如果调用时要求 sync，线程会在这里等到数据真正落盘才回头。", "code": ["util/env_posix.cc", 334, 351], "fx": [["set", "wal", {"records": 5}], ["set", "env", {"io": "write"}]]},
+        {"thread": "caller", "at": ["env", "mem"], "title": "再写进内存表", "text": "同一个批次里的每一条插进内存表。到这里，数据既在日志里（掉电不丢），又在内存里（马上能读到）。", "code": ["db/write_batch.cc", 116, 137], "fx": [["set", "env", {"io": null}], ["set", "mem", {"fill": 0.5}]]},
+        {"thread": "caller", "at": "writers", "title": "叫醒被带上的线程", "text": "队首线程把被它带上的线程标记为“已完成”并叫醒，再叫醒新的队首。那几个线程醒来发现活已经被干完，直接返回。", "code": ["db/db_impl.cc", 1260, 1276], "fx": [["set", "dbimpl", {"locked": true, "holder": "caller"}], ["set", "writers", {"waiting": 0, "grouped": 0}], ["set", "app", {"call": null}]]}
       ]
     },
     {
       "title": "读一条数据",
       "intro": "读是从新到旧找：内存表 → 冻结的内存表 → 磁盘上的表文件。找到就停。",
       "callouts": [
-        { "at": "mem", "title": "最新的在这里", "text": "查到就结束，不碰磁盘。" },
-        { "at": "imm", "title": "次新的", "text": "多数时候这个位置是空的。" },
-        { "at": "versions", "title": "文件清单", "text": "每一层有哪些文件、各管哪段键。" },
-        { "at": "sst13", "title": "越往下层越旧", "text": "一共 7 层，图上只画了前 3 层。" }
+        {"at": "mem", "title": "最新的在这里", "text": "查到就结束，不碰磁盘。"},
+        {"at": "imm", "title": "次新的", "text": "多数时候这个位置是空的。"},
+        {"at": "versions", "title": "文件清单", "text": "每一层有哪些文件、各管哪段键。"},
+        {"at": "sst12", "title": "越往下层越旧", "text": "一共 7 层，图上只画了前 3 层。"}
       ],
       "steps": [
-        { "thread": "caller", "at": ["app", "dbimpl"], "title": "先记下此刻的三样东西", "text": "拿着大锁只做一件事：记下当前的内存表、冻结表和文件清单，各加一个引用，保证读的过程中它们不会被删掉。", "code": ["db/db_impl.cc", 1124, 1138] },
-        { "thread": "caller", "at": "mem", "title": "放开锁，先查内存表", "text": "最新的数据在这里。查到就结束，完全不碰磁盘。", "code": ["db/db_impl.cc", 1143, 1149] },
-        { "thread": "caller", "at": "imm", "title": "再查冻结的那张", "text": "如果有一张写满了还没刷到磁盘的内存表，接着查它。图上这个位置是空的，说明此刻没有，直接跳过。", "code": ["db/db_impl.cc", 1150, 1155] },
-        { "thread": "caller", "at": "versions", "title": "问清单：该看哪些文件", "text": "第 0 层的文件之间键范围可能重叠，所以从最新的文件挨个看；第 1 层往下每层最多只有一个文件可能包含这个键，二分找到它。", "code": ["db/version_set.cc", 285, 311] },
-        { "thread": "caller", "at": "tcache", "title": "拿到打开的表文件", "text": "表文件打开一次后，句柄和索引就缓存在这里，下次不用再开。", "code": ["db/table_cache.cc", 100, 112] },
-        { "thread": "caller", "at": ["env", "sst02"], "title": "从磁盘读出一块", "text": "先在文件的索引里定位到一个数据块，再读出这个块，在块里找键。", "code": ["table/table.cc", 218, 234] },
-        { "thread": "caller", "at": ["env", "dbimpl"], "title": "回来，顺手记一笔", "text": "重新拿锁、释放引用。如果为了这一个键翻了不止一个文件，给第一个白翻的文件记一笔；记够了次数，就安排后台去整理它。", "code": ["db/db_impl.cc", 1159, 1165] }
+        {"thread": "caller", "at": ["app", "dbimpl"], "title": "先记下此刻的三样东西", "text": "拿着大锁只做一件事：记下当前的内存表、冻结表和文件清单，各加一个引用，保证读的过程中它们不会被删掉。", "code": ["db/db_impl.cc", 1124, 1138], "fx": [["set", "app", {"call": "Get"}], ["set", "dbimpl", {"locked": true, "holder": "caller"}]]},
+        {"thread": "caller", "at": "mem", "title": "放开锁，先查内存表", "text": "最新的数据在这里。查到就结束，完全不碰磁盘。", "code": ["db/db_impl.cc", 1143, 1149], "fx": [["set", "dbimpl", {"locked": false, "holder": null}]]},
+        {"thread": "caller", "at": "imm", "title": "再查冻结的那张", "text": "如果有一张写满了还没刷到磁盘的内存表，接着查它。图上这个位置是空的，说明此刻没有，直接跳过。", "code": ["db/db_impl.cc", 1150, 1155]},
+        {"thread": "caller", "at": "versions", "title": "问清单：该看哪些文件", "text": "第 0 层的文件之间键范围可能重叠，所以从最新的文件挨个看；第 1 层往下每层最多只有一个文件可能包含这个键，二分找到它。", "code": ["db/version_set.cc", 285, 311]},
+        {"thread": "caller", "at": "tcache", "title": "拿到打开的表文件", "text": "表文件打开一次后，句柄和索引就缓存在这里，下次不用再开。", "code": ["db/table_cache.cc", 100, 112], "fx": [["set", "tcache", {"hit": 1}]]},
+        {"thread": "caller", "at": ["env", "sst02"], "title": "从磁盘读出一块", "text": "先在文件的索引里定位到一个数据块，再读出这个块，在块里找键。", "code": ["table/table.cc", 218, 234], "fx": [["set", "env", {"io": "read"}], ["set", "sst02", {"reading": true}]]},
+        {"thread": "caller", "at": ["env", "dbimpl"], "title": "回来，顺手记一笔", "text": "重新拿锁、释放引用。如果为了这一个键翻了不止一个文件，给第一个白翻的文件记一笔；记够了次数，就安排后台去整理它。", "code": ["db/db_impl.cc", 1159, 1165], "fx": [["set", "env", {"io": null}], ["set", "sst02", {"reading": false}], ["set", "tcache", {"hit": -1}], ["set", "dbimpl", {"locked": true, "holder": "caller"}]]}
       ]
     },
     {
       "title": "内存表写满了",
       "intro": "这是整块板子上唯一会换线程的地方：调用方线程把写满的内存表冻结，交给后台线程刷到磁盘，自己回头继续写。",
       "callouts": [
-        { "at": "imm", "title": "冻结表的位置", "text": "写满的内存表挪到这里，只读。" },
-        { "at": "env", "title": "派活的队列在这里", "text": "后台线程平时睡在这条队列上。" },
-        { "at": "sstnew", "title": "新的表文件", "text": "内存表刷下来变成它。" },
-        { "at": "manifest", "title": "记账", "text": "记进这里，新文件才算数。" }
+        {"at": "imm", "title": "冻结表的位置", "text": "写满的内存表挪到这里，只读。"},
+        {"at": "env", "title": "派活的队列在这里", "text": "后台线程平时睡在这条队列上。"},
+        {"at": "sstnew", "title": "新的表文件", "text": "内存表刷下来变成它。"},
+        {"at": "manifest", "title": "记账", "text": "记进这里，新文件才算数。"}
       ],
       "steps": [
-        { "thread": "caller", "at": ["app", "dbimpl"], "title": "写之前先看有没有地方", "text": "每次写入前，队首线程都要检查当前内存表有没有超过上限（默认 4MB）。没超就直接写，超了才有下面的事。", "code": ["db/db_impl.cc", 1353, 1356] },
-        { "thread": "caller", "at": ["env", "wal2"], "title": "先开一本新日志", "text": "写满了。先开一个新的日志文件：旧日志对应即将冻结的那张表，新日志对应新表。", "code": ["db/db_impl.cc", 1367, 1371], "fx": [["show", "wal2"]] },
-        { "thread": "caller", "at": ["env", "imm"], "title": "冻结旧表，换上新表", "text": "旧的内存表挪到 imm_ 的位置，从此只读；mem_ 换成一张空表。", "code": ["db/db_impl.cc", 1393, 1401], "fx": [["show", "imm"]] },
-        { "thread": "caller", "at": "env", "title": "给后台线程派活", "text": "把“去刷盘”这件事放进 Env 的工作队列。后台线程如果还没创建，就在这一刻创建。调用方线程到此回头继续写，不等刷盘。", "code": ["util/env_posix.cc", 814, 833] },
-        { "thread": "bg", "at": "dbimpl", "title": "后台线程醒来接活", "text": "后台线程从队列里取出这件事，拿到大锁，看到有一张冻结的表，就先处理它。", "code": ["db/db_impl.cc", 708, 714] },
-        { "thread": "bg", "at": ["imm", "builder"], "title": "把冻结的表从头读到尾", "text": "表里的数据本来就按键排好了序，顺着读一遍，写成一个表文件。这段时间不拿大锁，读写照常进行。", "code": ["db/builder.cc", 23, 37] },
-        { "thread": "bg", "at": ["env", "sstnew"], "title": "新的表文件落盘", "text": "磁盘上多了一个 .ldb 文件，一般放在第 0 层；如果它和下面几层都不重叠，会直接放得更深一点。", "code": ["db/db_impl.cc", 529, 540], "fx": [["show", "sstnew"]] },
-        { "thread": "bg", "at": ["env", "versions"], "title": "更新文件清单", "text": "VersionSet 在旧清单上加上这个新文件，生成一份新清单。", "code": ["db/version_set.cc", 792, 798] },
-        { "thread": "bg", "at": ["env", "manifest"], "title": "把这次变化记进 MANIFEST", "text": "这笔账追加到 MANIFEST 并落盘。记完这一笔，新文件才正式算数；下次启动就靠它知道有哪些文件。", "code": ["db/version_set.cc", 820, 831] },
-        { "thread": "bg", "at": ["env", "imm"], "title": "扔掉冻结的表和旧日志", "text": "账记完了，冻结的表可以释放，它对应的旧日志文件也可以删掉。", "code": ["db/db_impl.cc", 571, 576], "fx": [["hide", "imm"], ["hide", "wal"]] },
-        { "thread": "bg", "at": "env", "title": "回去等下一件活", "text": "通知所有在等它的线程，然后回到 Env 的队列上继续睡。", "code": ["db/db_impl.cc", 700, 705] }
+        {"thread": "caller", "at": ["app", "dbimpl"], "title": "写之前先看有没有地方", "text": "每次写入前，队首线程都要检查当前内存表有没有超过上限（默认 4MB）。没超就直接写，超了才有下面的事。", "code": ["db/db_impl.cc", 1353, 1356], "fx": [["set", "app", {"call": "Put"}], ["set", "mem", {"fill": 1}], ["set", "dbimpl", {"locked": true, "holder": "caller"}]]},
+        {"thread": "caller", "at": ["env", "wal2"], "title": "先开一本新日志", "text": "写满了。先开一个新的日志文件：旧日志对应即将冻结的那张表，新日志对应新表。", "code": ["db/db_impl.cc", 1367, 1371], "fx": [["show", "wal2"], ["set", "env", {"io": "write"}]]},
+        {"thread": "caller", "at": ["env", "imm"], "title": "冻结旧表，换上新表", "text": "旧的内存表挪到 imm_ 的位置，从此只读；mem_ 换成一张空表。", "code": ["db/db_impl.cc", 1393, 1401], "fx": [["show", "imm"], ["set", "mem", {"fill": 0}], ["set", "env", {"io": null}]]},
+        {"thread": "caller", "at": "env", "title": "给后台线程派活", "text": "把“去刷盘”这件事放进 Env 的工作队列。后台线程如果还没创建，就在这一刻创建。调用方线程到此回头继续写，不等刷盘。", "code": ["util/env_posix.cc", 814, 833], "fx": [["set", "env", {"queued": 1, "io": "thread"}]]},
+        {"thread": "bg", "at": "dbimpl", "title": "后台线程醒来接活", "text": "后台线程从队列里取出这件事，拿到大锁，看到有一张冻结的表，就先处理它。", "code": ["db/db_impl.cc", 708, 714], "fx": [["set", "env", {"queued": 0, "io": null}], ["set", "dbimpl", {"locked": true, "holder": "bg"}]]},
+        {"thread": "bg", "at": ["imm", "builder"], "title": "把冻结的表从头读到尾", "text": "表里的数据本来就按键排好了序，顺着读一遍，写成一个表文件。这段时间不拿大锁，读写照常进行。", "code": ["db/builder.cc", 23, 37], "fx": [["set", "dbimpl", {"locked": false, "holder": null}], ["set", "builder", {"progress": 0.5}]]},
+        {"thread": "bg", "at": ["env", "sstnew"], "title": "新的表文件落盘", "text": "磁盘上多了一个 .ldb 文件，一般放在第 0 层；如果它和下面几层都不重叠，会直接放得更深一点。", "code": ["db/db_impl.cc", 529, 540], "fx": [["set", "builder", {"progress": 1}], ["show", "sstnew"], ["set", "sstnew", {"fresh": true}], ["set", "env", {"io": "write"}]]},
+        {"thread": "bg", "at": ["env", "versions"], "title": "更新文件清单", "text": "VersionSet 在旧清单上加上这个新文件，生成一份新清单。", "code": ["db/version_set.cc", 792, 798], "fx": [["set", "builder", {"progress": 0}], ["set", "env", {"io": null}], ["set", "dbimpl", {"locked": true, "holder": "bg"}], ["set", "versions", {"levels": [3, 3, 4, 0, 0, 0, 0]}]]},
+        {"thread": "bg", "at": ["env", "manifest"], "title": "把这次变化记进 MANIFEST", "text": "这笔账追加到 MANIFEST 并落盘。记完这一笔，新文件才正式算数；下次启动就靠它知道有哪些文件。", "code": ["db/version_set.cc", 820, 831], "fx": [["set", "dbimpl", {"locked": false, "holder": null}], ["set", "env", {"io": "write"}], ["set", "manifest", {"entries": 4}]]},
+        {"thread": "bg", "at": ["env", "imm"], "title": "扔掉冻结的表和旧日志", "text": "账记完了，冻结的表可以释放，它对应的旧日志文件也可以删掉。", "code": ["db/db_impl.cc", 571, 576], "fx": [["set", "env", {"io": null}], ["set", "dbimpl", {"locked": true, "holder": "bg"}], ["hide", "imm"], ["hide", "wal"]]},
+        {"thread": "bg", "at": "env", "title": "回去等下一件活", "text": "通知所有在等它的线程，然后回到 Env 的队列上继续睡。", "code": ["db/db_impl.cc", 700, 705], "fx": [["set", "dbimpl", {"locked": false, "holder": null}]]}
       ]
     }
   ]
