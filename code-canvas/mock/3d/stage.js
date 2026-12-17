@@ -343,8 +343,9 @@ function panel() {
   const diveBtn = (id) => (hasDeep(id) ? `<button class="dive" data-id="${id}">进入 ${esc(P[id].def.label)} 内部，一步步看 →</button>` : '');
   if (deep) {
     const d = P[deep.id].def, m = deep.m;
+    const raw = new THREE.Color(d.color), badge = '#' + (K.lum(raw) > 0.45 ? raw.lerp(new THREE.Color(K.INK), 0.55) : raw).getHexString(); // 浅色零件的步号圈压深，白字才读得出
     $('#body').innerHTML = `<div class="kicker"><a id="up">← ${esc(D.title)}</a> › ${esc(d.label)} 内部</div><h2>${esc(m.title)}</h2><p class="intro">${esc(m.intro || '')}</p>`
-      + '<ol class="steps">' + m.steps.map((st, i) => `<li class="${i === deep.i ? 'cur' : i < deep.i ? 'done' : ''}" data-d="${i}"><span class="n" style="background:${d.color}">${i + 1}</span><div><b>${esc(st.title)}</b>`
+      + '<ol class="steps">' + m.steps.map((st, i) => `<li class="${i === deep.i ? 'cur' : i < deep.i ? 'done' : ''}" data-d="${i}"><span class="n" style="background:${badge}">${i + 1}</span><div><b>${esc(st.title)}</b>`
         + (i === deep.i ? `<p>${esc(st.text)}</p>` + ((st.notes || []).length ? '<ul class="pins">' + st.notes.map((nt, k) =>
           `<li><em style="background:${d.color}">${k + 1}</em><span><b>${esc(nt.title.replace(/^[\u2460-\u2473]\s*/, ''))}</b>${esc(nt.text)}</span></li>`).join('') + '</ul>' : '') + codeBox(st.code) : '')
         + '</div></li>').join('') + '</ol>';

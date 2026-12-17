@@ -145,52 +145,60 @@ export default function logwriter(K, { w, d, color, label, sub }) {
 // ───────────────────────── 进入内部：一个批次怎么变成日志文件里的一条记录 ─────────────────────────
 //
 // 画面从后往前：
-//   按真实比例的块      一条 = 一个块 kBlockSize = 32768 字节，刻度每 4096 一道；放不下时前面再排出下一块、  db/log_format.h:27
+//   最后面一条横幅      现在演的是哪个例子：例一（全局示例数据里的那一批）/ 例二（另举的大记录）/ 假设（块尾只剩 3 字节）
+//   按真实比例的块      一条 = 一个块 kBlockSize = 32768 字节，刻度每 4096 一道；例二里前面再排出下一块、     db/log_format.h:27
 //                     再下一块（文件里它们首尾相接，这里像一行行字那样折下来画）
 //   橙色套环 + 舌片     block_offset_：当前块里已经写到哪                                              db/log_writer.h:43, log_writer.cc:106
-//   橙色半透明的一段    leftover（块里还空着的）；前端压上一小块墨色 = 先留给头的 7 字节，剩下的是 avail      db/log_writer.cc:44, 59
+//   橙色半透明的一段    leftover（块里还空着的）；前端让出头的 7 字节以后是 avail                         db/log_writer.cc:44, 59
 //   放大条             35 字节在按比例的块上只有 0.02 宽，所以把 block_offset_ 附近另画一条，一格 1 字节；
-//                     头的三道色 4:2:1 和外面的造型一致。最后一步换成"块的交界"的放大条
-//   墨色算式牌          比较 / 计算的结果（结果牌）                                                    db/log_writer.cc:46, 60, 63, 94–95
-//   7 个格子           char buf[kHeaderSize]：[0..3] 校验和、[4][5] 长度、[6] 类型                      db/log_writer.cc:88–96
+//                     头的三道色 4:2:1 和外面的造型一致；半透明 = 还没进文件。"假设"里换成块的交界的放大条
+//   深灰托盘 dest_      Writer 手里的文件对象。默认实现先把收到的字节存在自己的缓冲里，Flush 才交给系统    db/log_writer.h:42, util/env_posix.cc:293–303, 354–358
+//   墨色算式牌          一次比较 / 计算的结果，下一步就收                                               db/log_writer.cc:46, 60, 63, 94–95
+//   7 个格子           char buf[kHeaderSize]：[0..3] 校验和、[4][5] 长度、[6] 类型；旁边的牌子是局部变量 crc  db/log_writer.cc:88–96
 //   纸色的一条 + ptr    要写的内容（Slice）和 ptr、left                                                db/log_writer.cc:35–36, 75–76
-//   最前面一排牌子      begin / end / fragment_length，以及 type 的四块灯（当前那块亮）                   db/log_writer.cc:42, 60–72
+//   最前面一排牌子      begin / fragment_length / end，以及 type 的四块灯（当前那块亮）                   db/log_writer.cc:42, 60–72
+//
+// 颜色：橙 = 这一步正在读或写的；金 = 已经定下来的；墨色牌子 = 比较 / 计算的结果；半透明 = 还没有。
+// 没用到的东西先不出现：buf 到造头才出现，dest_ 到第一次 Append 才出现，牌子到第一次赋值才出现。
 //
 // 数据：规程里的全局示例数据。合并后的批次 = 12（序号 101、条数 3）+ kiwi 8 + fig 7 + lime 8 = 35 字节
 // （db/write_batch.cc:5–14、98–103：一条 Put = 类型 1 + 键长 1 + 键 + 值长 1 + 值）。
 // 校验和是真的：crc32c(01 + 那 35 字节) = 0x8a315c91，Mask 后 0x5ba5ff3a。
-// 第二个例子（40000 字节、从只剩 2000 的地方写起）和最后的边角（停在 32765）是另举的，文字里都明说。
+// 例二（40000 字节、从只剩 2000 的地方写起）和最后的假设（停在 32765）是另举的，横幅和文字里都明说。
 // 状态字段见 pose() 上面的注释。
 export function deep(K, opts) {
-  const THREE = K.THREE, group = new THREE.Group();
+  const THREE = K.THREE, root = new THREE.Group(), group = new THREE.Group();
   const color = opts.color, CALL = opts.threads.caller, INK = K.INK, LGREY = '#e9ecef';
-  const CALL2 = K.shade(CALL, 1.6), OLD = K.shade(color, 1.6), CRC = K.shade(color, 0.55);
+  const CALL2 = K.shade(CALL, 1.6), OLD = K.shade(color, 1.6), CRC = K.shade(color, 0.55), PALE = K.shade(color, 1.75);
   const FIELD = [CRC, CRC, CRC, CRC, GOLD, GOLD, INK], TYPES = ['FULL', 'FIRST', 'MIDDLE', 'LAST'];
 
-  // 尺寸
-  const W = 20.4, D = 11, FT = 0.12, TH = 0.1, PH = 0.14, SG = 0.72;   // 地板；托盘的厚度；记录的厚度（矮一点，不挡后面的字）；牌子的深（字高约 0.37）
+  // 尺寸。下面的坐标都是 group 自己的（group 比地板中心靠前 OZ，给最后面的横幅让位置）；标注和取景最后统一加上 OZ
+  const W = 20.4, D = 12, OZ = 0.4, FT = 0.12, TH = 0.1, PH = 0.14, SG = 0.72;   // 地板；托盘厚；记录厚（矮，不挡后面的字）；牌子的深（字高约 0.37）
   const BLOCK = 32768, XS0 = -8.4, LS = 17.4, xb = (b) => XS0 + (b / BLOCK) * LS;   // 按真实比例的块：字节 → x
   const ZR = [-4.3, -1.9, 0.5], SD = 0.8, HW = 0.22;                   // 三块各自的 z；条的深；头画多宽（夸大了）
   const LA = SD / 2 + 0.04 + SG / 2, LB = LA + SG + 0.04;              // 每一块前面的两条字道：舌片、说明牌
-  const UZ = 0.3, XZ0 = -9, ZD = 0.9, ZLA = ZD / 2 + 0.04 + SG / 2, ZLB = ZLA + SG + 0.04;   // 放大条：一格多宽、起点、深、前面两条字道
-  const zxA = (b) => XZ0 + (b - 1192) * UZ, XTB = XZ0 + 40 * UZ;       // 放大条上的字节 → x；交界放大条上块边界的 x
-  const ZSRC = 3.2, SRCD = 1.3, ZLS = ZSRC + SRCD / 2 + 0.04 + SG / 2, ZBRD = ZLS + SG + 0.06;   // buf 和要写的内容那一排；它前面的字道；最前面的牌子
-  const XBUF = -9.9, CW = 0.9, XSL = -2.2, UB = 0.3, SLW = 35 * UB;    // buf 的起点和格宽；要写的内容的起点、每字节多宽、总宽
-  const ZCALC = 1.5;                                                  // 算式牌
+  const UZ = 0.3, XZ0 = -9, ZD = 0.9, ZLA = ZD / 2 + 0.04 + SG / 2, ZBK = -ZLA;   // 放大条：一格多宽、起点、深；它前面、后面各一条字道
+  const zxA = (b) => XZ0 + (b - 1192) * UZ;                            // 例一的放大条：字节 → x
+  const GAP = 0.4, xT = (b) => XZ0 - GAP / 2 + (b - 32728) * UZ, xN = (b) => XZ0 + GAP / 2 + (40 + b) * UZ;   // 交界的放大条：这一块 / 下一块的字节 → x
+  const ZDEST = -0.2, DD = 0.8;                                        // dest_ 的托盘
+  const ZSRC = 1.6, SRCD = 1.3, ZLS = ZSRC + SRCD / 2 + 0.04 + SG / 2, ZBRD = ZLS + SG + 0.2, BZ = 1.6;   // 工作台（例一的位置）；例二整体往前挪 BZ
+  const XBUF = -9.9, CW = 0.9, XSL = -2.2, UB = 0.3, SLW = 35 * UB, XSC = XSL + SLW / 2;
+  const BX = { begin: -8.65, end: -5.8, fl: -1.7 }, lampX = (t) => 3.25 + (t - 1) * 1.76, XCAP = 8.1;   // 牌子各自的 x；“放大”说明牌的 x
 
   const put = (parent, obj, x, y, z) => { parent.add(K.at(obj, x, y, z)); return obj; };
   const vis = (o, s) => { o.visible = s > 0.02; o.scale.setScalar(Math.max(s, 0.001)); };
   const noShadow = (g) => { g.traverse((o) => { o.castShadow = false; }); return g; };
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const ink = (t, w, d, o) => { const m = K.silk(t, w, d, o); m.renderOrder = 2; return m; };   // 字画在半透明的东西之后，不被它盖淡
   // 一块会换字的字：say(一行或几行, 字色)。每种字只造一次
   function words(w, d) {
     const g = new THREE.Group(), cache = {};
     let shown = null;
-    g.say = (text, ink = INK) => {
-      const lines = text == null || text === '' ? [] : [].concat(text), key = lines.join('\n') + '|' + ink, n = lines.length;
+    g.say = (text, col = INK) => {
+      const lines = text == null || text === '' ? [] : [].concat(text), key = lines.join('\n') + '|' + col, n = lines.length;
       if (key === shown) return;
       if (shown != null) cache[shown].forEach((m) => { m.visible = false; });
-      if (!cache[key]) cache[key] = lines.map((t, i) => put(g, K.silk(t, w, d / n, { ink }), 0, 0, (i - (n - 1) / 2) * d / n));
+      if (!cache[key]) cache[key] = lines.map((t, i) => put(g, ink(t, w, d / n, { ink: col }), 0, 0, (i - (n - 1) / 2) * d / n));
       cache[key].forEach((m) => { m.visible = true; });
       shown = key;
     };
@@ -217,24 +225,59 @@ export function deep(K, opts) {
   const stretch = (m, x0, x1, on = 1) => { m.position.x = x0; m.scale.x = Math.max(x1 - x0, 0.001); m.visible = on > 0.02 && x1 - x0 > 0.004; };
   // 套环：变量此刻指着的位置，环的正中就是那个位置。做得矮，只比记录高一点，免得挡住它后面的字
   const belt = (depth, h = 0.28) => K.box(0.14, h, depth, CALL, 0.04);
+  // 橙色的框：描在一块东西顶面的四条边上，表示"这一步正在读或写它"。原点在那块东西的底面中心
+  function outline(w, d, y) {
+    const g = new THREE.Group(), t = 0.09, mk = (bw, bd, x, z) => put(g, K.box(bw, 0.05, bd, CALL, 0.02, { edges: false }), x, y, z);
+    mk(w, t, 0, -d / 2 + t / 2); mk(w, t, 0, d / 2 - t / 2); mk(t, d, -w / 2 + t / 2, 0); mk(t, d, w / 2 - t / 2, 0);
+    return noShadow(g);
+  }
+  // 头的三段：校验和 4 + 长度 2 + 类型 1，原点在这 7 个字节的正中
+  function header(h, opt) {
+    const g = new THREE.Group();
+    let x = -3.5 * UZ;
+    [[4, CRC], [2, GOLD], [1, INK]].forEach(([nb, c]) => { put(g, K.box(nb * UZ - 0.03, h, ZD - 0.1, c, 0.02, opt), x + nb * UZ / 2, 0, 0); x += nb * UZ; });
+    return g;
+  }
+  // 放大条的托盘：从 x0 起 n 个字节，后沿每个字节一道刻度
+  function tray(g, x0, n, col = STEEL, depth = ZD) {
+    put(g, K.box(n * UZ + 0.12, TH, depth, col, 0.04), x0 + n * UZ / 2, 0, 0);
+    for (let i = 0; i <= n; i++) put(g, K.box(0.03, 0.03, 0.06, INK, 0.008, { edges: false }), x0 + i * UZ, 0, -depth / 2 - 0.04);
+  }
+  // 放大镜：从按比例的块上的一点，张开到放大条两端的一片浅色，两条边描深
+  function lens(px, x0, x1) {
+    const g = new THREE.Group(), a = [px, ZR[0] + SD / 2], zb = ZR[1] - ZD / 2, sh = new THREE.Shape();
+    sh.moveTo(a[0], -a[1]); sh.lineTo(x0, -zb); sh.lineTo(x1, -zb);
+    const geo = new THREE.ShapeGeometry(sh);
+    geo.rotateX(-Math.PI / 2);
+    put(g, K.solid(geo, PAPER, { opacity: 0.7, edges: false }), 0, 0.004, 0);
+    [x0, x1].forEach((x) => {
+      const len = Math.hypot(x - a[0], zb - a[1]);
+      const m = put(g, K.solid(new THREE.BoxGeometry(len, 0.012, 0.05), IRON, { edges: false }), (a[0] + x) / 2, 0.01, (a[1] + zb) / 2);
+      m.rotation.y = -Math.atan2(zb - a[1], x - a[0]);
+      m.castShadow = false;
+    });
+    return g;
+  }
 
-  // ── 地板
-  group.add(K.box(W, FT, D, K.shade(color, 1.85), 0.2));
+  // ── 地板、横幅
+  root.add(K.box(W, FT, D, K.shade(color, 1.85), 0.2));
+  root.add(K.at(group, 0, 0, OZ));
+  const ZBAN = ZR[0] - SD / 2 - 0.82 - 0.45, banner = put(group, sign(13.6, 0.8, PAPER), -3.3, FT, ZBAN);
 
-  // ── 按真实比例的块，三条（后两条只在切段时出现）
-  const rows = [['FIRST', 30768, 32768], ['MIDDLE', 0, 32768], ['LAST', 0, 5253]].map(([nm, na, nb], r) => {
+  // ── 按真实比例的块，三条（后两条只在例二里出现）
+  const rows = [['FIRST', 30768, 32768, 1], ['MIDDLE · 头 7 + 数据 32761', 0, 32768, 7], ['LAST', 0, 5253, 2.4]].map(([nm, na, nb, nw], r) => {
     const g = put(group, new THREE.Group(), 0, FT, ZR[r]);
     put(g, K.box(LS + 0.12, TH, SD, STEEL, 0.04), XS0 + LS / 2, 0, 0);
     for (let i = 0; i <= 8; i++) put(g, K.box(0.05, 0.03, i % 2 ? 0.08 : 0.14, INK, 0.01, { edges: false }), xb(i * 4096), 0, -SD / 2 - (i % 2 ? 0.05 : 0.08));
     const cap = put(g, sign(1.5, SD, PAPER), XS0 - 0.95, 0, 0);
     const head = put(g, K.box(HW, PH, SD - 0.08, INK, 0.02), 0, TH, 0), data = put(g, bar(PH, SD - 0.08, color), 0, TH, 0);
-    const name = put(g, K.silk(nm, Math.min(xb(nb) - xb(na) - 0.04, 3), SD - 0.14, { ink: '#ffffff' }), (xb(na) + xb(nb)) / 2, TH + PH + 0.012, 0);
+    const name = put(g, ink(nm, nw, SD - 0.14, { ink: '#ffffff' }), (xb(na) + xb(nb)) / 2, TH + PH + 0.012, 0);
     const note = put(g, sign(8.4, SG, CALL2), 0, 0, LB);
     return { g, cap, head, data, name, note };
   });
-  [0, 8192, 16384, 24576, 32768].forEach((v) => put(group, K.silk(String(v), 1.6, 0.62), xb(v) + (v === BLOCK ? 0.3 : 0), FT + 0.012, ZR[0] - SD / 2 - 0.47));
+  [0, 8192, 16384, 24576, 32768].forEach((v) => put(group, ink(String(v), 1.6, 0.62), xb(v) + (v === BLOCK ? 0.3 : 0), FT + 0.012, ZR[0] - SD / 2 - 0.47));
   const old = put(rows[0].g, bar(PH - 0.02, SD - 0.08, OLD), XS0, TH, 0);
-  const oldText = put(rows[0].g, K.silk('前面已经写进来的记录', 6, SD - 0.2), xb(15384), TH + PH - 0.008, 0);
+  const oldText = put(rows[0].g, ink('前面已经写进来的记录', 6, SD - 0.2), xb(15384), TH + PH - 0.008, 0);
   // leftover / avail：盖在空着的那一段上
   const free = put(group, bar(0.05, SD - 0.08, CALL, { opacity: 0.45 }), 0, FT + TH, 0);
   const slot = put(group, K.box(HW, 0.07, SD - 0.08, INK, 0.02, { opacity: 0.5 }), 0, FT + TH, 0);
@@ -243,109 +286,112 @@ export function deep(K, opts) {
   put(ring, belt(SD + 0.26), 0, 0, 0);
   const tongue = put(ring, sign(4.9, SG, CALL), 0, 0, LA);
 
-  // ── 放大条：block_offset_ = 1200 附近，一格 1 字节
-  function tray(g) {
-    put(g, K.box(60 * UZ + 0.12, TH, ZD, STEEL, 0.04), 0, 0, 0);
-    for (let i = 0; i <= 60; i++) put(g, K.box(0.03, 0.03, 0.08, INK, 0.008, { edges: false }), XZ0 + i * UZ, 0, -ZD / 2 - 0.05);
-  }
-  function header(h, opt) {   // 校验和 4 + 长度 2 + 类型 1，原点在这 7 个字节的正中
-    const g = new THREE.Group();
-    let x = -3.5 * UZ;
-    [[4, CRC], [2, GOLD], [1, INK]].forEach(([nb, c]) => { put(g, K.box(nb * UZ - 0.03, h, ZD - 0.1, c, 0.02, opt), x + nb * UZ / 2, 0, 0); x += nb * UZ; });
-    return g;
-  }
+  // ── 例一的放大条：文件里 block_offset_ = 1200 附近，一格 1 字节
   const zoomA = put(group, new THREE.Group(), 0, FT, ZR[1]);
-  tray(zoomA);
+  tray(zoomA, XZ0, 60);
   put(zoomA, K.box(8 * UZ - 0.03, PH - 0.02, ZD - 0.1, OLD, 0.02), zxA(1196), TH, 0);
-  put(zoomA, K.silk('前一条记录', 8 * UZ - 0.2, 0.62), zxA(1196), TH + PH - 0.008, 0);
+  put(zoomA, ink('前一条记录', 8 * UZ - 0.2, 0.62), zxA(1196), TH + PH - 0.008, 0);
   const zGhost = put(zoomA, header(PH - 0.02, { opacity: 0.4 }), zxA(1203.5), TH, 0);
+  const zGhostD = put(zoomA, K.box(35 * UZ - 0.03, PH - 0.02, ZD - 0.1, PAPER, 0.02, { opacity: 0.5 }), zxA(1224.5), TH, 0);
   const zHead = put(zoomA, header(PH), zxA(1203.5), TH, 0);
   const zData = put(zoomA, new THREE.Group(), zxA(1224.5), TH, 0);
   put(zData, K.box(35 * UZ - 0.03, PH, ZD - 0.1, PAPER, 0.02), 0, 0, 0);
-  put(zData, K.silk('数据 35 字节：序号 101 · 条数 3 · kiwi · fig · lime', 35 * UZ - 0.4, 0.64), 0, PH + 0.012, 0);
+  put(zData, ink('数据 35 字节：序号 101 · 条数 3 · kiwi · fig · lime', 35 * UZ - 0.4, 0.64), 0, PH + 0.012, 0);
   const zMarks = [1200, 1207, 1242].map((b) => put(zoomA, sign(1.3, SG, PAPER, { text: String(b) }), zxA(b), 0, ZLA));
   const zRing = put(zoomA, belt(ZD + 0.26), 0, 0, 0);
   const zFree = put(zoomA, bar(0.05, ZD - 0.1, CALL, { opacity: 0.45 }), 0, TH, 0);   // leftover / avail 在放大条上的样子
-  put(zoomA, K.silk('放大看 block_offset_ 附近 · 每格 1 字节', 10.5, SG - 0.06), -3.6, 0.012, ZLB);
-  const flush = put(zoomA, sign(6.2, SG, INK, { text: 'Flush()：交给文件对象 dest_' }), 6.9, 0, ZLB);
-  // 放大镜：从按比例的块上 1200 那一点，张开到放大条两端的一片浅色
-  const lensShape = new THREE.Shape();
-  lensShape.moveTo(xb(1200), -(ZR[0] + SD / 2)); lensShape.lineTo(XZ0, -(ZR[1] - ZD / 2)); lensShape.lineTo(-XZ0, -(ZR[1] - ZD / 2));
-  const lensGeo = new THREE.ShapeGeometry(lensShape);
-  lensGeo.rotateX(-Math.PI / 2);
-  const lens = put(group, K.solid(lensGeo, PAPER, { opacity: 0.55, edges: false }), 0, FT + 0.004, 0);
+  put(zoomA, sign(3.7, SG, PAPER, { text: '放大：一格 1 字节' }), XCAP, 0, ZBK);
+  const flush = put(zoomA, sign(8.4, SG, CALL, { text: 'Flush()：缓冲里的 42 字节交给操作系统' }), zxA(1224.5), 0, ZLA);
+  const lensA = put(group, lens(xb(1200), XZ0, -XZ0), 0, FT, 0);
 
-  // ── 放大条：块的交界（最后一步）。左边是这一块的最后 40 字节，右边是下一块的开头
-  const zoomT = put(group, new THREE.Group(), 0, FT, ZR[2]);
-  tray(zoomT);
-  put(zoomT, K.box(37 * UZ - 0.03, PH - 0.02, ZD - 0.1, OLD, 0.02), XZ0 + 18.5 * UZ, TH, 0);
-  put(zoomT, K.silk('前面的记录，写到 32765 为止', 8, 0.62), XZ0 + 18.5 * UZ, TH + PH - 0.008, 0);
-  for (let i = 0; i < 3; i++) {
-    put(zoomT, K.box(UZ - 0.04, PH, ZD - 0.1, IRON, 0.02), XTB - (2.5 - i) * UZ, TH, 0);
-    put(zoomT, K.silk('0', UZ - 0.02, 0.62, { ink: '#ffffff' }), XTB - (2.5 - i) * UZ, TH + PH + 0.012, 0);
+  // ── "假设"的放大条：块的交界。左边是这一块的最后 40 字节，右边是下一块开头的 20 字节，中间断开一道
+  const zoomT = put(group, new THREE.Group(), 0, FT, ZR[1]);
+  tray(zoomT, xT(32728), 40); tray(zoomT, xN(0), 20);
+  put(zoomT, K.box(37 * UZ - 0.03, PH - 0.02, ZD - 0.1, OLD, 0.02), xT(32746.5), TH, 0);
+  put(zoomT, ink('前面的记录，写到 32765 为止', 8, 0.62), xT(32746.5), TH + PH - 0.008, 0);
+  const tGhostZ = put(zoomT, new THREE.Group(), xT(32766.5), TH, 0);
+  for (let i = -1; i <= 1; i++) put(tGhostZ, K.box(UZ - 0.04, PH - 0.02, ZD - 0.1, IRON, 0.02, { opacity: 0.45 }), i * UZ, 0, 0);
+  const tGhostH = put(zoomT, header(PH - 0.02, { opacity: 0.4 }), xN(3.5), TH, 0);
+  put(zoomT, ink('下一块的开头', 3.2, 0.62), xN(14), TH + 0.012, 0);
+  put(zoomT, K.box(0.06, 0.2, ZD + 0.5, INK, 0.02, { edges: false }), XZ0 + 40 * UZ, 0, -0.1);
+  put(zoomT, sign(1.9, SG, PAPER, { text: '块边界' }), XZ0 + 40 * UZ, 0, ZBK);
+  put(zoomT, sign(9.6, SG, PAPER, { text: '放大：这一块的末尾和下一块的开头，一格 1 字节' }), -5.3, 0, ZBK);
+  const lensT = put(group, lens(xb(32765), xT(32728), xN(20)), 0, FT, 0);
+
+  // ── dest_：Writer 手里的文件对象。深灰托盘是它的缓冲，和上面文件那条同一个比例、上下对齐
+  const dest = put(group, new THREE.Group(), 0, FT, ZDEST);
+  tray(dest, XZ0, 60, IRON, DD);
+  put(dest, ink('dest_', 2.1, 0.66, { ink: '#ffffff' }), XZ0 + 1.15, TH + 0.012, 0);
+  put(dest, ink('文件对象的缓冲', 2.8, 0.66, { ink: '#ffffff' }), -XZ0 - 1.45, TH + 0.012, 0);
+  const dHead = put(dest, header(PH), zxA(1203.5), TH, 0);
+  dHead.scale.z = (DD - 0.1) / (ZD - 0.1);
+  const dData = put(dest, new THREE.Group(), zxA(1224.5), TH, 0);
+  put(dData, K.box(35 * UZ - 0.03, PH, DD - 0.1, PAPER, 0.02), 0, 0, 0);
+  put(dData, ink('数据 35 字节（原样）', 6, 0.6), 0, PH + 0.012, 0);
+  const dZero = put(dest, new THREE.Group(), xT(32766.5), TH, 0);
+  for (let i = -1; i <= 1; i++) {
+    put(dZero, K.box(UZ - 0.04, PH, DD - 0.1, PAPER, 0.02), i * UZ, 0, 0);
+    put(dZero, ink('0', UZ - 0.02, 0.6), i * UZ, PH + 0.012, 0);
   }
-  put(zoomT, header(PH - 0.02, { opacity: 0.4 }), XTB + 3.5 * UZ, TH, 0);
-  put(zoomT, belt(ZD + 0.1), XTB, 0, 0);
-  put(zoomT, sign(10.6, SG, INK, { text: 'leftover = 32768 − 32765 = 3，小于 7 → 放不下头' }), -4.5, 0, ZLA);
-  put(zoomT, sign(2.1, SG, IRON, { text: '补 3 个 0' }), XTB - 1.5 * UZ - 0.3, 0, ZLA);
-  put(zoomT, sign(4.4, SG, CALL, { text: 'block_offset_ = 0' }), XTB + 3.1, 0, ZLA);
-  put(zoomT, K.silk('放大看块的交界：左边是这一块的最后 40 字节，右边是下一块的开头', 16, SG - 0.06), -0.9, 0.012, ZLB);
 
-  // ── 算式牌
-  const calc = put(group, sign(13.6, 1.5, INK), 0.2, FT, ZCALC);
+  // ── 算式牌：位置跟着这一步在算的东西走，下一步就收
+  const calc = put(group, sign(7.8, 1.3, INK), 0, FT, 0);
 
-  // ── buf[7]：7 个格子，没填的半透明
+  // ── 工作台：buf、要写的内容、几个局部变量。例一里紧挨着 dest_，例二里整体往前挪，给后两块让地方
+  const bench = put(group, new THREE.Group(), 0, FT, 0);
+  // buf[7]：7 个格子，没填的半透明；刚写 / 正在读的格子套橙边
+  const bufG = put(bench, new THREE.Group(), XBUF + CW * 3.5, 0, ZSRC);
   const cells = FIELD.map((c, i) => {
-    const g = put(group, new THREE.Group(), XBUF + CW * (i + 0.5), FT, ZSRC);
+    const g = put(bufG, new THREE.Group(), CW * (i - 3), 0, 0);
+    const lit = put(g, outline(CW - 0.04, SRCD + 0.02, 0.2), 0, 0, 0);
     const empty = put(g, K.box(CW - 0.06, 0.1, SRCD, STEEL, 0.04, { opacity: 0.55 }), 0, 0, 0);
     const full = put(g, K.box(CW - 0.06, 0.2, SRCD, c, 0.04), 0, 0, 0);
     const idx = put(g, words(CW - 0.1, 0.56), 0, 0, -SRCD / 4), val = put(g, words(CW - 0.14, 0.68), 0, 0.212, SRCD / 4 - 0.02);
-    return { empty, full, idx, val, ink: K.inkOn(c) };
+    return { lit, empty, full, idx, val, ink: K.inkOn(c) };
   });
   [['buf[0..3] 校验和', 0, 4], ['长度', 4, 2], ['类型', 6, 1]].forEach(([t, i, nb]) =>
-    put(group, K.silk(t, nb * CW - 0.08, SG - 0.06), XBUF + CW * (i + nb / 2), FT + 0.012, ZLS));
-  const hiB = put(group, K.box(CW + 0.16, 0.05, SRCD + 0.24, GOLD, 0.06), XBUF + CW * 6.5, FT, ZSRC);
-
-  // ── 要写的内容：35 字节的批次（第一个例子）/ 40000 字节的大记录（第二个例子），ptr 和 left
-  const XSC = XSL + SLW / 2;
-  const hiA = put(group, K.box(SLW + 0.24, 0.05, SRCD + 0.24, GOLD, 0.06), XSC, FT, ZSRC);
-  const slice = put(group, new THREE.Group(), XSC, FT, ZSRC);
+    put(bufG, sign(nb * CW - 0.08, SG, PAPER, { text: t }), CW * (i + nb / 2 - 3.5), 0, ZLS - ZSRC));
+  // 要写的内容：35 字节的批次（例一）/ 40000 字节的大记录（例二），ptr 和 left；crc 是 EmitPhysicalRecord 的局部变量
+  const hiA = put(bench, outline(SLW + 0.02, SRCD + 0.02, 0.14), XSC, 0, ZSRC);
+  const slice = put(bench, new THREE.Group(), XSC, 0, ZSRC);
   [[8, '序号 101', LGREY], [4, '条数 3', LGREY], [8, 'kiwi = 7', PAPER], [7, 'fig = 3', PAPER], [8, 'lime = 9', PAPER]].reduce((x, [nb, t, c]) => {
     put(slice, sign(nb * UB - 0.04, SRCD, c, { h: 0.14, text: [t, nb + ' 字节'] }), x + nb * UB / 2 - SLW / 2, 0, 0);
     return x + nb * UB;
   }, 0);
-  const rec = put(group, new THREE.Group(), XSC, FT, ZSRC);
+  const rec = put(bench, new THREE.Group(), XSC, 0, ZSRC);
   put(rec, K.box(SLW, 0.1, SRCD, PAPER, 0.04), 0, 0, 0);
-  put(rec, K.silk('另一条记录 · 40000 字节 · 红色 = 已经写出去的', SLW - 0.3, 0.62), 0, 0.112, SRCD / 4);
+  put(rec, ink('另一条记录 · 40000 字节 · 红色 = 已经写出去的', SLW - 0.3, 0.62), 0, 0.112, SRCD / 4);
   put(rec, K.box(SLW - 0.1, 0.06, 0.5, LGREY, 0.03), 0, 0.1, -SRCD / 4);
   const done = [[0, 1993], [1993, 34754], [34754, 40000]].map(([a, b]) =>
     put(rec, K.box((b - a) / 40000 * (SLW - 0.1) - 0.03, 0.16, 0.5, color, 0.02), ((a + b) / 80000 - 0.5) * (SLW - 0.1), 0.1, -SRCD / 4));
-  const ptr = put(group, new THREE.Group(), 0, FT, ZSRC);
-  put(ptr, belt(SRCD + 0.24, 0.28), 0, 0, 0);
-  put(ptr, sign(1.3, SG, CALL, { text: 'ptr' }), 0.6, 0, ZLS - ZSRC);
-  const left = put(group, sign(3.4, SG, CALL2), XSC + 0.6, FT, ZLS);
-
-  // ── 最前面一排：begin / end / fragment_length / type
-  const bBegin = put(group, sign(2.9, SG, STEEL), -8.65, FT, ZBRD), bEnd = put(group, sign(2.5, SG, STEEL), -5.8, FT, ZBRD);
-  const bLen = put(group, sign(5.4, SG, STEEL), -1.7, FT, ZBRD);
-  put(group, K.silk('type', 1.1, SG - 0.06), 1.7, FT + 0.012, ZBRD);
-  const lamps = TYPES.map((t, i) => put(group, sign(1.7, SG, STEEL), 3.25 + i * 1.76, FT, ZBRD));
-  const lampX = (t) => 3.25 + (t - 1) * 1.76;
+  const ptr = put(bench, new THREE.Group(), 0, 0, ZSRC);
+  put(ptr, belt(SRCD + 0.24), 0, 0, 0);
+  const ptrTag = put(ptr, sign(1.3, SG, CALL, { text: 'ptr' }), 0.75, 0, ZLS - ZSRC);
+  const left = put(bench, sign(3.4, SG, CALL2), 0, 0, ZLS);
+  const crc = put(bench, sign(4.0, SG, CALL2), 4.75, 0, ZLS);
+  // 最前面一排：begin / end / fragment_length / type
+  const bBegin = put(bench, sign(2.9, SG, STEEL), BX.begin, 0, ZBRD), bEnd = put(bench, sign(2.5, SG, STEEL), BX.end, 0, ZBRD);
+  const bLen = put(bench, sign(5.4, SG, STEEL), BX.fl, 0, ZBRD);
+  const typeG = put(bench, new THREE.Group(), lampX(2.5), 0, ZBRD);
+  put(typeG, ink('type', 1.1, SG - 0.06), 1.7 - lampX(2.5), 0.012, 0);
+  const lamps = TYPES.map((t, i) => put(typeG, sign(1.7, SG, STEEL), lampX(i + 1) - lampX(2.5), 0, 0));
 
   // ── 状态 → 画面
   // 状态字段（都可省）：
-  //   mode 'A' 第一个例子（默认）| 'B' 大记录切段 | 'T' 块尾的边角      rows 画出几块（默认 1）
-  //   bo [第几块, 字节]   block_offset_ 的套环        piece [[起, 止] ×3]  每一块上新写进去的那一段
-  //   free [第几块, 起点字节, 0|1]  空着的那一段；1 = 前端先留出头，剩下的是 avail     cap { 块号: [字, 放在哪个字节下面, 底色] }
-  //   zg / zh / zd  放大条上头的虚影 / 头 / 数据      zbo 放大条上的套环在哪个字节      flush Flush 的牌子
-  //   zf 放大条上空着的那一段从哪个字节起（1200 = leftover，1207 = avail）
-  //   say [两行字]  算式牌      buf 7 个格子里的字（空 = 没填）     hi 被算校验和的范围描金边
-  //   ptr 0..1  ptr 走到要写内容的哪里      left 牌子上的字      done 大记录已经写出去几段
-  //   begin / end 真假      fl fragment_length      type 1..4
+  //   mode 'A' 例一（默认）| 'B' 例二：大记录切段 | 'T' 假设：块尾只剩 3 字节      rows 画出几块（默认 1）
+  //   bo [第几块, 字节]   block_offset_ 的套环（'T' 里用 tb: 'a' 停在 32765 | 'b' 新块的 0，套环画在放大条上）
+  //   piece [[起, 止] ×3]  每一块上新写进去的那一段      free [第几块, 起点字节, 0|1]  空着的那一段；1 = 前端先让出头，剩下的是 avail
+  //   cap { 块号: [字, 放在哪个字节下面, 底色] }  那一块前面的说明牌
+  //   zf 放大条上空着的那一段从哪个字节起      zg / zgd 头 / 数据将来位置的虚影      zh / zd 头 / 数据已经进了文件      zbo 放大条上的套环
+  //   dv dest_ 的托盘      dh / dd / dz 缓冲里有头 / 数据 / 3 个 0      flush Flush 的牌子      tz / th 交界处：待补的 3 格、下一段头的虚影
+  //   calc [x, z, [两行字]]  算式牌      buf 7 个格子里的字（不给 = buf 还没出现）      lit [格号]  套橙边的格子      hi 要写的内容套橙边
+  //   crc 牌子上的字      ptr 0..1      left 牌子上的字      done 大记录已经写出去几段
+  //   brd 最前面一排出现到哪：1 begin，2 加 fragment_length，3 全部      begin / end 真假      fl      type 1..4
+  //   hot [名字]  这一步刚写的变量（橙色；其余已赋值的是金色）：begin end fl type left crc
   function pose(s) {
     const mode = s.mode || 'A', A = mode === 'A', B = mode === 'B', T = mode === 'T', n = {};
-    const [br, bb] = s.bo || [0, 1200], nrow = s.rows || 1, f = s.free;
-    n.rx = xb(bb); n.rz = ZR[br];
+    const [br, bb] = s.bo || [0, 1200], nrow = s.rows || 1, f = s.free, brd = T ? 0 : s.brd || 1;
+    n.rx = T ? (s.tb === 'b' ? xN(0) : xT(32765)) : xb(bb); n.rz = T ? ZR[1] : ZR[br]; n.tz = T ? ZLA : LA;
     n.o0 = xb(B ? 30768 : T ? 32765 : 1200);
     n.r1 = nrow >= 2 ? 1 : 0; n.r2 = nrow >= 3 ? 1 : 0;
     [0, 1, 2].forEach((r) => {
@@ -355,17 +401,22 @@ export function deep(K, opts) {
     });
     n.fv = f ? 1 : 0; n.fx = f ? xb(f[1]) : 0; n.fz = f ? ZR[f[0]] : 0; n.fh = f && f[2] ? 1 : 0;
     n.zA = A ? 1 : 0; n.zT = T ? 1 : 0;
-    n.zg = s.zg ? 1 : 0; n.zh = s.zh ? 1 : 0; n.zd = s.zd ? 1 : 0; n.zx = zxA(s.zbo || 1200); n.fl = s.flush ? 1 : 0;
+    n.zg = s.zg ? 1 : 0; n.zgd = s.zgd ? 1 : 0; n.zh = s.zh ? 1 : 0; n.zd = s.zd ? 1 : 0; n.zx = zxA(s.zbo || 1200); n.fl = s.flush ? 1 : 0;
     n.zfv = s.zf ? 1 : 0; n.zfx = zxA(s.zf || 1200);
-    n.fm = s.say ? 1 : 0; n.hi = s.hi ? 1 : 0;
+    n.dv = s.dv ? 1 : 0; n.dh = s.dh ? 1 : 0; n.dd = s.dd ? 1 : 0; n.dz = s.dz ? 1 : 0; n.tgz = s.tz ? 1 : 0; n.tgh = s.th ? 1 : 0;
+    n.cav = s.calc ? 1 : 0; n.hi = s.hi ? 1 : 0; n.crv = s.crc ? 1 : 0;
+    n.bnv = T ? 0 : 1; n.bz = B ? BZ : 0; n.bv = s.buf ? 1 : 0;
     n.sl = A ? 1 : 0; n.rb = B ? 1 : 0; n.px = XSL + (s.ptr || 0) * SLW;
     for (let i = 0; i < 3; i++) n['k' + i] = (s.done || 0) > i ? 1 : 0;
-    return { n, d: { mode, bo: bb, cap: s.cap || {}, say: s.say, left: s.left, buf: s.buf || [], begin: s.begin, end: s.end, fl: s.fl, type: s.type || 0 } };
+    n.b1 = brd >= 1 ? 1 : 0; n.b2 = brd >= 2 ? 1 : 0; n.b3 = brd >= 3 ? 1 : 0;
+    return { n, d: { mode, bo: T ? (s.tb === 'b' ? 0 : 32765) : bb, cap: s.cap || {}, calc: s.calc, left: s.left, crc: s.crc, buf: s.buf || [], lit: new Set(s.lit || []),
+      side: (s.ptr || 0) > 0.5 ? -1 : 1, begin: s.begin, end: s.end, fl: s.fl, type: s.type || 0, hot: new Set(s.hot || []) } };
   }
   function apply({ n, d }) {
-    const B = d.mode === 'B';
+    const B = d.mode === 'B', tone = (k) => (d.hot.has(k) ? CALL2 : GOLD);
+    banner.say({ A: '例一：合并后的批次（kiwi / fig / lime），35 字节', B: '例二（另举的）：一条 40000 字节的大记录', T: '假设：前面的记录写完后，块里只剩 3 个字节' }[d.mode]);
     ring.position.set(n.rx, FT, n.rz);
-    tongue.position.x = clamp(n.rx, -W / 2 + 2.6, W / 2 - 2.6) - n.rx;
+    tongue.position.set(clamp(n.rx, -W / 2 + 2.6, W / 2 - 2.6) - n.rx, 0, n.tz);
     tongue.say('block_offset_ = ' + d.bo);
     stretch(old, XS0, n.o0);
     oldText.visible = n.o0 - XS0 > 7;
@@ -384,29 +435,35 @@ export function deep(K, opts) {
     stretch(free, n.fx + HW * n.fh, xb(BLOCK), n.fv);
     slot.position.x = n.fx + HW / 2; slot.visible = n.fv > 0.5 && n.fh > 0.5;
 
-    vis(zoomA, n.zA); lens.visible = n.zA > 0.5;
-    vis(zGhost, n.zg); vis(zHead, n.zh); vis(zData, n.zd);
+    vis(zoomA, n.zA); lensA.visible = n.zA > 0.5;
+    vis(zGhost, n.zg); vis(zGhostD, n.zgd); vis(zHead, n.zh); vis(zData, n.zd);
     zRing.position.x = n.zx;
     stretch(zFree, n.zfx, -XZ0, n.zfv);
     vis(zMarks[1], n.zh); vis(zMarks[2], n.zd); vis(flush, n.fl);
-    vis(zoomT, n.zT);
-    vis(calc, n.fm); if (d.say) calc.say(d.say);
+    vis(zoomT, n.zT); lensT.visible = n.zT > 0.5; vis(tGhostZ, n.tgz); vis(tGhostH, n.tgh);
+    vis(dest, n.dv); vis(dHead, n.dh); dHead.scale.z = (DD - 0.1) / (ZD - 0.1); vis(dData, n.dd); vis(dZero, n.dz);
+    vis(calc, n.cav);
+    if (d.calc) { calc.position.set(d.calc[0], FT, d.calc[1]); calc.say(d.calc[2]); }
 
-    const src = Math.max(n.sl, n.rb);
-    vis(slice, n.sl); vis(rec, n.rb); vis(hiA, n.hi * n.sl); vis(hiB, n.hi);
-    done.forEach((m, i) => vis(m, n['k' + i]));
-    ptr.position.x = n.px; vis(ptr, src);
-    vis(left, d.left ? src : 0); if (d.left) left.say(d.left);
+    vis(bench, n.bnv); bench.position.z = n.bz;
+    vis(bufG, n.bv);
     cells.forEach((c, i) => {
       const v = d.buf[i];
-      c.full.visible = !!v; c.empty.visible = !v;
+      c.full.visible = !!v; c.empty.visible = !v; c.lit.visible = d.lit.has(i);
       c.idx.position.y = (v ? 0.2 : 0.1) + 0.012;
       c.idx.say('[' + i + ']', v ? c.ink : INK); c.val.say(v || '', c.ink);
     });
-    const flag = (sg, name, v) => sg.say(v == null ? name : name + ' = ' + v, v == null ? STEEL : v ? CALL2 : PAPER);
-    flag(bBegin, 'begin', d.begin); flag(bEnd, 'end', d.end);
-    bLen.say(d.fl == null ? 'fragment_length' : 'fragment_length = ' + d.fl, d.fl == null ? STEEL : CALL2);
-    lamps.forEach((l, i) => l.say(TYPES[i], d.type === i + 1 ? CALL : STEEL));
+    vis(slice, n.sl); vis(rec, n.rb); vis(hiA, n.hi * n.sl);
+    done.forEach((m, i) => vis(m, n['k' + i]));
+    ptr.position.x = n.px; ptrTag.position.x = d.side * 0.75;
+    left.position.x = n.px + d.side * 3.2; vis(left, d.left ? 1 : 0);
+    if (d.left) left.say(d.left, tone('left'));
+    vis(crc, n.crv); if (d.crc) crc.say(d.crc, tone('crc'));
+    const flag = (sg, name, v, on) => { vis(sg, on); sg.say(v == null ? name : name + ' = ' + v, v == null ? STEEL : tone(name)); };
+    flag(bBegin, 'begin', d.begin, n.b1); flag(bEnd, 'end', d.end, n.b3);
+    vis(bLen, n.b2); bLen.say(d.fl == null ? 'fragment_length' : 'fragment_length = ' + d.fl, d.fl == null ? STEEL : tone('fl'));
+    vis(typeG, n.b3);
+    lamps.forEach((l, i) => l.say(TYPES[i], d.type === i + 1 ? (d.hot.has('type') ? CALL : GOLD) : STEEL));
   }
   let cur = pose({}), gen = 0;
   function set(state, animate) {
@@ -428,184 +485,269 @@ export function deep(K, opts) {
     });
   }
 
-  // ── 小步骤
-  // 标注的锚点一律落在牌子的角上 / 条的后沿，不压字
-  const onRow = (r, b, y = 0.34) => [xb(b), FT + y, ZR[r] - SD / 2];
-  const tongueAt = (r, b) => [clamp(xb(b), -W / 2 + 2.6, W / 2 - 2.6) + 2.45, FT + 0.1, ZR[r] + LA - SG / 2];
-  const capAt = (r, b) => [clamp(xb(b), -W / 2 + 4.3, W / 2 - 4.3) - 4.2, FT + 0.1, ZR[r] + LB - SG / 2];
-  const cellAt = (i) => [XBUF + CW * (i + 0.5), FT + 0.24, ZSRC - SRCD / 2];
-  const brd = (x, w) => [x - w / 2, FT + 0.1, ZBRD - SG / 2];
-  const calcAt = [0.2 - 6.8, FT + 0.1, ZCALC - 0.75], zA = (b, y = 0.34) => [zxA(b), FT + y, ZR[1] - ZD / 2];
-  const sliceAt = (nb) => [XSL + nb * UB, FT + 0.18, ZSRC - SRCD / 2];
-  const LEFTOVER = ['leftover = 32768 − 1200 = 31568', 16984], AVAIL = ['avail = 31568 − 7 = 31561', 16984];
-  const A0 = { bo: [0, 1200], ptr: 0, left: 'left = 35', begin: true };
-  const A1 = { ...A0, free: [0, 1200, 1], cap: { 0: AVAIL }, zf: 1207, fl: 35 };         // avail 算出来以后，一直留到这一圈结束
-  const A2 = { ...A1, zg: 1, end: true, type: 1 };                                       // 造头的几步
+  // ── 小步骤。标注的锚点正落在所说的东西上（页面会把编号圆点画在它右上方）
+  const Y = FT + 0.2;
+  const onRow = (r, b) => [xb(b), FT + 0.26, ZR[r]];
+  const tongueAt = (r, b) => [clamp(xb(b), -W / 2 + 2.6, W / 2 - 2.6), Y, ZR[r] + LA];
+  const capAt = (r, b) => [clamp(xb(b), -W / 2 + 4.3, W / 2 - 4.3), Y, ZR[r] + LB];
+  const zA = (b) => [zxA(b), FT + 0.26, ZR[1]], dA = (b) => [zxA(b), FT + 0.26, ZDEST];
+  const cellAt = (i, bz = 0) => [XBUF + CW * (i + 0.5), FT + 0.24, ZSRC + bz];
+  const srcAt = (k, bz = 0) => [XSL + k * SLW, FT + 0.2, ZSRC + bz];
+  const lsAt = (x, bz = 0) => [x, Y, ZLS + bz], brd = (x, bz = 0) => [x, Y, ZBRD + bz];
+  const calcAt = (c) => [c[0], Y, c[1]];
+  const VZ = (z0, z1, x0 = -10.2, x1 = 10.2) => [x0, z0, x1, z1, 1];   // 取景：[x0, z0, x1, z1, 高]
+  const LEFTOVER = ['leftover = 32768 − 1200 = 31568', 13200], AVAIL = ['avail = 31568 − 7 = 31561', 13200];
   const BUF1 = ['', '', '', '', '23', '00', ''], BUF2 = ['', '', '', '', '23', '00', '01'], BUF3 = ['3a', 'ff', 'a5', '5b', '23', '00', '01'];
-  const A3 = { ...A1, zh: 1, end: true, type: 1, buf: BUF3 };                            // 交出去的几步
-  const PALE = K.shade(color, 1.75);
-  const FIRST = [30768, 32768], C_FIRST = ['FIRST：头 7 + 数据 1993', 31768, PALE];
-  const B0 = { mode: 'B' };
+  const C3 = [-1.5, 0, ['leftover 31568 对头的 7：不小于', '→ 放得下头，不换块']];
+  const C4 = [-1.5, 0, ['left 35 对 avail 31561：left 小', '→ fragment_length = 35']];
+  const C5 = [-5.8, ZBRD + 1.2, ['35 对 35：相等 → end = true', 'begin、end 都为真 → FULL']];
+  const C6 = [-6.2, 0, ['长度 35 = 0x0023', '低位 23 进 [4]，高位 00 进 [5]']];
+  const C7 = [-6.2, 0, ['type = FULL，编号是 1', '→ buf[6] = 01']];
+  const C8 = [3.2, 0, ['crc32c( 类型 01 + 数据 35 字节 )', '→ 0x8a315c91']];
+  const C9 = [3.2, 0, ['循环右移 15 位，再加 0xa282ead8', '0x8a315c91 → 0x5ba5ff3a']];
+  const A0 = { bo: [0, 1200], ptr: 0, left: 'left = 35', begin: true };
+  const A4 = { ...A0, zg: 1, zgd: 1, brd: 2, fl: 35 };
+  const A5 = { ...A4, brd: 3, end: true, type: 1 };                    // 类型定了以后、写进文件以前
+  const A10 = { ...A5, buf: BUF3 };                                    // 头造好以后
+  const A13 = { ...A0, brd: 3, fl: 35, end: true, type: 1, buf: BUF3, dv: 1, zh: 1, zd: 1, piece: [[1200, 1242]] };   // Flush 以后
+  const FIRST = [30768, 32768], MID = [0, 32768];
+  const B0 = { mode: 'B', brd: 3 };
+  const C17 = [5.9, ZR[0] + LB + 1.16, ['left 40000 对 avail 1993：放不完', '→ 这一段写 1993，后面还有 → FIRST']];
+  const C19 = [5.9, ZR[0] + (LA + LB) / 2, ['leftover = 32768 − 32768 = 0', '0 对 7：小于 → 换新块，没有空隙要补']];
+  const C20 = [0.3, ZR[1] + LB + 1.16, ['left 38007 对 avail 32761：还是放不完', '→ 写 32761，不是头也不是尾 → MIDDLE']];
+  const C24 = [-1.2, ZDEST + 1.25, ['leftover = 32768 − 32765 = 3', '3 对 7：小于 → 补 3 个 0，换新块']];
   const steps = [
-    { title: '进来一条 35 字节的记录',
-      text: 'DBImpl 把合并好的批次原样交给 AddRecord：12 字节的批次头（起始序号 101、条数 3），后面是 kiwi、fig、lime 三条，一共 12 + 8 + 7 + 8 = 35 字节。ptr 指着还没写出去的第一个字节，left 是还剩多少没写，begin 记着“接下来这一段是不是第一段”。',
+    { title: '一条 35 字节的记录进来',
+      text: 'AddRecord 拿到合并好的批次（打包在一起的几条写入）：12 字节的批次头，记着起始序号 101 和条数 3，后面是 kiwi、fig、lime 三条，一共 35 字节。序号是每条写入领到的先后编号。日志文件按 32768 字节一块来排，Writer 自己只记一个数 block_offset_：当前块已经写到哪，这里是 1200。进门先设三个局部变量：ptr 指着还没写出去的第一个字节，left 是还剩多少没写，begin 记着“接下来这一段是不是第一段”。',
       code: ['db/log_writer.cc', 34, 42],
-      state: { ...A0 },
+      view: VZ(-6.4, 4.1),
+      state: { ...A0, hot: ['left', 'begin'] },
       notes: [
-        { at: sliceAt(12), title: '要写的内容', text: '一条 Put 占：类型 1 + 键长 1 + 键 + 值长 1 + 值。kiwi 和 lime 各 8 字节，fig 7 字节。日志不管里面是什么，只当它是 35 个字节。' },
-        { at: tongueAt(0, 1200), title: 'block_offset_', text: 'Writer 自己只记这一个数：当前块里已经写到哪。这里假设 000041.log 的当前块已经写了 1200 字节。' },
-        { at: onRow(0, 20480, 0.14), title: '一块 32768 字节', text: '日志文件按固定大小切块。这一条按真实比例画，35 字节在上面只有头发丝宽，所以前面另画了一条放大的。' },
+        { at: srcAt(0.5), title: '要写的内容', text: '一条 Put 占：类型 1 + 键长 1 + 键 + 值长 1 + 值，所以 kiwi、lime 各 8 字节，fig 7 字节。日志不管里面是什么，只当它是 35 个字节。' },
+        { at: onRow(0, 20480), title: '为什么切成块', text: '照 doc/log_format.md 的说法：文件中间坏了一段时，读的一方直接跳到下一个块边界接着读，不用猜下一条记录从哪里开始。' },
+        { at: [XCAP, Y, ZR[1] + ZBK], title: '下面是放大', text: '上面那条按真实比例画，35 字节在上面只有头发丝宽。所以把 1200 附近单独放大成下面这条，一格是 1 个字节。' },
       ] },
     { title: '这一块还剩多少',
-      text: '循环的每一圈先算 leftover：块的大小 32768 减去已经写到的位置 1200，还剩 31568 字节。橙色半透明的那一段就是它。',
+      text: '循环的每一圈先算 leftover：块的大小 32768 减去已经写到的位置 1200，还剩 31568 字节。橙色半透明的那一段就是它，从 block_offset_ 一直到块尾；放大条上只画得下 1200 后面的几十个字节。',
       code: ['db/log_writer.cc', 44, 45],
+      view: VZ(-5.6, -0.6),
       state: { ...A0, free: [0, 1200, 0], cap: { 0: LEFTOVER }, zf: 1200 },
       notes: [
-        { at: capAt(0, 16984), title: 'leftover', text: '当前块里还空着的字节数，从 block_offset_ 一直到块尾。' },
-        { at: [zxA(1222), FT + 0.16, ZR[1] + ZD / 2], title: '放大条上也是', text: '从 1200 往后全空着。放大条只画得下 1200 附近这几十个字节，右端还远没到块尾。' },
+        { at: capAt(0, 13200), title: 'leftover', text: '当前块里还空着的字节数。' },
+        { at: zA(1225), title: '放大条上也是', text: '从 1200 往后全空着，右端还远没到块尾。' },
       ] },
     { title: '够放 7 字节的头吗',
-      text: '每一段前面都要有 7 字节的头。要是块尾剩下的地方连一个头都放不下，就得换新块（最后一步演这个）。现在剩 31568，够，if 不成立，整段跳过。',
+      text: '每一段前面都要有 7 字节的头：校验和 4 + 长度 2 + 类型 1。要是块尾剩下的地方连一个头都放不下，就得换新块——最后那个假设的例子演这个。现在剩 31568，够，if 不成立，整段跳过。',
       code: ['db/log_writer.cc', 46, 46],
-      state: { ...A0, free: [0, 1200, 0], cap: { 0: LEFTOVER }, zf: 1200, zg: 1, say: ['leftover < kHeaderSize ？  31568 < 7 不成立', '放得下 7 字节的头 → 不换块'] },
+      view: VZ(-5.6, 0.8, -10.2, 2.6),
+      state: { ...A0, free: [0, 1200, 0], cap: { 0: LEFTOVER }, zf: 1200, zg: 1, calc: C3 },
       notes: [
-        { at: calcAt, title: '比的是这两个数', text: 'kHeaderSize = 4 + 2 + 1 = 7：校验和 4 字节、长度 2 字节、类型 1 字节。' },
+        { at: calcAt(C3), title: '比的是这两个数', text: 'kHeaderSize = 4 + 2 + 1 = 7，一个头的大小。' },
         { at: zA(1203.5), title: '头将来放这里', text: '放大条上半透明的三格（4 + 2 + 1）是头的位置，现在还没写。' },
       ] },
     { title: '这一段能放多少',
-      text: 'avail 是扣掉头以后，这一块还能装的数据：31568 − 7 = 31561。fragment_length 是这一段实际写多少：left 和 avail 里小的那个。35 比 31561 小得多，所以整条一次写完，fragment_length = 35。',
+      text: 'avail 是扣掉头以后这一块还能装的数据：31568 − 7 = 31561，橙色那一段让出了头的 7 格。fragment_length 是这一段实际写多少：left 和 avail 里小的那个。35 比 31561 小得多，整条一次写完，fragment_length = 35。放大条上多出来的那条半透明白条，就是这 35 字节将来的位置。',
       code: ['db/log_writer.cc', 59, 60],
-      state: { ...A1, zg: 1, say: ['fragment_length = min( left 35 , avail 31561 ) = 35', '整条都放得下：这一段就是全部'] },
+      view: VZ(-3.3, 4.1, -10.2, 5.5),
+      state: { ...A4, free: [0, 1200, 1], cap: { 0: AVAIL }, zf: 1207, calc: C4, hot: ['fl'] },
       notes: [
-        { at: zA(1203.5), title: '先留出头', text: '橙色那一段让出了头的 7 格，从 1207 起才是能放数据的地方。' },
-        { at: capAt(0, 16984), title: 'avail', text: '扣掉头以后，这一块还能装 31561 字节数据。' },
-        { at: brd(-1.7, 5.4), title: 'fragment_length', text: '这一圈要写出去的数据字节数。' },
+        { at: capAt(0, 13200), title: 'avail', text: '扣掉头以后，这一块还能装 31561 字节数据。' },
+        { at: calcAt(C4), title: '取小的那个', text: '比的是橙边牌子上的 left 和刚算出的 avail。' },
+        { at: brd(BX.fl), title: 'fragment_length', text: '这一圈要写出去的数据字节数，新出现的牌子。' },
       ] },
     { title: '定类型：FULL',
-      text: 'end 的意思是“写完这一段，这条记录就没有剩的了”：left 等于 fragment_length，为真。begin 也为真——第一段同时就是最后一段，说明整条记录没被切开，类型是 FULL。另外三种留给被切开的记录：FIRST、MIDDLE、LAST。',
+      text: 'end 的意思是“写完这一段，这条记录就没有剩的了”：left 等于 fragment_length，为真。begin 也为真——第一段同时就是最后一段，整条记录没被切开，类型是 FULL。另外三种留给被切开的记录：FIRST、MIDDLE、LAST，例二里会用到。',
       code: ['db/log_writer.cc', 62, 65],
-      state: { ...A2, say: ['end = ( left == fragment_length ) = ( 35 == 35 ) = true', 'begin 和 end 都为真 → type = FULL'] },
+      view: VZ(0.6, ZBRD + 2.0),
+      state: { ...A5, calc: C5, hot: ['end', 'type'] },
       notes: [
-        { at: brd(-5.8, 2.5), title: 'end', text: '刚算出来：这一段写完就结束。' },
-        { at: brd(lampX(1), 1.7), title: 'type', text: '四块灯里亮的那块就是 type 现在的值。' },
+        { at: brd(BX.end), title: 'end', text: '刚算出来：这一段写完就结束。' },
+        { at: brd(lampX(1)), title: 'type', text: '四块灯里亮的那块就是 type 现在的值。' },
       ] },
     { title: '造头：先填长度',
-      text: 'EmitPhysicalRecord 在栈上开一个 7 字节的数组 buf。长度占第 4、5 两格，低位在前：35 是 0x0023，所以 buf[4] = 23，buf[5] = 00。两个字节最多表示 65535，而一段最长也就 32768 − 7 = 32761，装得下。',
+      text: 'EmitPhysicalRecord 在栈上开一个 7 字节的数组 buf，就是现在才出现的这 7 个格子。长度占第 4、5 两格，低位在前：35 是 0x0023，所以 buf[4] = 23，buf[5] = 00。两个字节最多表示 65535，而一段最长是 32768 − 7 = 32761，装得下。',
       code: ['db/log_writer.cc', 84, 90],
-      state: { ...A2, buf: BUF1, say: ['length = 35 = 0x0023', 'buf[4] = 低 8 位 23      buf[5] = 高 8 位 00'] },
+      view: VZ(-0.8, 3.2, -10.2, -1.6),
+      state: { ...A5, buf: BUF1, lit: [4, 5], calc: C6 },
       notes: [
         { at: cellAt(4.5), title: '长度 2 字节', text: '格子里印的是十六进制。读的一方先读这两格，才知道后面的数据有多长。' },
         { at: cellAt(1.5), title: '前 4 格还空着', text: '校验和要等类型和数据都定了才能算，所以最后填。' },
       ] },
     { title: '再填类型',
-      text: '第 6 格放类型，一个字节。FULL 的编号是 1。编号 0 特意空着不用：预先分配出来的文件里是一片 0，读到类型 0 就知道那里不是真记录。',
+      text: '第 6 格放类型，一个字节。FULL 的编号是 1（FIRST 是 2，MIDDLE 是 3，LAST 是 4）。编号 0 特意空着不用：预先分配出来的文件里是一片 0，读到类型 0 就知道那里不是真记录。',
       code: ['db/log_writer.cc', 91, 91],
-      state: { ...A2, buf: BUF2, say: ['buf[6] = type', 'FULL = 1（FIRST = 2，MIDDLE = 3，LAST = 4）'] },
+      view: VZ(-0.8, 3.2, -10.2, -1.6),
+      state: { ...A5, buf: BUF2, lit: [6], calc: C7 },
       notes: [
-        { at: cellAt(6.5), title: '类型 1 字节', text: '读的一方靠它知道这一段是整条，还是某条记录的头、中、尾。' },
+        { at: cellAt(6), title: '类型 1 字节', text: '读的一方靠它知道这一段是整条，还是某条记录的头、中、尾。' },
       ] },
     { title: '算校验和：连类型一起',
-      text: '校验和用 crc32c，算的范围是“类型那 1 个字节 + 35 字节数据”（描金边的两处），得到 0x8a315c91。把类型算进去，读的时候类型坏了也查得出来；类型又正好紧挨在数据前面，读的一方对文件里连着的 1 + 35 个字节算一遍就能核对。四种类型各自的 crc 在造 Writer 时已经算好存着，这里接着数据往下算就行。',
+      text: '校验和用 crc32c，算的范围是“类型那 1 个字节 + 35 字节数据”，就是套着橙边的两处。结果 0x8a315c91 先放在局部变量 crc 里（新出现的那块牌子）。把类型也算进去，读的时候类型坏了同样查得出来；类型又紧挨在数据前面，读的一方对文件里连着的 1 + 35 个字节算一遍就能核对。长度那两格不在范围里。',
       code: ['db/log_writer.cc', 93, 94],
-      state: { ...A2, buf: BUF2, hi: 1, say: ['crc32c( 类型 01 + 数据 35 字节 )', '= 0x8a315c91'] },
+      view: VZ(-0.8, 3.2, -5.0, 8.8),
+      state: { ...A5, buf: BUF2, lit: [6], hi: 1, crc: 'crc = 0x8a315c91', calc: C8, hot: ['crc'] },
       notes: [
-        { at: cellAt(6.5), title: '类型也在里面', text: 'type_crc_[t] 是“只有类型这一个字节”的 crc，构造函数里对每种类型预先算好。' },
-        { at: sliceAt(12), title: '35 字节数据', text: 'Extend 从类型的 crc 接着往下算这 35 个字节，结果等于对 36 个字节一起算。' },
-        { at: cellAt(4.5), title: '长度不在里面', text: '长度那两格没有被校验和盖住，读的时候另外检查它有没有超出块的范围。' },
+        { at: cellAt(6), title: '类型也在里面', text: 'type_crc_[t] 是“只有类型这一个字节”的 crc，造 Writer 时对每种类型预先算好。' },
+        { at: srcAt(0.55), title: '35 字节数据', text: 'Extend 从类型的 crc 接着往下算这 35 个字节，结果等于对 36 个字节一起算。' },
+        { at: lsAt(4.75), title: 'crc', text: '算出来的 32 位数，先放在这个变量里，还没进 buf。' },
       ] },
-    { title: 'Mask 一下再写进头',
-      text: '算出来的值不直接存，先做一次 Mask：32 位循环右移 15 位，再加上常数 0xa282ead8，得到 0x5ba5ff3a，低位在前写进 buf[0..3]。源码注释给的理由：对一段本身就含有 crc 的数据再算 crc 会出问题，所以凡是要存进文件的 crc 都先变个样。读的时候用 Unmask 变回去再比。',
-      code: ['db/log_writer.cc', 95, 96],
-      state: { ...A2, buf: BUF3, say: ['Mask：右移 15 位（循环）再加 0xa282ead8 → 0x5ba5ff3a', '低位在前写进 buf[0..3]：3a ff a5 5b'] },
+    { title: 'Mask：变个样再存',
+      text: '算出来的值不直接存。Mask 把这 32 位循环右移 15 位，再加上常数 0xa282ead8，crc 从 0x8a315c91 变成 0x5ba5ff3a。源码注释只给了一句理由：对一段本身含有 crc 的数据再算 crc “有问题”，所以凡是要存进文件的 crc 都先变个样；具体是什么问题，注释没有展开。读的时候用 Unmask 变回去再比。',
+      code: ['db/log_writer.cc', 95, 95],
+      view: VZ(-0.8, 3.2, -5.0, 8.8),
+      state: { ...A5, buf: BUF2, crc: 'crc = 0x5ba5ff3a', calc: C9, hot: ['crc'] },
       notes: [
-        { at: cellAt(1.5), title: '校验和 4 字节', text: '0x5ba5ff3a 拆成 3a ff a5 5b。头的 7 个字节到这里全填好了。' },
+        { at: lsAt(4.75), title: 'crc 变了', text: '同一个变量，值从 0x8a315c91 换成了 0x5ba5ff3a。' },
       ] },
-    { title: '先把头交出去',
-      text: 'buf 填满了。第一次 Append 只交这 7 个字节，接在文件末尾，也就是当前块的 1200–1206。Writer 自己不碰磁盘，字节都交给 dest_ 这个文件对象。',
+    { title: '把校验和写进头',
+      text: 'EncodeFixed32 把 crc 的 4 个字节低位在前写进 buf[0..3]：0x5ba5ff3a 拆成 3a ff a5 5b。到这里头的 7 个字节全填好了：校验和 4、长度 2、类型 1。',
+      code: ['db/log_writer.cc', 96, 96],
+      view: VZ(0.6, 3.2, -10.2, 7.0),
+      state: { ...A10, lit: [0, 1, 2, 3], crc: 'crc = 0x5ba5ff3a' },
+      notes: [
+        { at: cellAt(1.5), title: '校验和 4 字节', text: '最低的字节 3a 在最前面，最高的 5b 在最后。' },
+      ] },
+    { title: '先把头交给 dest_',
+      text: 'Writer 自己不碰磁盘，字节都交给它手里的文件对象 dest_，就是新出现的深灰托盘。第一次 Append 只交 buf 这 7 个字节。默认的文件对象先把收到的字节存在自己的缓冲里，还没有进文件——所以上面文件那条里，头的位置仍是半透明的。',
       code: ['db/log_writer.cc', 98, 99],
-      state: { ...A3, piece: [[1200, 1207]] },
+      view: VZ(-2.9, 3.1, -10.2, -0.5),
+      state: { ...A10, dv: 1, dh: 1 },
       notes: [
-        { at: zA(1203.5), title: '头落在文件里', text: '三道色和 buf 的格子一一对应：校验和 4、长度 2、类型 1。' },
-        { at: [zxA(1207) + 0.65, FT + 0.1, ZR[1] + ZLA - SG / 2], title: '1207', text: '头占 1200–1206，数据要从 1207 开始。' },
+        { at: dA(1203.5), title: '头到了 dest_ 手里', text: '三道色和 buf 的格子一一对应：校验和 4、长度 2、类型 1。' },
+        { at: zA(1203.5), title: '文件里还没有', text: '半透明：这 7 个字节还在缓冲里。' },
       ] },
-    { title: '再交数据，然后 Flush',
-      text: '第二次 Append 把 35 字节的数据原样交出去，落在 1207–1241。头和数据分两次交，数据直接从调用方那块内存拿，不用先和头拼到一起。随后 Flush：让文件对象把自己攒着的缓冲交给操作系统。这不等于落盘——要不要等磁盘写完（Sync）由调用方决定，这次三个 Put 都没要求。',
-      code: ['db/log_writer.cc', 100, 104],
-      state: { ...A3, zd: 1, piece: [[1200, 1242]], flush: 1 },
+    { title: '再交数据',
+      text: '第二次 Append 把 35 字节的数据原样交出去，排在头的后面。头和数据分两次交，数据直接从调用方那块内存拿，没有先和头拼到一起。现在 dest_ 的缓冲里是完整的一条记录：7 + 35 = 42 字节。',
+      code: ['db/log_writer.cc', 100, 101],
+      view: VZ(-2.9, 2.4, -8.0, 9.4),
+      state: { ...A10, dv: 1, dh: 1, dd: 1 },
       notes: [
-        { at: [zxA(1224.5), FT + 0.26, ZR[1] + ZD / 2], title: '数据原样进去', text: '日志里的一条记录 = 7 字节的头 + 原样的数据，没有别的。' },
-        { at: [6.9 - 3.1, FT + 0.1, ZR[1] + ZLB - SG / 2], title: 'Flush', text: '每写一段都 Flush 一次：字节到了操作系统手里，进程自己崩了也不会丢（整机断电另说）。' },
-        { at: onRow(0, 1242), title: '按比例只有这么点', text: '同一条记录在按真实比例的块上只有头发丝宽，就压在套环底下。' },
+        { at: dA(1224.5), title: '数据原样进去', text: '日志不改数据的内容，也不压缩。' },
+      ] },
+    { title: 'Flush：缓冲交给系统',
+      text: 'Flush 让 dest_ 把缓冲里的 42 字节交给操作系统，它们这才成了文件 000041.log 的内容：头在 1200–1206，数据在 1207–1241。这还不等于落盘：要不要等数据真正写到磁盘上再返回（sync），由调用方 DBImpl 决定，它只看队首 A 自己有没有要求 sync，而 A 没要求，所以这次不等。',
+      code: ['db/log_writer.cc', 102, 104],
+      view: VZ(-5.6, 0.5),
+      state: { ...A13, flush: 1 },
+      notes: [
+        { at: zA(1215), title: '日志里的一条记录', text: '就是 7 字节的头 + 原样的数据，一共 42 字节，没有别的。' },
+        { at: dA(1215), title: '缓冲空了', text: 'dest_ 手里不再留着这条记录的字节。每写出一段，都会这样 Flush 一次。' },
+        { at: onRow(0, 1242), title: '按真实比例', text: '同一条记录在上面那条只有头发丝宽，压在套环底下。' },
       ] },
     { title: '记下写到哪了',
-      text: 'block_offset_ 加上 7 + 35 = 42，变成 1242：下一条记录从这里接着写。回到 AddRecord，ptr 往后挪 35，left 减到 0，循环结束，这条记录写完了。',
+      text: 'block_offset_ 加上 7 + 35 = 42，从 1200 变成 1242：下一条记录从这里接着写。放大条上套环挪了 42 格；上面按真实比例的那条上，它几乎没动。',
       code: ['db/log_writer.cc', 106, 106],
-      state: { ...A0, fl: 35, end: true, type: 1, buf: BUF3, bo: [0, 1242], zbo: 1242, zh: 1, zd: 1, piece: [[1200, 1242]], ptr: 1, left: 'left = 0', begin: false },
+      view: VZ(-5.6, 0.5),
+      state: { ...A13, bo: [0, 1242], zbo: 1242 },
       notes: [
-        { at: zA(1242), title: '套环挪了 42 格', text: '放大条上看得清：从 1200 挪到 1242。上面按比例的那条上它几乎没动。' },
-        { at: tongueAt(0, 1242), title: 'block_offset_ = 1242', text: '只增不减；它只在块里计数，到了块尾才归零。' },
-        { at: sliceAt(35), title: 'ptr 到头了', text: 'left = 0，do…while 的条件不成立，退出。' },
+        { at: zA(1242), title: '套环挪了 42 格', text: '从 1200 挪到 1242，正好停在这条记录后面。' },
+        { at: tongueAt(0, 1242), title: 'block_offset_ = 1242', text: '它只在块里计数：每写一段往上加，换块时归零。' },
       ] },
-    { title: '另一个例子：一条大记录',
-      text: '换一个场面（和上面那条无关）：要写的记录有 40000 字节，而当前块已经写到 30768，只剩 2000。扣掉头，avail = 1993，比 left 小，所以这一段只能写 1993 字节。end 为假（后面还有），begin 为真 → 类型是 FIRST：一条被切开的记录的第一段。',
+    { title: '回到循环，写完了',
+      text: '回到 AddRecord：ptr 往后挪 35，left 减到 0，begin 改成假（要是还有下一段，它就不再是第一段）。循环条件 left > 0 不成立，退出。这条记录写完了。',
+      code: ['db/log_writer.cc', 75, 78],
+      view: VZ(0.6, 4.1),
+      state: { ...A13, bo: [0, 1242], zbo: 1242, ptr: 1, left: 'left = 0', begin: false, hot: ['left', 'begin'] },
+      notes: [
+        { at: srcAt(1), title: 'ptr 到头了', text: '35 个字节都交出去了。' },
+        { at: lsAt(XSL + SLW - 3.2), title: 'left = 0', text: 'do…while 的条件不成立，退出循环。' },
+        { at: brd(BX.begin), title: 'begin = false', text: '每一圈末尾都会把它改成假；这次没有下一圈，用不上了。' },
+      ] },
+    { title: '换一个例子：大记录',
+      text: '换一个场面，和上面那一批无关：另举一条 40000 字节的记录，而当前块已经写到 30768，只剩 2000 字节。记录的内容没有给，所以下面只看长度怎么切。开头和例一一样：ptr 在最前面，left = 40000，begin 为真。',
+      code: ['db/log_writer.cc', 34, 42],
+      state: { mode: 'B', brd: 1, bo: [0, 30768], ptr: 0, left: 'left = 40000', begin: true, hot: ['left', 'begin'] },
+      notes: [
+        { at: [-3.3, Y, ZBAN], title: '换了例子', text: '最后面的横幅写着现在演的是哪个例子。这条大记录不在全局示例数据里，是为了演“放不下”另举的。' },
+        { at: onRow(0, 31768), title: '块里只剩 2000', text: '这一块已经写到 30768。' },
+        { at: srcAt(0.5, BZ), title: '40000 字节', text: '比一整块（32768）还大，一块装不下，要切开。' },
+      ] },
+    { title: '第一圈：只放得下一截',
+      text: 'leftover = 32768 − 30768 = 2000，不小于 7，不换块。扣掉头，avail = 1993，比 left 小，所以这一段只能写 1993 字节：fragment_length = 1993。写完还有剩，end 为假；begin 为真 → 类型是 FIRST，一条被切开的记录的第一段。这几个结果下一步在最前面那排牌子上看得到。',
       code: ['db/log_writer.cc', 59, 67],
-      state: { ...B0, bo: [0, 30768], free: [0, 30768, 1], cap: { 0: ['avail = 2000 − 7 = 1993，比 left 小', 31768] }, ptr: 0, left: 'left = 40000', begin: true, end: false, fl: 1993, type: 2 },
+      view: VZ(-5.6, -0.7, 0.5, 10.2),
+      state: { ...B0, bo: [0, 30768], free: [0, 30768, 1], cap: { 0: ['avail = 2000 − 7 = 1993', 31768] }, calc: C17, ptr: 0, left: 'left = 40000', begin: true, end: false, fl: 1993, type: 2, hot: ['end', 'fl', 'type'] },
       notes: [
-        { at: onRow(0, 31900, 0.2), title: '只剩这么一截', text: '墨色是留给头的 7 字节（画宽了），橙色是 avail：1993 字节。' },
-        { at: brd(-5.8, 2.5), title: 'end = false', text: 'left 是 40000，fragment_length 是 1993，不相等：写完这一段还没完。' },
-        { at: brd(lampX(2), 1.7), title: 'FIRST', text: 'begin 为真、end 为假。' },
+        { at: [xb(30768) + HW / 2, FT + 0.2, ZR[0]], title: '先让出头', text: '墨色这一小块是留给头的 7 字节。按真实比例它细得看不见，这里画宽了。' },
+        { at: onRow(0, 32000), title: 'avail', text: '橙色这一截：1993 字节，能放数据的就这么多。' },
+        { at: calcAt(C17), title: 'FIRST', text: 'begin 为真、end 为假。' },
       ] },
-    { title: '写出 FIRST，这一块满了',
-      text: '和刚才一样造头、交头、交数据：头里的长度是 1993（c9 07），类型是 2，校验和只管这一段。block_offset_ 变成 30768 + 7 + 1993 = 32768，正好到块尾。回到循环：ptr 往后挪 1993，left 剩 38007，begin 改成假——后面的段都不再是第一段。left 还大于 0，再来一圈。',
-      code: ['db/log_writer.cc', 74, 78],
-      state: { ...B0, bo: [0, 32768], piece: [FIRST], cap: { 0: ['FIRST：头 7 + 数据 1993，这一块满了', 31768, PALE] }, ptr: 1993 / 40000, done: 1, left: 'left = 38007', begin: false, end: false, fl: 1993, type: 2, buf: ['··', '··', '··', '··', 'c9', '07', '02'] },
+    { title: '写出 FIRST，块满了',
+      text: '和例一一样造头、交给 dest_、Flush，只是头里的长度是 1993（c9 07）、类型是 2，校验和只管这一段。block_offset_ 变成 30768 + 7 + 1993 = 32768，正好到块尾。回到循环：ptr 往后挪 1993，left 剩 38007，begin 改成假。left 还大于 0，再来一圈。',
+      code: ['db/log_writer.cc', 74, 77],
+      state: { ...B0, bo: [0, 32768], piece: [FIRST], cap: { 0: ['FIRST：头 7 + 数据 1993，这一块满了', 31768, PALE] }, ptr: 1993 / 40000, done: 1, left: 'left = 38007', begin: false, end: false, fl: 1993, type: 2, buf: ['··', '··', '··', '··', 'c9', '07', '02'], hot: ['left', 'begin'] },
       notes: [
         { at: onRow(0, 31768), title: '第一段', text: '每一段都是一条完整的物理记录：自己的头、自己的校验和。' },
-        { at: [XSL + SLW * 1993 / 40000, FT + 0.3, ZSRC - SRCD / 2], title: 'ptr 挪了 1993', text: '红色是已经写出去的部分，后面还有 38007 字节。' },
-        { at: cellAt(1.5), title: '校验和画成 ··', text: '这条记录的内容是随便举的，算不出真的校验和，所以没印数。' },
+        { at: srcAt(1993 / 40000, BZ), title: 'ptr 挪了 1993', text: '红色是已经写出去的部分，后面还有 38007 字节。' },
+        { at: cellAt(1.5, BZ), title: '校验和印成 ··', text: '这条记录的内容是另举的，没有给，算不出真的校验和。' },
       ] },
     { title: '第二圈：换新块',
-      text: '又算 leftover：32768 − 32768 = 0，小于 7，进到换块的分支。leftover 是 0，没有空隙要填，直接把 block_offset_ 归零。Writer 并不真的“翻页”：文件照样往后追加，只是它自己的计数从 0 重新数，文件里新的一块就从这里开始。',
+      text: '又算 leftover：32768 − 32768 = 0，小于 7，进到换块的分支。leftover 是 0，没有空隙要补，直接把 block_offset_ 归零。Writer 并不真的“翻页”：文件照样往后追加，只是它自己的计数从 0 重新数，新的一块就从这里开始。',
       code: ['db/log_writer.cc', 44, 54],
-      state: { ...B0, rows: 2, bo: [1, 0], piece: [FIRST], cap: { 0: ['leftover = 0，小于 7 → 换新块', 31768] }, ptr: 1993 / 40000, done: 1, left: 'left = 38007', begin: false },
+      view: VZ(-5.6, -0.2),
+      state: { ...B0, rows: 2, bo: [1, 0], piece: [FIRST], calc: C19, ptr: 1993 / 40000, done: 1, left: 'left = 38007', begin: false, buf: [] },
       notes: [
         { at: tongueAt(1, 0), title: 'block_offset_ = 0', text: '套环跳到下一块的开头。两块在文件里首尾相接，这里折成两行画。' },
-        { at: capAt(0, 31768), title: 'leftover = 0', text: '上一段正好写到块尾，所以这次不用补 0。' },
+        { at: calcAt(C19), title: 'leftover = 0', text: '上一段正好写到块尾，所以这次不用补 0。' },
       ] },
     { title: '整块都装不完：MIDDLE',
-      text: '新块是空的，avail = 32768 − 0 − 7 = 32761，可 left 还有 38007，这一段只能写 32761，正好占满整块。begin 为假，end 也为假 → MIDDLE：既不是第一段也不是最后一段。写出去之后 block_offset_ 又到了 32768，left 剩 5246。',
+      text: '新块是空的，avail = 32768 − 0 − 7 = 32761，可 left 还有 38007，这一段只能写 32761，要占满整块。begin 为假，end 也为假 → MIDDLE：既不是第一段也不是最后一段。',
       code: ['db/log_writer.cc', 59, 72],
-      state: { ...B0, rows: 2, bo: [1, 32768], piece: [FIRST, [0, 32768]], cap: { 0: C_FIRST, 1: ['MIDDLE：头 7 + 数据 32761，占满整块', 16384, PALE] }, ptr: 34754 / 40000, done: 2, left: 'left = 5246', begin: false, end: false, fl: 32761, type: 3, buf: ['··', '··', '··', '··', 'f9', '7f', '03'] },
+      view: VZ(-3.4, 2.3),
+      state: { ...B0, rows: 2, bo: [1, 0], piece: [FIRST], free: [1, 0, 1], cap: { 1: ['avail = 32768 − 0 − 7 = 32761', 16384] }, calc: C20, ptr: 1993 / 40000, done: 1, left: 'left = 38007', begin: false, end: false, fl: 32761, type: 3, buf: [], hot: ['end', 'fl', 'type'] },
+      notes: [
+        { at: capAt(1, 16384), title: 'avail', text: '整块除了头的 7 字节，全是能放数据的地方。' },
+        { at: calcAt(C20), title: 'MIDDLE', text: 'begin 和 end 都为假。记录再长，中间也只是更多的 MIDDLE。' },
+      ] },
+    { title: '写出 MIDDLE',
+      text: '照样造头、交出去、Flush：头里的长度是 32761（f9 7f），类型是 3。写完 block_offset_ 又到了 32768，ptr 再挪 32761，left 剩 5246，还大于 0，再来一圈。',
+      code: ['db/log_writer.cc', 74, 77],
+      state: { ...B0, rows: 2, bo: [1, 32768], piece: [FIRST, MID], ptr: 34754 / 40000, done: 2, left: 'left = 5246', begin: false, end: false, fl: 32761, type: 3, buf: ['··', '··', '··', '··', 'f9', '7f', '03'], hot: ['left'] },
       notes: [
         { at: onRow(1, 12000), title: '中间的一段', text: '一段最多 32761 字节，长度用两个字节存，装得下（0x7ff9 → f9 7f）。' },
-        { at: brd(lampX(3), 1.7), title: 'MIDDLE', text: 'begin 和 end 都为假。记录再长，中间也只是更多的 MIDDLE。' },
+        { at: lsAt(XSL + SLW * 34754 / 40000 - 3.2, BZ), title: 'left = 5246', text: '40000 − 1993 − 32761。' },
       ] },
     { title: '第三圈：收尾的 LAST',
-      text: '照此类推：leftover 又是 0，再换一块；avail = 32761，left 只剩 5246，放得下，fragment_length = 5246，end 为真 → LAST。写完 block_offset_ = 7 + 5246 = 5253，left = 0，循环结束。一条 40000 字节的记录变成了三段，读的时候按 FIRST → MIDDLE → LAST 拼回去。',
+      text: '照此类推：leftover 又是 0，再换一块；avail = 32761，left 只剩 5246，放得下，fragment_length = 5246，end 为真 → LAST。写完 block_offset_ = 7 + 5246 = 5253，left = 0，循环结束。一条 40000 字节的记录变成了三段，每段有自己的头和校验和；读的时候按 FIRST → MIDDLE → LAST 拼回去。',
       code: ['db/log_writer.cc', 68, 78],
-      state: { ...B0, rows: 3, bo: [2, 5253], piece: [FIRST, [0, 32768], [0, 5253]], cap: { 0: C_FIRST, 1: ['MIDDLE：头 7 + 数据 32761', 16384, PALE], 2: ['LAST：头 7 + 数据 5246', 17700, PALE] }, ptr: 1, done: 3, left: 'left = 0', begin: false, end: true, fl: 5246, type: 4, buf: ['··', '··', '··', '··', '7e', '14', '04'] },
+      state: { ...B0, rows: 3, bo: [2, 5253], piece: [FIRST, MID, [0, 5253]], cap: { 2: ['LAST：头 7 + 数据 5246', 17700, PALE] }, ptr: 1, done: 3, left: 'left = 0', begin: false, end: true, fl: 5246, type: 4, buf: ['··', '··', '··', '··', '7e', '14', '04'], hot: ['left', 'end', 'fl', 'type'] },
       notes: [
         { at: onRow(2, 2626), title: '最后一段', text: '1993 + 32761 + 5246 = 40000。三个头一共多占了 21 字节。' },
-        { at: tongueAt(2, 5253), title: '后面接着写', text: '下一条记录从 5253 开始，不会另起一块。' },
-        { at: brd(lampX(4), 1.7), title: 'LAST', text: 'begin 为假、end 为真。' },
+        { at: tongueAt(2, 5253), title: '后面接着写', text: '下一条记录从 5253 接着写，还在这一块里。' },
+        { at: brd(lampX(4), BZ), title: 'LAST', text: 'begin 为假、end 为真。' },
       ] },
-    { title: '边角：块尾不到 7 字节',
-      text: '再看一个边角（又是另举的）：假如前面的记录写完后 block_offset_ 停在 32765，块里只剩 3 个字节。下一条记录来的时候 leftover = 3，小于 7，放不下一个头，而头不能被块的边界切开。于是先往文件里补 3 个 0 把这一块填满（读的时候跳过），block_offset_ 归零，从新块的开头写。所以块尾永远不会留下 1 到 6 字节没人管的空隙。',
-      code: ['db/log_writer.cc', 46, 54],
-      state: { mode: 'T', rows: 2, bo: [1, 0] },
+    { title: '假设：块尾只剩 3 字节',
+      text: '最后看一个边角，是假设的情形：前面的记录写完后，block_offset_ 停在 32765，这一块只剩 3 个字节，而一个头要 7 个字节。放大条这次画的是块的交界：左边是这一块的最后 40 字节，右边是下一块的开头。',
+      code: ['db/log_writer.cc', 44, 46],
+      view: VZ(-6.4, 1.2),
+      state: { mode: 'T', tb: 'a' },
       notes: [
-        { at: [XTB - 1.5 * UZ, FT + 0.34, ZR[2] - ZD / 2], title: '补上的 3 个 0', text: '代码里那个全是 0 的字面量有 6 个字节，按 leftover 取前几个：空隙最多也就 6 字节。' },
-        { at: [XTB + 3.5 * UZ, FT + 0.3, ZR[2] - ZD / 2], title: '头落在新块里', text: '半透明的三格：下一段的头整个放进新块。' },
-        { at: [-4.5 - 5.3, FT + 0.1, ZR[2] + ZLA - SG / 2], title: '正好剩 7 呢', text: '7 不小于 7，不换块：会写出一个只有头、数据长度为 0 的 FIRST，数据全部放到后面的块里。' },
+        { at: [-3.3, Y, ZBAN], title: '假设', text: '横幅换成了“假设”：这不是示例数据里发生的事，只为演这个分支。' },
+        { at: [xT(32766.5), FT + 0.16, ZR[1]], title: '只剩 3 格', text: '套环右边到块边界之间，空着 3 个字节。' },
+      ] },
+    { title: '假设：补 0，换新块',
+      text: '下一条记录来的时候，leftover = 3，小于 7，放不下一个头，而头不能被块的边界切开。于是先 Append 3 个 0 把这一块填满（读的时候跳过），再把 block_offset_ 归零，下一段的头从新块的开头写。这 3 个 0 也只是交到 dest_ 的缓冲里，跟着后面那一段一起 Flush。顺带一提：要是正好剩 7 个字节，7 不小于 7，不换块，会写出一个只有头、数据长度为 0 的 FIRST。',
+      code: ['db/log_writer.cc', 46, 54],
+      view: VZ(-3.4, 2.0, -5.4, 10.2),
+      state: { mode: 'T', tb: 'b', dv: 1, dz: 1, tz: 1, th: 1, calc: C24 },
+      notes: [
+        { at: [xT(32766.5), FT + 0.26, ZDEST], title: '补上的 3 个 0', text: '代码里那个全是 0 的字面量有 6 个字节，按 leftover 取前几个：空隙最多也就 6 字节。' },
+        { at: [xN(3.5), FT + 0.2, ZR[1]], title: '头落在新块里', text: '半透明的三格：下一段的头整个放进新块。' },
+        { at: calcAt(C24), title: '放不下头', text: '和例一第 3 步是同一个 if，这次成立了。' },
       ] },
   ];
-  steps.forEach((s) => set(s.state, false));   // 把每一步用到的字先造出来
+  // 标注和取景换成场景坐标（加上 OZ）
+  steps.forEach((s) => {
+    s.notes.forEach((nt) => { nt.at = [nt.at[0], nt.at[1], nt.at[2] + OZ]; });
+    if (s.view) s.view = [s.view[0], s.view[1] + OZ, s.view[2], s.view[3] + OZ, s.view[4]];
+    set(s.state, false);   // 顺便把每一步用到的字先造出来
+  });
   set(steps[0].state, false);
 
   return {
-    group, size: [W, D], height: 1.2,
+    group: root, size: [W, D], height: 1.2,
     title: '批次怎么变成日志里的一条记录',
-    intro: '先看合并后的批次（序号 101，kiwi / fig / lime，共 35 字节）怎么变成 000041.log 里的一条记录；再另举一条 40000 字节的大记录，看块里放不下时怎么切成三段。橙色的套环和牌子都是代码里的变量。',
+    intro: '这是一次写入中间的一段：前面，队首的线程 A 已经在 DBImpl 里把 kiwi、fig、lime 三个 Put 合成一个 35 字节的批次；现在把它交给 log::Writer，变成日志文件 000041.log 里的一条记录；写完日志再去写内存表（最新的数据先放在内存里的那张有序表）。日志按固定 32768 字节切块，为的是文件坏了一段时，读的一方能从下一个块边界接着读。画面上：灰色长条是日志文件里的一个块；橙色 = 这一步正在读或写的；金色 = 已经定下来的；墨色牌子 = 一次比较或计算的结果；半透明 = 还没写进文件的。头的三段是暗红的校验和、金色的长度、墨色的类型，和外面零件上的一样；底板的淡红是这个零件自己的颜色。',
     steps, set,
   };
 }

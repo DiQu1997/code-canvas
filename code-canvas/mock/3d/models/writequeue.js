@@ -168,49 +168,55 @@ export default function writequeue(K, { w, d, color, label, sub, threads }) {
 
 // ───────────────────────── 进入内部：三个线程同时写，为什么磁盘只写一次 ─────────────────────────
 // 部件 → 源码（db/db_impl.cc，除非另注）
-//   后排的垫子 + 橙色小人   一个调用方线程。站着 = 在跑；躺在自己 Writer 的 cv 那一格上 = 睡在 w.cv.Wait() 里（1215）
+//   后排的垫子 + 橙色小人   一个调用方线程。站在垫子上 = 在跑；躺在自己 Writer 的 cv 那一格上 = 睡在 w.cv.Wait() 里（1215）；
+//                          在 cv 上立起来 = 被 Signal 叫醒了、还在等锁。线程来了才有垫子
 //   垫子前面那张卡片        这个线程栈上的 Writer w（1207–1210）。从后往前五格：cv、done、sync、batch、status（43–52，
 //                          画的顺序和结构体里相反，为了让睡着的人躺在最后排、不挡字）
-//   长轨 writers_          std::deque<Writer*>（db_impl.h:186）。一格存一个地址，短箭头指回那张 Writer；
+//   长轨 writers_          std::deque<Writer*>（db_impl.h:186），名字印在轨道左端。一格存一个地址，短箭头指回那张 Writer；
 //                          弹出后那一格空掉、"队首"往右挪——双端队列在内存里就是这样，剩下的元素不搬家
-//   金色的锁               mutex_（db_impl.h:174）。放在谁的垫子上 = 此刻谁拿着；回到右后角的底座 = 没人拿
-//   轨道前面的舌片          指针变量：front()（墨色）、first / last_writer（金）、BuildBatchGroup 里的 w（浅橙，印作 w）、
-//                          收尾循环里的 ready（橙）。带套环的套在它指的那一格上
-//   A 的 batch 格右边的金片  result 还指着队首自己的批次（1285）；挪到 tmp_batch_ 右端 = 换成了临时批次（1318），
+//   灰白色的锁             mutex_（db_impl.h:174）。放在谁的垫子上 = 此刻谁拿着；回到左后角的底座 = 没人拿
+//   轨道前面的舌片          指针变量：队首 front()（深灰）、first / last_writer（金）、BuildBatchGroup 里的 w 和收尾循环里的
+//                          ready（浅橙，带套环，套在它指的那一格上）
+//   金片 result            先夹在 A 的 batch 格右端（1285）；挪到 tmp_batch_ 名牌后面 = 换成了临时批次（1318），
 //                          回到 Write 后同一个指针叫 write_batch（1226）
-//   右边一列牌子            size（1288、1309）、max_size（1293–1296）、last_sequence（1223、1228）：当前值亮起
-//   前排长托盘              tmp_batch_（db_impl.h:187）：12 字节的头（序号 8 + 条数 4，write_batch.cc:26–27）+ 追加进来的记录
-//   右下的结果牌            这一步的判断结果
+//   轨道左前方的横条        数值变量，赋值的那一步才出现，用完就收：size（1288、1309）、max_size（1293–1296）、
+//                          last_sequence（1223、1228）、全库最后序号（versions_，1223 读、1257 存）。旧值变灰并划掉
+//   前排长托盘              tmp_batch_（db_impl.h:187）：12 字节的头（序号 8 + 条数 4，write_batch.cc:26–27）+ 追加进来的记录；
+//                          第一次用到（1318）才出现
+//   右前角两个去处          日志 000041.log（1236）和内存表 mem_（1245）：只画去向，细节在别的零件里演
+//   墨色长条                这一步的一次比较结果，下一步就收
 //
 // 字节数都是真的：Put 的批次 = 12 字节头 + 类型 1 + 键长 1 + 键 + 值长 1 + 值（write_batch.cc:98–103），
-//   kiwi=7 是 20、fig=3 是 19、lime=9 是 20；Append 不抄来源的头（write_batch.cc:144–148），所以合并后是 12 + 8 + 7 + 8 = 35。
+//   kiwi=7 是 20、fig=3 是 19、lime=9 是 20；Append 不抄来源的头（write_batch.cc:144–148），所以合并后是 12 + 8 + 7 + 8 = 35；
+//   日志里每条记录前有 7 字节的头（log_format.h），所以是 42。
 //
-// 前提（照实说）：按源码，一个线程排进来时如果自己就是队首，会一路握着大锁走到写盘（1212–1235），别人排不进来，
-//   也就没有可并的。后面的人能攒起来，只可能是因为前面有一次写入正在写盘（那段时间锁是放开的）。所以这里多画了
-//   最左边一位"前一个线程"：A、B、C 排在它后面睡下；它写完、弹出自己、叫醒 A 之后，A 才成为队首。
+// 颜色：浅橙 = 这一步正在读或写的东西；金 = 已经记下、之后不再动的；墨色条 = 比较结果；饱和的橙色只给线程小人。
 export function deep(K, opts) {
   const THREE = K.THREE, group = new THREE.Group();
   const color = opts.color, CALL = opts.threads.caller, INK = K.INK;
-  const CALL2 = K.shade(CALL, 1.6), cardC = K.shade(color, 1.45), darkC = K.shade(color, 0.6), floorC = K.shade(color, 1.8);
+  const HOT = K.shade(CALL, 1.6), cardC = K.shade(color, 1.45), darkC = K.shade(color, 0.6), floorC = K.shade(color, 1.8);
   const padC = K.shade(color, 1.2), bedC = K.shade(color, 1.15);
 
   // ── 尺寸
-  const W = 17.6, D = 10.4, FT = 0.12;
-  const LANE = { P: { x: -7.5, w: 2.2 }, A: { x: -4.3, w: 3.0 }, B: { x: -0.2, w: 3.0 }, C: { x: 3.5, w: 3.0 } };
+  const W = 19.6, D = 11.4, FT = 0.12;
+  const LANE = { P: { x: -6.1, w: 2.2 }, A: { x: -2.9, w: 3.0 }, B: { x: 1.2, w: 3.0 }, C: { x: 4.9, w: 3.0 } };
   const IDS = ['P', 'A', 'B', 'C'], ABC = ['A', 'B', 'C'];
-  const RX = 7.1, RW = 3.0;                                   // 右边一列（锁的底座、变量牌、结果牌）
-  const ZPAD = -4.55, ZPP = -2.65, PADD = 0.9, PT = FT + 0.08; // 线程垫子：后排的 z、前一个线程那块的 z、深、顶面
-  const CW = 3.0, ZC0 = -3.9, CT = FT + 0.1, RT = CT + 0.06; // Writer 卡片：宽、后沿、底板顶面、格子顶面
+  const XL = -8.5, LW = 2.3;                                  // 最左一列：后面是锁的底座，轨道上是 writers_ 的名字，前面是托盘的名牌
+  const ZPAD = -4.85, ZPP = -3.0, PADD = 0.9, PT = FT + 0.08; // 线程垫子：后排的 z、前一个线程那块的 z、深、顶面
+  const CW = 3.0, ZC0 = -4.2, CT = FT + 0.1, RT = CT + 0.06;  // Writer 卡片：宽、后沿、底板顶面、格子顶面
   const ROWS = [['cv', 0.62], ['done', 0.62], ['sync', 0.62], ['batch', 1.1], ['status', 0.62]];
-  const ROWZ = {}, ROWD = {};
-  const CDEP = ROWS.reduce((z, [k, d]) => { ROWZ[k] = ZC0 + z + d / 2; ROWD[k] = d; return z + d; }, 0), ZCM = ZC0 + CDEP / 2;
-  const ZR = 0.55, RD = 0.8, RAILT = FT + 0.12, CELLT = RAILT + 0.08;   // writers_ 轨道
+  const ROWZ = {};
+  const CDEP = ROWS.reduce((z, [k, d]) => { ROWZ[k] = ZC0 + z + d / 2; return z + d; }, 0), ZCM = ZC0 + CDEP / 2;
+  const ZPC = ZC0 + CDEP - 0.75;                              // 前一个 Writer 那块牌子的中心
+  const ZR = 0.25, RD = 0.8, RAILT = FT + 0.12, CELLT = RAILT + 0.08;   // writers_ 轨道
   const ZT0 = ZR + RD / 2, TL = 2.0, TWD = 0.64;              // 舌片：起点、长、宽
   const SLOT = { front: -1.08, first: -0.36, last: 0.36, iter: 1.08, ready: 1.08 };
-  const ZTRAY = 4.2, TRD = 1.5, TRT = FT + 0.1;               // tmp_batch_ 托盘
-  const ZPC = -1.2;                                           // 前一个 Writer 那块牌子的中心
-  const ZV = 2.2;                                             // 结果牌
-  const HOME = [RX + 0.9, PT, ZPAD];                         // 锁没人拿时放的地方
+  const VX = -7.35, VW = 4.6, VROW = [ZT0 + 0.55, ZT0 + 1.25];  // 数值变量的横条：中心、宽、两排的 z
+  const ZVD = 3.3;                                            // 比较结果那一排
+  const ZTRAY = 4.75, TRD = 1.5, TRT = FT + 0.1, ZRES = 3.6;  // tmp_batch_ 托盘；result 金片在名牌后面
+  const TX0 = -7.25, TX1 = 4.0;                               // 托盘底板的左右沿
+  const XE = 8.15, EW = 3.2, ZLOG = 1.5, ZMEM = 4.3;          // 两个去处（各自底板的中心）
+  const HOME = [XL + 0.6, PT, ZPAD];                          // 锁没人拿时放的地方
 
   const put = (parent, obj, x, y, z) => { parent.add(K.at(obj, x, y, z)); return obj; };
   const vis = (o, s) => { o.visible = s > 0.02; o.scale.setScalar(Math.max(s, 0.001)); };
@@ -247,7 +253,7 @@ export function deep(K, opts) {
     g.add(K.at(K.silk(text, TWD - 0.04, len - 0.1, { rot: true, ink: K.inkOn(col) }), 0, 0.082, z0 + len / 2));
     return noShadow(g);
   }
-  function arrow(a, b, col) {   // 一根固定的箭头 a → b
+  function arrow(a, b, col) {   // 一根固定的箭头 a → b；userData.parts 留着好改色
     const g = new THREE.Group(), v = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]), len = v.length();
     const sg = new THREE.BoxGeometry(1, 0.1, 0.1), hg = new THREE.ConeGeometry(0.17, 0.3, 14);
     sg.translate(0.5, 0, 0);
@@ -255,6 +261,7 @@ export function deep(K, opts) {
     const shaft = K.solid(sg, col, { edges: false }), head = K.solid(hg, col, { edges: false });
     shaft.scale.x = len - 0.28; head.position.x = len - 0.15;
     g.add(shaft, head);
+    g.userData.parts = [shaft, head];
     g.position.set(a[0], a[1], a[2]);
     g.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), v.normalize());
     return noShadow(g);
@@ -263,20 +270,18 @@ export function deep(K, opts) {
   // ── 地板
   group.add(K.box(W, FT, D, floorC, 0.2));
 
-  put(group, K.silk('后排是各线程', 2.3, 0.62, { ink: INK }), LANE.P.x, FT + 0.012, ZPAD - 0.12);   // 左后角空地上的说明
-  put(group, K.silk('自己的栈', 2.3, 0.62, { ink: INK }), LANE.P.x, FT + 0.012, ZPAD + 0.5);
-
   // ── 线程：垫子 + 小人。小人的原点在脚底，躺下时绕 z 轴放倒，头朝 +x
-  const standAt = (id) => [LANE[id].x + (id === 'P' ? -0.55 : 0.02), PT, id === 'P' ? ZPP : ZPAD];
+  const padZ = (id) => (id === 'P' ? ZPP : ZPAD);
+  const standAt = (id) => [LANE[id].x + (id === 'P' ? -0.55 : 0.02), PT, padZ(id)];
   const lieAt = (id) => [LANE[id].x + 0.5, CT + 0.05 + 0.21, ROWZ.cv];
   const sitAt = (id) => [LANE[id].x + 0.95, CT + 0.05, ROWZ.cv];
-  const lockAt = (id) => (id ? [LANE[id].x + (id === 'P' ? 0.5 : 0.98), PT, id === 'P' ? ZPP : ZPAD] : HOME);
-  const men = {};
+  const lockAt = (id) => (id ? [LANE[id].x + (id === 'P' ? 0.5 : 0.98), PT, padZ(id)] : HOME);
+  const men = {}, pads = {};
   IDS.forEach((id) => {
-    const L = LANE[id], zp = id === 'P' ? ZPP : ZPAD;
-    put(group, K.box(L.w, 0.08, PADD, padC, 0.1), L.x, FT, zp);
-    put(group, K.box(1.02, 0.015, 0.64, darkC, 0.05, { edges: false }), lockAt(id)[0], PT, zp);   // 放锁的凹位
-    if (id !== 'P') put(group, plate('线程 ' + id, 1.0, 0.78, CALL).g, L.x - 0.95, PT, zp);
+    const L = LANE[id], g = put(group, new THREE.Group(), L.x, FT, padZ(id));
+    g.add(K.box(L.w, 0.08, PADD, padC, 0.1));
+    if (id !== 'P') put(g, plate('线程 ' + id, 1.0, 0.78, darkC).g, -0.95, 0.08, 0);
+    pads[id] = g;
     const m = put(group, new THREE.Group(), 0, 0, 0);
     m.add(K.cyl(0.21, 0.58, CALL, { rTop: 0.13, edges: false }));
     m.add(K.at(K.solid(new THREE.SphereGeometry(0.18, 20, 14), CALL, { edges: false }), 0, 0.72, 0));
@@ -284,8 +289,8 @@ export function deep(K, opts) {
   });
 
   // ── 每个线程栈上的 Writer
-  const REC = { A: ['kiwi = 7', '20 字节', '8 字节'], B: ['fig = 3', '19 字节', '7 字节'], C: ['lime = 9', '20 字节', '8 字节'] };
-  const cards = {}, rows = {};
+  const REC = { A: ['kiwi = 7', '20 字节', '8 字节', 'kiwi', '101'], B: ['fig = 3', '19 字节', '7 字节', 'fig', '102'], C: ['lime = 9', '20 字节', '8 字节', 'lime', '103'] };
+  const cards = {}, rows = {}, rets = {};
   ABC.forEach((id) => {
     const g = put(group, new THREE.Group(), LANE[id].x, FT, ZCM), rz = (k) => ROWZ[k] - ZCM, r = {};
     g.add(K.box(CW, 0.1, CDEP + 0.06, cardC, 0.08));
@@ -302,119 +307,169 @@ export function deep(K, opts) {
     r.status = vplate(['status：默认', 'status = OK'], CW - 0.12, 0.56, PAPER);
     put(g, r.status.g, 0, 0.1, rz('status'));
     cards[id] = g; rows[id] = r;
+    rets[id] = put(group, plate(['线程 ' + id + ' 已返回', '结果 OK'], CW, 1.3, cardC).g, LANE[id].x, FT, ZCM);   // 返回之后，卡片的位置上留一块牌子
   });
   // 前一个线程的 Writer：只画一块牌子
-  const pst = vplate(['正在写盘', '写完了'], 2.2, 1.5, cardC, { lead: '前一个 Writer' });
+  const pst = vplate(['正在写日志', '写完了'], 2.2, 1.5, cardC, { lead: '前一个 Writer' });
   cards.P = put(group, pst.g, LANE.P.x, FT, ZPC);
 
-  // ── writers_：一条长轨，四格
-  put(group, K.box(13.9, RAILT - FT, RD, darkC, 0.08), -1.75, FT, ZR);
-  put(group, plate('writers_', RW, 0.72, darkC).g, RX, FT, ZR + 0.04);
+  // ── writers_：一条长轨，名字印在左端，后面四格
+  const RX0 = XL - LW / 2 - 0.05, RX1 = LANE.C.x + CW / 2 + 0.1;
+  put(group, K.box(RX1 - RX0, RAILT - FT, RD, darkC, 0.08), (RX0 + RX1) / 2, FT, ZR);
+  put(group, K.silk('writers_', LW - 0.2, RD - 0.1, { ink: '#ffffff' }), XL, RAILT + 0.012, ZR);
   const cells = {}, links = {};
   IDS.forEach((id) => {
     const L = LANE[id];
     put(group, K.box(L.w - 0.1, 0.02, RD - 0.1, K.shade(color, 0.42), 0.05, { edges: false }), L.x, RAILT, ZR);   // 空格的底
     cells[id] = put(group, plate(id === 'P' ? '→ 前一个' : '→ ' + id + ' 的 Writer', L.w - 0.1, RD - 0.1, PAPER, { h: 0.08 }).g, L.x, RAILT, ZR);
     const ax = L.x - L.w / 2 + 0.3;   // 靠左，不压卡片上的字
-    links[id] = arrow([ax, CELLT + 0.06, ZR - 0.25], [ax, CELLT + 0.06, (id === 'P' ? ZPC + 0.75 : ZC0 + CDEP) + 0.08], INK);
+    links[id] = arrow([ax, CELLT + 0.06, ZR - 0.25], [ax, CELLT + 0.06, ZC0 + CDEP + 0.08], INK);
     group.add(links[id]);
   });
 
-  // ── 大锁
-  put(group, K.box(RW, 0.08, PADD, padC, 0.1), RX, FT, ZPAD);
-  put(group, plate('mutex_', 1.6, 0.78, darkC).g, RX - 0.6, PT, ZPAD);
+  // ── 大锁：左后角的底座 + 一把会挪的锁
+  put(group, K.box(LW, 0.08, PADD, padC, 0.1), XL, FT, ZPAD);
+  put(group, plate('mutex_', 1.14, 0.78, darkC).g, XL - 0.54, PT, ZPAD);
   put(group, K.box(1.02, 0.015, 0.64, darkC, 0.05, { edges: false }), HOME[0], PT, ZPAD);
   const lock = put(group, new THREE.Group(), ...HOME);
-  lock.add(K.box(0.96, 0.16, 0.58, GOLD, 0.08));
-  lock.add(K.at(K.silk('大锁', 0.62, 0.52), 0.15, 0.172, 0));
-  lock.add(K.at(K.solid(new THREE.TorusGeometry(0.11, 0.04, 8, 18, Math.PI), METAL, { edges: false }), -0.32, 0.16, 0));
+  lock.add(K.box(0.96, 0.2, 0.58, METAL, 0.08));
+  lock.add(K.at(K.silk('大锁', 0.62, 0.52), 0.15, 0.212, 0));
+  lock.add(K.at(K.solid(new THREE.TorusGeometry(0.11, 0.04, 8, 18, Math.PI), darkC, { edges: false }), -0.32, 0.2, 0));
   noShadow(lock);
 
   // ── 指针变量的舌片
   const tongues = {
-    front: put(group, tongue('队首 front()', INK, SLOT.front, 0), 0, FT, ZT0),
+    front: put(group, tongue('队首 front()', darkC, SLOT.front, 0), 0, FT, ZT0),
     first: put(group, tongue('first', GOLD, SLOT.first, 0), 0, FT, ZT0),
     last: put(group, tongue('last_writer', GOLD, SLOT.last, 1), 0, FT, ZT0),
-    iter: put(group, tongue('这一轮的 w', CALL2, SLOT.iter, 2), 0, FT, ZT0),
-    ready: put(group, tongue('ready', CALL, SLOT.ready, 2), 0, FT, ZT0),
+    iter: put(group, tongue('这一轮的 w', HOT, SLOT.iter, 2), 0, FT, ZT0),
+    ready: put(group, tongue('ready', HOT, SLOT.ready, 2), 0, FT, ZT0),
   };
   const TONGUES = Object.keys(tongues);
   const tongueX = (k, id) => LANE[id].x + (id === 'P' ? -0.7 : SLOT[k]);
 
-  // ── result：先夹在 A 的 batch 格右端，后来挪到 tmp_batch_ 右端
+  // ── result：先夹在 A 的 batch 格右端，后来挪到 tmp_batch_ 名牌后面
   const RAX = LANE.A.x + CW / 2;
   const resA = put(group, new THREE.Group(), RAX, FT, ROWZ.batch);
   resA.add(K.at(K.box(0.12, 0.26, 1.1, GOLD, 0.03), 0.0, 0, 0));
   resA.add(K.at(K.box(1.0, 0.07, 0.56, GOLD, 0.05), 0.55, 0, 0));
   resA.add(K.at(K.silk('result', 0.94, 0.5), 0.56, 0.082, 0));
   noShadow(resA);
-  const TX0 = -6.2, TX1 = 5.25;                                // 托盘的左右沿
-  const resT = put(group, new THREE.Group(), TX1, FT, ZTRAY);
-  resT.add(K.at(K.box(0.14, 0.3, TRD + 0.1, GOLD, 0.03), 0.06, 0, 0));
-  resT.add(K.at(K.box(2.2, 0.07, 0.6, GOLD, 0.05), 1.22, 0, 0));
-  const resName = ['result', 'write_batch'].map((t) => put(resT, K.silk(t, 2.1, 0.54), 1.22, 0.082, 0));
+  const resT = put(group, new THREE.Group(), XL, FT, ZRES);
+  resT.add(K.at(K.box(LW + 0.1, 0.3, 0.12, GOLD, 0.03), 0, 0, ZTRAY - TRD / 2 - ZRES - 0.02));   // 夹在名牌后沿上的金条
+  resT.add(K.box(LW, 0.07, 0.62, GOLD, 0.05));
+  const resName = ['result', 'write_batch'].map((t) => put(resT, K.silk(t, LW - 0.1, 0.56), 0, 0.082, 0));
   noShadow(resT);
 
-  // ── tmp_batch_ 托盘：名字和总字节数 | 序号 | 条数 | 三个记录位
-  const BYTES = ['共 12 字节', '共 20 字节', '共 27 字节', '共 35 字节'];
-  const trayName = vplate(BYTES, 2.3, TRD, darkC, { lead: 'tmp_batch_', h: 0.1 });
-  put(group, trayName.g, -7.45, FT, ZTRAY);
-  put(group, K.box(TX1 - TX0, TRT - FT, TRD, METAL, 0.08), (TX0 + TX1) / 2, FT, ZTRAY);
+  // ── tmp_batch_ 托盘：名牌 | 序号 | 条数 | 三个记录位 | 总字节数。第一次用到才出现
+  const trayG = put(group, new THREE.Group(), 0, FT, ZTRAY);
+  put(trayG, plate(['tmp_batch_', '临时批次'], LW, TRD, darkC, { h: 0.1 }).g, XL, 0, 0);
+  put(trayG, K.box(TX1 - TX0, TRT - FT, TRD, METAL, 0.08), (TX0 + TX1) / 2, 0, 0);
   const seqCell = vplate(['0', '101'], 1.84, TRD - 0.16, PAPER, { lead: '序号 · 8 字节', h: 0.08 });
   const cntCell = vplate(['0', '1', '2', '3'], 1.84, TRD - 0.16, PAPER, { lead: '条数 · 4 字节', h: 0.08 });
-  const SEQX = TX0 + 1.05, CNTX = TX0 + 3.0, recX = (i) => TX0 + 5.2 + i * 2.38;
-  put(group, seqCell.g, SEQX, TRT, ZTRAY);
-  put(group, cntCell.g, CNTX, TRT, ZTRAY);
+  const SEQX = TX0 + 1.0, CNTX = TX0 + 2.95, recX = (i) => TX0 + 5.25 + i * 2.38, TOTX = TX1 + 0.95;
+  put(trayG, seqCell.g, SEQX, TRT - FT, 0);
+  put(trayG, cntCell.g, CNTX, TRT - FT, 0);
   const recs = ABC.map((id, i) => {
-    put(group, K.box(2.22, 0.02, TRD - 0.16, K.shade(color, 0.75), 0.05, { edges: false }), recX(i), TRT, ZTRAY);   // 空位
+    put(trayG, K.box(2.22, 0.02, TRD - 0.16, K.shade(color, 0.75), 0.05, { edges: false }), recX(i), TRT - FT, 0);   // 空位
     const p = plate([REC[id][0], REC[id][2]], 2.22, TRD - 0.16, PAPER, { h: 0.08 });
-    put(group, p.g, recX(i), TRT, ZTRAY);
+    put(trayG, p.g, recX(i), TRT - FT, 0);
     return p;
   });
+  const total = vplate(['12 字节', '20 字节', '27 字节', '35 字节'], 1.7, TRD, darkC, { lead: '一共', h: 0.1 });
+  put(trayG, total.g, TOTX, 0, 0);
 
-  // ── 右边一列：三个数值变量。名字牌常在，值牌赋值之后才出现，当前值亮起
-  const VARS = [['size', ['20', '39', '59']], ['max_size', ['1048576', '131092']], ['last_sequence', ['100', '103']]];
-  const VZ0 = ZC0 - 0.1, VP = 1.33;
-  const varZ = (k) => VZ0 + 0.93 + k * VP, varX = (k, j) => RX - RW / 2 + (j + 0.5) * RW / VARS[k][1].length;
-  const vals = VARS.map(([name, vs], k) => {
-    put(group, K.box(RW + 0.12, 0.04, 1.26, cardC, 0.08), RX, FT, VZ0 + 0.62 + k * VP);   // 垫一块底，名字和它的值算一组
-    put(group, plate(name, RW, 0.58, darkC).g, RX, FT + 0.04, VZ0 + 0.31 + k * VP);
-    return vs.map((v, j) => {
-      const p = plate(v, RW / vs.length - 0.06, 0.62, PAPER, { h: 0.08 });
-      put(group, p.g, varX(k, j), FT + 0.04, varZ(k));
+  // ── 两个去处：日志和内存表。只在写出去的那几步出现，别的时候只留半透明的占位
+  const exitG = put(group, new THREE.Group(), XE, FT, 0);
+  put(exitG, K.box(EW, 0.05, 2.3, cardC, 0.08), 0, 0, ZLOG);
+  put(exitG, plate('日志 000041.log', EW - 0.1, 0.66, darkC).g, 0, 0.05, ZLOG - 0.78);
+  const logHead = plate('头 7', 0.95, 0.7, METAL, { h: 0.08 }), logBody = plate('批次 35', 2.08, 0.7, PAPER, { h: 0.08 });
+  const logSum = plate('一条记录 · 42 字节', EW - 0.1, 0.66, cardC);
+  put(exitG, logHead.g, -1.07, 0.05, ZLOG - 0.05);
+  put(exitG, logBody.g, 0.5, 0.05, ZLOG - 0.05);
+  put(exitG, logSum.g, 0, 0.05, ZLOG + 0.72);
+  put(exitG, K.box(EW, 0.05, 2.7, cardC, 0.08), 0, 0, ZMEM);
+  put(exitG, plate('内存表 mem_', EW - 0.1, 0.66, darkC).g, 0, 0.05, ZMEM - 0.97);
+  const memRecs = ABC.map((id, i) => {
+    const p = plate(REC[id][3] + ' · 序号 ' + REC[id][4], EW - 0.1, 0.6, PAPER, { h: 0.08 });
+    put(exitG, p.g, 0, 0.05, ZMEM - 0.3 + i * 0.64);
+    return p;
+  });
+  const XA1 = XE - EW / 2 - 0.05;
+  const toLog = arrow([TOTX + 0.3, FT + 0.18, ZTRAY - TRD / 2 - 0.05], [XA1, FT + 0.18, ZLOG + 0.3], darkC);
+  const toMem = arrow([TOTX + 0.88, FT + 0.18, ZTRAY], [XA1, FT + 0.18, ZMEM + 0.3], darkC);
+  group.add(toLog, toMem);
+  const paintArrow = (a, col) => a.userData.parts.forEach((m) => K.paint(m, col));
+
+  // ── 半透明的占位：还没来的线程、还没用到的托盘和两个去处。用到时换成实物
+  function ghost(lines, w, d, x, z) {
+    const g = put(group, new THREE.Group(), x, FT, z);
+    g.add(K.box(w, 0.04, d, cardC, 0.1, { opacity: 0.4 }));
+    [].concat(lines).forEach((t, i, a) => put(g, K.silk(t, Math.min(w - 0.2, 7), 0.7, { ink: K.shade(color, 0.45) }), 0, 0.052, (i - (a.length - 1) / 2) * 0.74));
+    return g;
+  }
+  const ZL0 = ZPAD - PADD / 2, ZL1 = ZC0 + CDEP;
+  const ghosts = {
+    B: ghost(['线程 B', '还没来'], CW, ZL1 - ZL0, LANE.B.x, (ZL0 + ZL1) / 2),
+    C: ghost(['线程 C', '还没来'], CW, ZL1 - ZL0, LANE.C.x, (ZL0 + ZL1) / 2),
+    tray: ghost('tmp_batch_ 临时批次 · 要合并时才用', TOTX + 0.85 - (XL - LW / 2), TRD, (TOTX + 0.85 + XL - LW / 2) / 2, ZTRAY),
+    log: ghost('日志 000041.log', EW, 2.3, XE, ZLOG),
+    mem: ghost('内存表 mem_', EW, 2.7, XE, ZMEM),
+  };
+
+  // ── 数值变量：一条横条 = 名字 + 先后取过的值。赋值的那一步才出现；旧值变灰、划掉
+  function strip(name, nameW, values, row) {
+    const g = put(group, new THREE.Group(), VX, FT, VROW[row]), vw = (VW - nameW) / values.length;
+    put(g, plate(name, nameW - 0.05, 0.62, darkC).g, -VW / 2 + nameW / 2, 0, 0);
+    const xs = values.map((v, j) => -VW / 2 + nameW + (j + 0.5) * vw);
+    const vals = values.map((v, j) => {
+      const p = plate(v, vw - 0.06, 0.62, PAPER, { h: 0.08 });
+      put(g, p.g, xs[j], 0, 0);
+      p.strike = put(p.g, K.box(vw - 0.16, 0.012, 0.03, INK, 0.005, { edges: false }), 0, 0.094, 0.03);
       return p;
     });
-  });
-
-  // ── 结果牌
-  const VERD = {
-    wait: [['done = false', '也不是队首', '→ 睡下，放开锁'], INK],
-    head: [['done = false', '但已是队首', '→ 往下走'], INK],
-    okB: [['B 不要求 sync', '39 ≤ 131092', '→ 可以并'], INK],
-    okC: [['C 不要求 sync', '59 ≤ 131092', '→ 也并进来'], INK],
-    io: [['写日志：1 条记录', '写内存表：3 条', '大锁放开着'], darkC],
-    self: [['ready 是自己', '不用标记', '还没到 C → 继续'], INK],
-    next: [['ready 是 B', '标完成并叫醒', '还没到 C → 继续'], INK],
-    stop: [['ready 就是 C', '→ 跳出循环', '队列空，没人要叫'], INK],
-    ret: [['done = true', '→ 直接返回 OK', '自己什么都没写'], GOLD],
+    return { g, vals, at: (j) => [VX + xs[j], FT + 0.1, VROW[row]] };
+  }
+  const VARS = {
+    size: strip('size', 1.3, ['20', '39', '59'], 0),
+    max: strip('max_size', 1.9, ['1048576', '131092'], 1),
+    seq: strip('last_sequence', 2.6, ['100', '103'], 0),
+    vseq: strip('全库最后序号', 2.6, ['100', '103'], 1),
   };
-  const verdG = put(group, new THREE.Group(), RX, FT, ZV), verds = {};
-  for (const k of Object.keys(VERD)) verds[k] = put(verdG, plate(VERD[k][0], RW, 1.8, VERD[k][1], { h: 0.08 }).g, 0, 0, 0);
+  const VKEYS = Object.keys(VARS);
+
+  // ── 比较结果：一条墨色的长条，"A 对 B → 结论"
+  const VERD = {
+    wait: '不是队首，done 为假 → 睡下',
+    head: '已是队首 → 跳出循环',
+    syncB: 'B 不要求 sync → 可以并',
+    sizeB: '39 ≤ 131092 → 没超',
+    okC: '59 ≤ 131092 → 也没超',
+    self: 'ready 是自己 → 不用标记',
+    next: 'ready 不是 last_writer → 继续',
+    stop: 'ready = last_writer → 停',
+    ret: 'done 为真 → 直接返回',
+  };
+  const verdG = put(group, new THREE.Group(), 0, FT, ZVD), verds = {};
+  for (const k of Object.keys(VERD)) verds[k] = put(verdG, plate(VERD[k], 4.6, 0.62, INK, { h: 0.08 }).g, 0, 0, 0);
 
   // ── 状态 → 画面
   // 状态字段（都可省）：
-  //   th { P, A, B, C }  线程：'run' 站在垫子上 / 'sleep' 躺在 cv 上 / 'woke' 被叫醒了、在 cv 上坐起来等锁 / 不写 = 不在（还没来或已返回）
+  //   th { P, A, B, C }  线程：'run' 站在垫子上 / 'sleep' 躺在 cv 上 / 'woke' 被叫醒了、在 cv 上立起来等锁 / 不写 = 不在
   //   wr 'PABC'          哪几个 Writer 存在          q 'PABC'   队列里按顺序有谁（第一个就是队首）
+  //   ret 'A'            哪几个线程已返回（卡片的位置上留一块"已返回"）
   //   lock 'A' | null    大锁在谁手里                done 'BC'  哪几个 Writer 已被标成完成（status 也填了）
   //   pst 0|1            前一个 Writer 牌子上的字
   //   first / last / iter / ready   这几个指针各指着谁
   //   result 'A' | 'tmp' | 'wb'     result 指着 A 的批次 / tmp_batch_ / 回到 Write 后改叫 write_batch
-  //   size 0..2  max 0..1  seq 0..1  右边三个变量各取第几个值（不写 = 还没有）
-  //   tray 0..3  tmp_batch_ 里有几条记录     num 1 = 序号已填成 101
-  //   hi ['A.done', 'seq', 'cnt', 'recs', …]  这一步正在读 / 写的格子（浅橙；recs = 整个 tmp_batch_）      verdict  结果牌
-  const MOVERS = [...IDS.map((id) => ['t' + id, ['x', 'y', 'z']]), ...TONGUES.map((k) => [k, ['x']])];
+  //   size 0..2  max 0..1  seq 0..1  vseq 0..1   四个数值变量各取第几个值（不写 = 这一步没有这个变量）
+  //   tray 0..3  tmp_batch_ 里有几条记录（不写 = 托盘还没出现）     num 1 = 序号已填成 101
+  //   io 'log' | 'mem' | 'done'     两个去处：正在写日志 / 正在写内存表 / 都写完了（不写 = 不显示）
+  //   hi ['A.done', 'seqc', 'cnt', 'rec0', 'recs', 'size', …]  这一步正在读 / 写的格子（浅橙；recs = 整个 tmp_batch_）
+  //   verdict [哪一句, x]   比较结果的长条摆在哪个 x
+  const MOVERS = [...IDS.map((id) => ['t' + id, ['x', 'y', 'z']]), ...TONGUES.map((k) => [k, ['x']]), ['vd', ['x']]];
   function pose(s) {
-    const n = {}, th = s.th || {}, wr = s.wr || '', q = s.q || '';
+    const n = {}, th = s.th || {}, wr = s.wr || '', q = s.q || '', ret = s.ret || '';
     for (const id of IDS) {
       const p = th[id] === 'sleep' ? lieAt(id) : th[id] === 'woke' ? sitAt(id) : standAt(id);
       [n['t' + id + 'x'], n['t' + id + 'y'], n['t' + id + 'z']] = p;
@@ -422,16 +477,23 @@ export function deep(K, opts) {
       n['t' + id + 's'] = th[id] ? 1 : 0;
       n['c' + id] = wr.includes(id) ? 1 : 0;
       n['q' + id] = q.includes(id) ? 1 : 0;
+      n['p' + id] = th[id] || wr.includes(id) || ret.includes(id) ? 1 : 0;
+      n['e' + id] = ret.includes(id) ? 1 : 0;
     }
     [n.lx, n.ly, n.lz] = lockAt(s.lock);
     const tg = { front: q[0], first: s.first, last: s.last, iter: s.iter, ready: s.ready };
     for (const k of TONGUES) { n[k + 's'] = tg[k] ? 1 : 0; n[k + 'x'] = tg[k] ? tongueX(k, tg[k]) : 0; }
+    n.tr = s.tray != null ? 1 : 0;
     for (let i = 0; i < 3; i++) n['r' + i] = (s.tray || 0) > i ? 1 : 0;
     n.ra = s.result === 'A' ? 1 : 0;
     n.rt = s.result === 'tmp' || s.result === 'wb' ? 1 : 0;
-    n.vd = s.verdict ? 1 : 0;
-    return { n, d: { done: s.done || '', hi: new Set(s.hi || []), vars: [s.size, s.max, s.seq], tray: s.tray || 0, num: s.num ? 1 : 0,
-      wb: s.result === 'wb' ? 1 : 0, verdict: s.verdict, pst: s.pst || 0 } };
+    n.ex = s.io ? 1 : 0;
+    n.lg = s.io ? 1 : 0;
+    n.mm = s.io === 'mem' || s.io === 'done' ? 1 : 0;
+    for (const k of VKEYS) n['v' + k] = s[k] != null ? 1 : 0;
+    n.vds = s.verdict ? 1 : 0; n.vdx = s.verdict ? s.verdict[1] : 0;
+    return { n, d: { done: s.done || '', hi: new Set(s.hi || []), vars: VKEYS.map((k) => s[k]), tray: s.tray || 0, num: s.num ? 1 : 0,
+      wb: s.result === 'wb' ? 1 : 0, verdict: s.verdict ? s.verdict[0] : null, pst: s.pst || 0, io: s.io } };
   }
   function apply({ n, d }) {
     for (const id of IDS) {
@@ -439,34 +501,50 @@ export function deep(K, opts) {
       m.position.set(n['t' + id + 'x'], n['t' + id + 'y'], n['t' + id + 'z']);
       m.rotation.z = n['t' + id + 'r'];
       vis(m, n['t' + id + 's']);
+      vis(pads[id], n['p' + id]);
       vis(cards[id], n['c' + id]);
       vis(cells[id], n['q' + id]);
       vis(links[id], Math.min(n['q' + id], n['c' + id]));
+      if (rets[id]) vis(rets[id], n['e' + id]);
     }
     lock.position.set(n.lx, n.ly, n.lz);
     for (const k of TONGUES) { tongues[k].position.x = n[k + 'x']; vis(tongues[k], n[k + 's']); }
-    recs.forEach((r, i) => { vis(r.g, n['r' + i]); K.paint(r.box, d.hi.has('recs') ? CALL2 : PAPER); });
+    vis(trayG, n.tr);
+    const allHot = d.hi.has('recs');
+    recs.forEach((r, i) => { vis(r.g, n['r' + i]); K.paint(r.box, allHot || d.hi.has('rec' + i) ? HOT : PAPER); });
     vis(resA, n.ra); vis(resT, n.rt);
     resName[0].visible = !d.wb; resName[1].visible = !!d.wb;
-    vis(verdG, d.verdict ? n.vd : 0);
+    verdG.position.x = n.vdx; vis(verdG, d.verdict ? n.vds : 0);
     for (const k of Object.keys(verds)) verds[k].visible = d.verdict === k;
     pst.show(d.pst);
     for (const id of ABC) {
       const r = rows[id], fin = d.done.includes(id), on = (k) => d.hi.has(id + '.' + k);
       r.done.show(fin ? 1 : 0); r.status.show(fin ? 1 : 0);
-      K.paint(r.cv.box, on('cv') ? CALL2 : PAPER);
-      K.paint(r.sync.box, on('sync') ? CALL2 : PAPER);
-      K.paint(r.batch.box, on('batch') ? CALL2 : PAPER);
-      K.paint(r.done.box, on('done') ? CALL2 : fin ? GOLD : PAPER);
-      K.paint(r.status.box, on('status') ? CALL2 : fin ? GOLD : PAPER);
+      K.paint(r.cv.box, on('cv') ? HOT : PAPER);
+      K.paint(r.sync.box, on('sync') ? HOT : PAPER);
+      K.paint(r.batch.box, on('batch') ? HOT : PAPER);
+      K.paint(r.done.box, on('done') ? HOT : fin ? GOLD : PAPER);
+      K.paint(r.status.box, on('status') ? HOT : fin ? GOLD : PAPER);
     }
-    seqCell.show(d.num); cntCell.show(d.tray); trayName.show(d.tray);
-    K.paint(seqCell.box, d.hi.has('seq') || d.hi.has('recs') ? CALL2 : PAPER);
-    K.paint(cntCell.box, d.hi.has('cnt') || d.hi.has('recs') ? CALL2 : PAPER);
-    vals.forEach((ps, k) => ps.forEach((p, j) => {
-      p.g.visible = d.vars[k] != null && j <= d.vars[k];
-      K.paint(p.box, j === d.vars[k] ? CALL2 : METAL);
-    }));
+    seqCell.show(d.num); cntCell.show(d.tray); total.show(d.tray);
+    K.paint(seqCell.box, allHot || d.hi.has('seqc') ? HOT : PAPER);
+    K.paint(cntCell.box, allHot || d.hi.has('cnt') ? HOT : PAPER);
+    VKEYS.forEach((k, i) => {
+      vis(VARS[k].g, n['v' + k]);
+      VARS[k].vals.forEach((p, j) => {
+        p.g.visible = d.vars[i] != null && j <= d.vars[i];
+        p.strike.visible = j < d.vars[i];
+        K.paint(p.box, j < d.vars[i] ? METAL : d.hi.has(k) ? HOT : PAPER);
+      });
+    });
+    vis(exitG, n.ex); vis(toLog, n.ex); vis(toMem, n.ex);
+    vis(logHead.g, n.lg); vis(logBody.g, n.lg); vis(logSum.g, n.lg);
+    ghosts.B.visible = n.pB < 0.5; ghosts.C.visible = n.pC < 0.5;
+    ghosts.tray.visible = n.tr < 0.5; ghosts.log.visible = ghosts.mem.visible = n.ex < 0.5;
+    K.paint(logBody.box, d.io === 'log' ? HOT : PAPER);
+    paintArrow(toLog, d.io === 'log' ? HOT : darkC);
+    memRecs.forEach((p) => { vis(p.g, n.mm); K.paint(p.box, d.io === 'mem' ? HOT : PAPER); });
+    paintArrow(toMem, d.io === 'mem' ? HOT : darkC);
   }
   let cur = pose({}), gen = 0;
   apply(cur);
@@ -486,179 +564,275 @@ export function deep(K, opts) {
     });
   }
 
-  // ── 小步骤
-  const rowAt = (id, k, dx = 1.2) => [LANE[id].x + dx, RT + 0.03, ROWZ[k]];
-  const cellAt = (id, dx = 1.3) => [LANE[id].x + dx, CELLT + 0.03, ZR + 0.28];
-  const tipAt = (k, id) => [tongueX(k, id), FT + 0.05, ZT0 + TL + 0.14];
-  const lockTop = (id) => { const p = lockAt(id); return [p[0] + 0.1, p[1] + 0.04, p[2] + 0.4]; };
-  const varAt = (k, j) => [varX(k, j), FT + 0.12, varZ(k) + 0.27];
-    const recAt = (i) => [recX(i) + 0.8, TRT + 0.12, ZTRAY + 0.4];
+  // ── 小步骤。标注的 at 都正好落在所说的东西上（编号圆点由页面画在它的右上方）
+  const rowAt = (id, k) => [LANE[id].x + (k === 'batch' ? 0.49 : k === 'cv' ? -0.59 : 0), RT + 0.02, ROWZ[k]];
+  const cellAt = (id) => [LANE[id].x, CELLT + 0.02, ZR];
+  const tongueAt = (k, id) => [tongueX(k, id), FT + 0.09, ZT0 + TL / 2 + 0.1];
+  const lockTop = (id) => { const p = lockAt(id); return [p[0], p[1] + 0.22, p[2]]; };
+  const bedAt = (id) => [LANE[id].x + 0.95, CT + 0.3, ROWZ.cv];
+  const trayAt = (x) => [x, TRT + 0.1, ZTRAY];
+  const resTAt = [XL, FT + 0.09, ZRES];
+  const logAt = [XE + 0.5, FT + 0.15, ZLOG - 0.05], memAt = [XE, FT + 0.15, ZMEM + 0.34];
+  const mid = (a, b) => (LANE[a].x + LANE[b].x) / 2;
+  // 镜头：左半边（锁、前一个线程、A）；全部线程的后半场；组批时 A 这一带；……
+  const X0 = -W / 2, Z0 = -D / 2, Z1 = D / 2, AR = LANE.A.x + CW / 2 + 0.2, BR = LANE.B.x + CW / 2 + 0.2, CR = LANE.C.x + CW / 2 + 0.3;
+  const VIEW = {
+    left: [X0, Z0, AR + 1.2, ZVD + 0.5],
+    lanes: [X0, Z0, CR, ZT0 + 0.4],
+    bench: [X0, ROWZ.batch - 0.8, AR + 1.4, ZVD + 0.5],
+    ab: [LANE.A.x - 1.8, ROWZ.done - 0.4, BR, ZVD + 0.5],
+    benchB: [X0, ROWZ.batch - 0.8, BR, ZVD + 0.5],
+    copyA: [X0, ROWZ.batch - 0.8, LANE.B.x - 1.0, Z1],
+    copyB: [CNTX - 1.1, ROWZ.batch - 0.8, BR, Z1],
+    all3: [X0, ROWZ.batch - 0.8, CR, Z1],
+    seq: [X0, ZT0 - 0.2, recX(0) + 1.3, Z1],
+    out: [recX(0) - 1.3, ZLOG - 1.4, W / 2, Z1],
+    back: [X0, Z0, AR + 0.6, ZT0 + 0.3],
+    tray: [X0, ZRES - 0.5, TOTX + 1.1, Z1],
+    vars: [X0, ZR - 0.6, AR, ZVD],
+    pop: [LANE.A.x - 1.8, ZC0 + CDEP - 0.9, CR, ZVD + 0.5],
+    bc: [LANE.B.x - 1.8, Z0, CR, ZVD + 0.5],
+    end: [LANE.A.x - 1.8, Z0, CR, ZVD + 0.5],
+  };
   const WAIT = { th: { P: 'run', A: 'sleep', B: 'sleep', C: 'sleep' }, wr: 'PABC', q: 'PABC' };
   const LEAD = { th: { A: 'run', B: 'sleep', C: 'sleep' }, wr: 'ABC', q: 'ABC', lock: 'A' };
   const GROUP = { ...LEAD, first: 'A', last: 'A', result: 'A', size: 0, max: 1 };
+  const MERGED = { ...LEAD, last: 'C', result: 'wb', tray: 3, num: 1 };
   const steps = [
     { title: 'A 造 Writer，排队尾',
-      text: '线程 A 的 Put("kiwi", "7") 走到 DBImpl::Write。它先在自己的栈上造一个 Writer：batch 指向要写的那个批次，sync = false，done = false，外加一个条件变量 cv。然后拿大锁，把这个 Writer 的地址排到 writers_ 的队尾。此刻队首是更早来的一次写入，它正放开大锁在写盘，所以 A 拿得到锁。',
+      text: '线程 A 的 Put("kiwi", "7") 走到 DBImpl::Write。它先在自己的栈上造一个 Writer：batch 指向要写的那个批次（批次：这次要写的记录打成的一包，这里就一条 kiwi = 7），sync = false，done = false，外加一个条件变量 cv（让线程睡下、等别人来叫醒用的）。然后拿大锁 mutex_（保护 DBImpl 里共享状态的一把锁，同一时刻只有一个线程拿得到），把这个 Writer 的地址排到队列 writers_ 的队尾。此刻队首是更早来的一个写线程，它正放开大锁在写日志，所以 A 拿得到锁。半透明的几块是后面才用到的：线程 B、C 的位置，前排合并用的 tmp_batch_，右边的日志和内存表。',
       code: ['db/db_impl.cc', 1207, 1213],
       state: { th: { P: 'run', A: 'run' }, wr: 'PA', q: 'PA', lock: 'A' },
       notes: [
         { at: rowAt('A', 'sync'), title: 'A 的 Writer', text: '它是 Write 函数里的一个局部变量，在 A 自己的栈上。五个字段：cv、done、sync、batch、status（这里从后往前排）。' },
-        { at: cellAt('A'), title: '队列里只存地址', text: 'writers_ 是一个双端队列，每格一个指针，指回线程栈上的那个 Writer。新来的排在右边。' },
-        { at: lockTop('A'), title: '大锁在 A 手里', text: 'writers_ 受大锁 mutex_ 保护，动它之前必须先拿到锁。金色的锁放在谁的垫子上，就是谁拿着。' },
+        { at: cellAt('A'), title: '队列里存的是地址', text: 'writers_ 是一个双端队列，每格一个指针，指回线程栈上的那个 Writer。新来的排在右边。' },
+        { at: lockTop('A'), title: '大锁在 A 手里', text: 'writers_ 受大锁保护，动它之前要先拿到锁。锁放在谁的垫子上，就是谁拿着；左后角印着 mutex_ 的底座是它没人拿时待的地方。' },
       ] },
     { title: 'A 不是队首：睡下',
-      text: '排好队后查一个条件：我的 Writer 还没被别人办完（done 是 false），而且我也不是队首——那就在自己的 cv 上睡下。Wait 在睡着的同时放开大锁，别的线程才进得来；被叫醒时它先把锁拿回来，再回到 while 重查一遍。',
+      text: '排好队后查一个条件：我的 Writer 还没被别人办完（done 是 false），而且我不是队首——那就在自己的 cv 上睡下。Wait 在睡着的同时放开大锁，别的线程才进得来；被叫醒时它先把锁拿回来，再回到 while 重查一遍。',
       code: ['db/db_impl.cc', 1214, 1216],
-      state: { th: { P: 'run', A: 'sleep' }, wr: 'PA', q: 'PA', verdict: 'wait', hi: ['A.done'] },
+      view: VIEW.left,
+      state: { th: { P: 'run', A: 'sleep' }, wr: 'PA', q: 'PA', verdict: ['wait', LANE.A.x], hi: ['A.done'] },
       notes: [
-        { at: [LANE.A.x + 0.95, CT + 0.48, ROWZ.cv], title: '睡在自己的 cv 上', text: '每个 Writer 各有一个条件变量，所以之后可以点名只叫醒某一个线程。' },
-        { at: tipAt('front', 'P'), title: '队首不是 A', text: '队首还是前一个 Writer。只有队首可以往下走。' },
+        { at: bedAt('A'), title: '睡在自己的 cv 上', text: '每个 Writer 各有一个条件变量，所以之后可以点名叫醒其中一个线程。' },
+        { at: tongueAt('front', 'P'), title: '队首不是 A', text: '队首还是前一个 Writer。排在队首的那个才往下走。' },
         { at: lockTop(null), title: '大锁放开了', text: '锁回到底座上：此刻没人拿着。' },
       ] },
-    { title: 'B 进来，同样睡下',
-      text: '线程 B 的 Put("fig", "3") 走的是同一段代码：造 Writer（批次 19 字节），拿锁，把地址排到 A 后面；不是队首，在自己的 cv 上睡下，放开锁。',
+    { title: 'B、C 进来，同样睡下',
+      text: '线程 B 的 Put("fig", "3") 和线程 C 的 Put("lime", "9") 先后走了同一段代码：各自造 Writer（批次分别是 19 和 20 字节），拿锁，把地址排到队尾；都不是队首，各自在自己的 cv 上睡下，放开锁。现在队列里有四个地址：前一个、A、B、C。三个新来的都睡着，大锁没人拿。后来的人就是这样攒起来的：前一个线程写日志和内存表的那段时间，锁是放开的。',
       code: ['db/db_impl.cc', 1207, 1216],
-      state: { th: { P: 'run', A: 'sleep', B: 'sleep' }, wr: 'PAB', q: 'PAB' },
-      notes: [
-        { at: rowAt('B', 'batch'), title: 'B 的批次', text: '一个批次 = 12 字节的头 + 记录。fig = 3 这条记录 7 字节，一共 19。' },
-        { at: cellAt('B'), title: '排在 A 后面', text: '先来后到：队列里的顺序就是之后写进日志的顺序。' },
-      ] },
-    { title: 'C 进来，也睡下',
-      text: '线程 C 的 Put("lime", "9") 也一样，排在最后。现在队列里有四个地址：前一个、A、B、C。三个新来的都睡着，大锁没人拿，磁盘上正在进行的只有前一次写入。等着的人就是这样攒起来的：写盘慢，而写盘期间锁是放开的。',
-      code: ['db/db_impl.cc', 1207, 1216],
+      view: VIEW.lanes,
       state: { ...WAIT },
       notes: [
-        { at: cellAt('C'), title: '队尾', text: '四格都占上了。A、B、C 谁也没碰过磁盘。' },
-        { at: [LANE.P.x + 0.8, FT + 0.1, ZPC + 0.65], title: '它还在写盘', text: '前一个线程是队首，正在把自己的批次写进日志和内存表。' },
+        { at: rowAt('B', 'batch'), title: 'B 的批次', text: '一个批次 = 12 字节的头 + 记录。fig = 3 这条记录 7 字节，一共 19。' },
+        { at: cellAt('C'), title: '先来后到', text: '队列里的顺序就是之后写进日志的顺序：A、B、C。' },
+        { at: [LANE.P.x, FT + 0.1, ZPC + 0.35], title: '它还在写', text: '前一个线程是队首，正在把自己的批次写进日志和内存表。A、B、C 谁也没碰过日志。' },
       ] },
     { title: '前一个写完，叫醒 A',
-      text: '前一个线程写完了，拿回大锁做收尾：把自己从队首弹出去；队列还不空，就叫醒新的队首——Signal 的是 A 那个 Writer 的条件变量。B 和 C 它不叫：只有队首需要醒。',
+      text: '前一个线程写完了，拿回大锁做收尾：把自己从队首弹出去；队列还不空，就叫醒新的队首——Signal 的是 A 那个 Writer 的条件变量。B 和 C 它没有叫：这一下只叫新队首。',
       code: ['db/db_impl.cc', 1271, 1274],
+      view: VIEW.left,
       state: { th: { P: 'run', A: 'woke', B: 'sleep', C: 'sleep' }, wr: 'PABC', q: 'ABC', lock: 'P', pst: 1, hi: ['A.cv'] },
       notes: [
-        { at: rowAt('A', 'cv', -1.3), title: '叫的是 A 的 cv', text: 'A 醒了、坐了起来，但还得等前一个线程返回、放开大锁，才能从 Wait 里出来。' },
-        { at: tipAt('front', 'A'), title: '队首换成 A', text: '最左边那一格空了。队列里的元素不搬家，只是“队首”往后挪了一格。' },
+        { at: rowAt('A', 'cv'), title: '叫的是 A 的 cv', text: 'A 醒了、立了起来，但还得等前一个线程返回、放开大锁，才能从 Wait 里出来。' },
+        { at: tongueAt('front', 'A'), title: '队首换成 A', text: '前一个那一格空了。队列里的元素不搬家，是“队首”往后挪了一格。' },
         { at: lockTop('P'), title: '锁在它手里', text: '弹出和叫醒都是在拿着大锁的时候做的。' },
       ] },
     { title: 'A 醒来重查：是队首了',
-      text: '前一个线程返回，放开大锁，它的 Writer 随栈帧消失。A 拿到锁，从 Wait 里出来，回到 while 重查：done 还是 false——没人替它写；但它现在是队首，循环条件不成立，往下走。done 不为真，所以也不在这里返回：这一趟盘由 A 来写。',
+      text: '前一个线程返回，放开大锁，它的 Writer 随栈帧消失。A 拿到锁，从 Wait 里出来，回到 while 重查：done 还是 false——没人替它写；但它现在是队首，循环条件不成立，往下走。done 不为真，所以也不在下面那个 if 里返回：这一趟由 A 来写。（接着的 MakeRoomForWrite 确认内存表还有地方，这里不展开。）',
       code: ['db/db_impl.cc', 1214, 1219],
-      state: { ...LEAD, verdict: 'head', hi: ['A.done'] },
+      view: VIEW.left,
+      state: { ...LEAD, verdict: ['head', LANE.A.x], hi: ['A.done'] },
       notes: [
         { at: rowAt('A', 'done'), title: 'done 还是 false', text: '如果刚才是被别人“顺带写掉”再叫醒的，这里会是 true。' },
-        { at: lockTop('A'), title: '锁回到 A 手里', text: 'Wait 返回时一定已经重新拿到了锁。B、C 还睡着。' },
+        { at: lockTop('A'), title: '锁回到 A 手里', text: 'Wait 返回时已经重新拿到了锁。B、C 还睡着。' },
       ] },
     { title: '组批开始：先看队首',
       text: 'A 调 BuildBatchGroup，想把排在后面的也一起带上。先记三样：first 指向队首的 Writer，也就是 A 自己；result 是最后要写出去的批次，暂时就是 A 自己那一份；size 是到目前为止的字节数，A 的批次 20 字节（12 字节的头 + 8 字节的一条记录）。',
       code: ['db/db_impl.cc', 1284, 1288],
-      state: { ...LEAD, first: 'A', result: 'A', size: 0, hi: ['A.batch'] },
+      view: VIEW.bench,
+      state: { ...LEAD, first: 'A', result: 'A', size: 0, hi: ['A.batch', 'size'] },
       notes: [
-        { at: tipAt('first', 'A'), title: 'first', text: '金色舌片：一个指针变量，挂在哪一格前面，就指着那一格里的 Writer。' },
-        { at: [RAX + 0.95, FT + 0.12, ROWZ.batch + 0.25], title: 'result', text: '此刻指着 A 自己的批次。如果后面没人可并，就原样返回它，不多抄一次。' },
-        { at: varAt(0, 0), title: 'size = 20', text: '右边这一列是数值变量，亮着的是当前值。' },
+        { at: tongueAt('first', 'A'), title: 'first', text: '金色舌片：一个指针变量，挂在哪一格前面，就指着那一格里的 Writer。' },
+        { at: [RAX + 0.56, FT + 0.09, ROWZ.batch], title: 'result', text: '此刻指着 A 自己的批次。如果后面没人可并，就原样返回它，序号也直接填进这一份。' },
+        { at: VARS.size.at(0), title: 'size = 20', text: '数值变量画成横条：名字后面是它先后取过的值，浅橙色是这一步刚写的。' },
       ] },
     { title: '算上限 max_size',
-      text: '合并不能没完没了。上限默认 1MB（1048576 字节）；但如果队首自己的批次很小（不超过 128KB），上限改成“自己的大小 + 128KB”，这里是 20 + 131072 = 131092。原因写在源码注释里：小写入本来很快，不能为了捎带别人被拖得太慢。另外 last_writer 记“这一批的最后一个是谁”，先指着队首自己。',
-      code: ['db/db_impl.cc', 1293, 1298],
+      text: '合并不能没完没了，要有个上限。先设成默认的 1MB（1048576 字节）；再看队首自己的批次：不超过 128KB 就算小，上限改成“自己的大小 + 128KB”，这里是 20 + 131072 = 131092。原因写在源码注释里：小的写入本来很快，不该为了捎带别人被拖慢太多。',
+      code: ['db/db_impl.cc', 1293, 1296],
+      view: VIEW.bench,
+      state: { ...LEAD, first: 'A', result: 'A', size: 0, max: 1, hi: ['max'] },
+      notes: [
+        { at: VARS.max.at(0), title: '先是 1048576', text: '第 1293 行赋的默认值，紧接着被改掉，所以变灰、划掉了。' },
+        { at: VARS.max.at(1), title: '改成 131092', text: '当前值。size 是 20，远小于 128KB（131072）。' },
+      ] },
+    { title: 'last_writer 先指自己',
+      text: 'last_writer 记的是“这一批的最后一个是谁”，收尾时靠它知道弹到哪里为止。它是 Write 里的变量，BuildBatchGroup 通过指针改它；此刻还没并进任何人，先指着队首 A 自己。',
+      code: ['db/db_impl.cc', 1298, 1298],
+      view: VIEW.bench,
       state: { ...GROUP },
       notes: [
-        { at: varAt(1, 1), title: '131092', text: '先赋成 1048576，随即因为 size ≤ 128KB 被改小。' },
-        { at: tipAt('last', 'A'), title: 'last_writer', text: '带套环的金色舌片。它是 Write 里的变量，BuildBatchGroup 通过指针改它，收尾时要用。' },
+        { at: tongueAt('last', 'A'), title: 'last_writer', text: '带套环的金色舌片，套环套在它指的那一格上。此刻和 first 指着同一格。' },
       ] },
-    { title: '看 B：能并进来吗',
-      text: '迭代器从第二个 Writer 开始，这一轮的 w 是 B。先看 sync：如果 B 要求落盘而队首 A 不要求，就不能并——A 这一趟不会等数据落盘，B 会被骗。B 不要求 sync，过。再把 B 批次的 19 字节加进 size，得 39，没超过 131092，也过。',
-      code: ['db/db_impl.cc', 1301, 1313],
-      state: { ...GROUP, iter: 'B', size: 1, hi: ['B.sync', 'A.sync', 'B.batch'], verdict: 'okB' },
+    { title: '看 B：要不要落盘',
+      text: '迭代器跳过队首，从第二个 Writer 开始，这一轮的 w 是 B。先比 sync（sync：要求等数据真正落到磁盘才返回）：如果 B 要求而队首 A 不要求，就不能并——这一趟落不落盘只看队首 A，B 会以为落盘了其实没有。B 不要求 sync，过。反过来没问题：队首要求 sync 时，可以带上不要求的。',
+      code: ['db/db_impl.cc', 1299, 1306],
+      view: VIEW.ab,
+      state: { ...GROUP, iter: 'B', hi: ['B.sync', 'A.sync'], verdict: ['syncB', mid('A', 'B')] },
       notes: [
-        { at: tipAt('iter', 'B'), title: 'w：正在看的', text: '浅橙色的套环套在 B 那一格上。这个 w 是 BuildBatchGroup 里的局部变量，不是 Write 里那个。' },
-        { at: rowAt('B', 'sync'), title: '两边的 sync', text: '比的是 w->sync 和 first->sync。反过来没问题：队首要求 sync 时，可以带上不要求的。' },
-        { at: varAt(0, 1), title: 'size = 39', text: '20 + 19。超过上限的话循环到此为止，B 留给下一趟。' },
+        { at: tongueAt('iter', 'B'), title: 'w：正在看的', text: '浅橙色的套环套在 B 那一格上。这个 w 是 BuildBatchGroup 里的局部变量，不是 Write 里那个。' },
+        { at: rowAt('B', 'sync'), title: 'w->sync', text: 'B 的 sync 是 false。' },
+        { at: rowAt('A', 'sync'), title: 'first->sync', text: '队首 A 的 sync 也是 false。只有“B 要、A 不要”这一种组合不能并。' },
+      ] },
+    { title: '看 B：加上会不会超',
+      text: '再把 B 批次的 19 字节加进 size，得 39，和上限比：没超过 131092，可以并。要是超了，循环到此为止，B 留给下一趟。',
+      code: ['db/db_impl.cc', 1308, 1313],
+      view: VIEW.benchB,
+      state: { ...GROUP, iter: 'B', size: 1, hi: ['B.batch', 'size'], verdict: ['sizeB', mid('A', 'B')] },
+      notes: [
+        { at: rowAt('B', 'batch'), title: 'B 的 19 字节', text: '加的是 B 整个批次的大小，连它自己那 12 字节的头。' },
+        { at: VARS.size.at(1), title: 'size = 39', text: '20 + 19。旧值 20 划掉了。' },
       ] },
     { title: '改用临时批次，先抄 A',
-      text: 'result 还指着 A 自己的批次。那是调用方的东西，不能往里塞别人的记录，所以第一次真要合并时，换成 DBImpl 自带的 tmp_batch_（平时是空的：只有 12 字节的头，序号 0、条数 0），并先把 A 的批次追加进去。Append 只抄记录、不抄来源那 12 字节的头，同时把条数加上：现在 1 条，共 20 字节。',
+      text: 'result 还指着 A 自己的批次。那是调用方的东西，不往里塞别人的记录，所以第一次真要合并时，换成 DBImpl 自带的 tmp_batch_（此刻是空的：只有 12 字节的头，序号 0、条数 0），并先把 A 的批次追加进去。Append 抄的是记录，不抄来源那 12 字节的头，同时把条数加上：现在 1 条，共 20 字节。',
       code: ['db/db_impl.cc', 1316, 1321],
-      state: { ...GROUP, iter: 'B', size: 1, result: 'tmp', tray: 1, hi: ['A.batch', 'cnt'] },
+      view: VIEW.copyA,
+      state: { ...GROUP, iter: 'B', size: 1, result: 'tmp', tray: 1, hi: ['A.batch', 'cnt', 'rec0'] },
       notes: [
-        { at: [TX1 + 2.0, FT + 0.12, ZTRAY + 0.2], title: 'result 换了', text: '金片从 A 的批次挪到了 tmp_batch_ 上。' },
-        { at: recAt(0), title: '抄进来的 kiwi', text: '是复制：A 自己的批次原样留在 A 的 Writer 里。' },
-        { at: [CNTX + 0.6, TRT + 0.12, ZTRAY + 0.4], title: '条数 0 → 1', text: '批次头里的条数：目标的条数 + 来源的条数。' },
+        { at: resTAt, title: 'result 换了', text: '金片从 A 的批次挪到了 tmp_batch_ 的名牌后面：result 现在指着这个临时批次。' },
+        { at: trayAt(recX(0)), title: '抄进来的 kiwi', text: '是复制：A 自己的批次原样留在 A 的 Writer 里。' },
+        { at: trayAt(CNTX), title: '条数 0 → 1', text: '批次头里的条数：目标的条数 + 来源的条数。' },
       ] },
-    { title: '追加 B，记下批尾是 B',
-      text: '再把 B 的批次追加到 result 后面：条数变 2，共 27 字节。B 自己的批次也原封不动。然后 last_writer 指向 B：到 B 为止，都算这一批。',
+    { title: '追加 B，批尾记成 B',
+      text: '再把 B 的批次追加到 result 后面：条数变 2，共 27 字节。B 自己的批次原封不动，还在 B 的 Writer 里。然后 last_writer 指向 B：到 B 为止，都算这一批。',
       code: ['db/db_impl.cc', 1322, 1324],
-      state: { ...GROUP, iter: 'B', size: 1, result: 'tmp', tray: 2, last: 'B', hi: ['B.batch', 'cnt'] },
+      view: VIEW.copyB,
+      state: { ...GROUP, iter: 'B', size: 1, result: 'tmp', tray: 2, last: 'B', hi: ['B.batch', 'cnt', 'rec1'] },
       notes: [
-        { at: recAt(1), title: '接在 kiwi 后面', text: 'fig = 3 这条记录 7 字节。顺序和排队顺序一致。' },
-        { at: tipAt('last', 'B'), title: 'last_writer → B', text: '套环从 A 那一格移到 B 那一格。first 不动。' },
+        { at: trayAt(recX(1)), title: '接在 kiwi 后面', text: 'fig = 3 这条记录 7 字节。顺序和排队顺序一致。' },
+        { at: tongueAt('last', 'B'), title: 'last_writer → B', text: '金色套环从 A 那一格移到 B 那一格。first 不动。' },
       ] },
     { title: '看 C：照样并进来',
-      text: '下一个 w 是 C，同样两道检查：不要求 sync；size 加 20 得 59，没超。这回 result 已经是 tmp_batch_，不用再换，直接追加，last_writer 指向 C。队列到头，循环结束，返回 result。注意 size 是 59，而合并后其实只有 35 字节：size 把每份批次自己的头也算了进去，它只是用来卡上限的估算。',
+      text: '下一轮的 w 是 C，照此类推：C 不要求 sync；size 加 20 得 59，没超。这回 result 已经是 tmp_batch_，不用再换，直接追加，last_writer 指向 C。队列到头，循环结束，返回 result。注意 size 是 59，而合并后其实是 35 字节：size 把每份批次自己的头也算了进去，它是用来卡上限的估算。',
       code: ['db/db_impl.cc', 1316, 1326],
-      state: { ...GROUP, iter: 'C', size: 2, result: 'tmp', tray: 3, last: 'C', hi: ['C.sync', 'C.batch', 'cnt'], verdict: 'okC' },
+      view: VIEW.all3,
+      state: { ...GROUP, iter: 'C', size: 2, result: 'tmp', tray: 3, last: 'C', hi: ['C.sync', 'C.batch', 'cnt', 'rec2', 'size'], verdict: ['okC', LANE.C.x - 1.0] },
       notes: [
-        { at: recAt(2), title: '三条齐了', text: 'kiwi、fig、lime，条数 3，共 35 字节 = 12 + 8 + 7 + 8。' },
-        { at: tipAt('last', 'C'), title: 'last_writer → C', text: '这一批从 A 到 C。w 和 last_writer 此刻指着同一格。' },
-        { at: varAt(0, 2), title: 'size = 59', text: '20 + 19 + 20，离上限 131092 还远。' },
+        { at: trayAt(recX(2)), title: '三条齐了', text: 'kiwi、fig、lime，条数 3，一共 35 字节 = 12 + 8 + 7 + 8。' },
+        { at: tongueAt('last', 'C'), title: 'last_writer → C', text: '这一批从 A 到 C。w 和 last_writer 此刻指着同一格。' },
+        { at: VARS.size.at(2), title: 'size = 59', text: '20 + 19 + 20，离上限 131092 还远。' },
       ] },
-    { title: '填序号 101，条数 3',
-      text: '回到 Write，同一个批次在这里叫 write_batch。此刻全库最后一个序号是 100，所以这一批从 101 起：SetSequence 把 101 写进批次头的前 8 个字节。条数 3 是刚才 Append 时累加出来的，于是 last_sequence 加 3，变成 103。批次里只存起始序号：kiwi、fig、lime 依次是 101、102、103，写进内存表时边写边加一。',
-      code: ['db/db_impl.cc', 1226, 1228],
-      state: { ...LEAD, last: 'C', result: 'wb', tray: 3, num: 1, seq: 1, hi: ['seq'] },
+    { title: '填起始序号 101',
+      text: 'BuildBatchGroup 返回了，它的局部变量 first、w、size、max_size 随之消失；返回的那个指针在 Write 里叫 write_batch，还是指着 tmp_batch_。接下来填序号（序号：每条写入领到的先后编号，同一个键有新旧几条时靠它分新旧）。A 成为队首往下走时（第 1223 行）读到全库的最后序号是 100，记在自己的 last_sequence 里；这一批就从 101 起，SetSequence 把 101 写进批次头的前 8 个字节。批次里只存这一个起始序号：kiwi、fig、lime 依次是 101、102、103，写进内存表时边写边加一。',
+      code: ['db/db_impl.cc', 1226, 1227],
+      view: VIEW.seq,
+      state: { ...MERGED, seq: 0, vseq: 0, hi: ['seqc'] },
       notes: [
-        { at: [SEQX + 0.6, TRT + 0.12, ZTRAY + 0.4], title: '序号 0 → 101', text: '三条记录共用头里这一个起始序号。' },
-        { at: varAt(2, 1), title: 'last_sequence', text: '100 + 3 = 103。它现在还只是 A 手里的局部变量，写完盘才存回去。' },
+        { at: trayAt(SEQX), title: '序号 0 → 101', text: '三条记录共用头里这一个起始序号。' },
+        { at: resTAt, title: '改叫 write_batch', text: '还是那片金片、还是指着 tmp_batch_，只是换了函数，变量名不同。' },
+        { at: VARS.seq.at(0), title: 'last_sequence = 100', text: 'A 手里的局部变量，是从“全库最后序号”读来的。101 = 它加 1。' },
       ] },
-    { title: '放开大锁，只写一次盘',
-      text: 'A 放开大锁，把整个合并批次作为一条记录追加到日志 000041.log（三个人都没要求 sync，所以不等落盘），再把三条记录依次插进内存表——这两件事在别的零件里细看。放锁是安全的：能走到这里的只有队首 A 一个，B、C 都睡着，不会有第二个线程同时写日志或内存表。也正因为锁放开了，这段时间新来的写入可以排到队尾，等下一个队首一起带走。写完后 A 把锁拿回来。',
-      code: ['db/db_impl.cc', 1234, 1247],
-      state: { ...LEAD, lock: null, last: 'C', result: 'wb', tray: 3, num: 1, seq: 1, hi: ['recs'], verdict: 'io' },
+    { title: 'last_sequence 加 3',
+      text: '这一批有几条，序号就用掉几个。条数 3 是刚才 Append 时累加在批次头里的，于是 last_sequence 加 3，变成 103。它现在还只是 A 手里的局部变量，全库的最后序号仍是 100，要等写完才存回去。',
+      code: ['db/db_impl.cc', 1228, 1228],
+      view: VIEW.seq,
+      state: { ...MERGED, seq: 1, vseq: 0, hi: ['cnt', 'seq'] },
       notes: [
-        { at: lockTop(null), title: '大锁没人拿', text: '写盘是整个过程里最慢的一段，这段时间不占着锁。' },
-        { at: recAt(1), title: '三份一起写', text: '35 字节，日志里的一条记录。磁盘只被写了这一次。' },
-        { at: [LANE.B.x + 0.95, CT + 0.48, ROWZ.cv], title: 'B、C 还睡着', text: '它们的记录正被 A 写进日志和内存表，自己什么都不用做。' },
+        { at: trayAt(CNTX), title: '读条数 3', text: 'Count 读的就是批次头里这 4 个字节。' },
+        { at: VARS.seq.at(1), title: '100 → 103', text: '旧值 100 划掉，103 是当前值。' },
+        { at: VARS.vseq.at(0), title: '全库的还是 100', text: '别的线程此刻来读，看到的最后序号仍是 100。' },
       ] },
-    { title: '收尾：先弹出 A 自己',
-      text: 'A 拿回锁，先把 tmp_batch_ 清空留给下一趟、把 103 存回全库的“最后序号”（第 1255–1257 行）。然后进收尾循环：ready 取队首，弹出。第一个弹出来的是 A 自己——自己不用标记，也不用叫醒。ready 还不是 last_writer（C），循环继续。',
+    { title: '放开大锁，写日志',
+      text: 'A 放开大锁，把整个合并批次追加到日志 000041.log（日志：写入先追加到磁盘上的这个文件里，出了事靠它恢复）。35 字节的批次前面加 7 字节的头，在日志里是一条 42 字节的记录。队首 A 没要求 sync，所以不等数据落盘（落不落盘只看队首自己）。放锁是安全的：此刻负责写日志的只有队首 A，B、C 都睡着，不会有第二个线程同时写。也正因为锁放开了，新来的写入可以排到队尾，等下一个队首一起带走。怎么写进日志文件，在“写日志”那个零件里演。',
+      code: ['db/db_impl.cc', 1234, 1243],
+      state: { ...MERGED, lock: null, seq: 1, vseq: 0, io: 'log', hi: ['recs'] },
+      notes: [
+        { at: lockTop(null), title: '大锁没人拿', text: '锁回到了左后角的底座上。写日志和接下来写内存表的这段时间，A 不占着锁。' },
+        { at: trayAt(TOTX), title: '三份一起去', text: '35 字节：一个头加 kiwi、fig、lime 三条记录。' },
+        { at: logAt, title: '日志里的一条记录', text: '7 字节的头 + 35 字节的批次 = 42 字节。三次 Put，日志只追加这一次。' },
+      ] },
+    { title: '再写内存表',
+      text: '日志写成功后，把同一个批次里的三条记录依次插进内存表（内存表：最新写入的数据先放在内存里的一张有序表）：kiwi、fig、lime 分别带着序号 101、102、103。这时大锁仍然放开着，B、C 仍然睡着。怎么插进去，在“内存表”那个零件里演。',
+      code: ['db/db_impl.cc', 1244, 1246],
+      view: VIEW.out,
+      state: { ...MERGED, lock: null, seq: 1, vseq: 0, io: 'mem', hi: ['recs'] },
+      notes: [
+        { at: memAt, title: '三条进了内存表', text: '起始序号 101，每插一条加一。从这一刻起数据已在内存表里，但全库的最后序号还没改。' },
+        { at: [XE, FT + 0.12, ZLOG + 0.72], title: '日志已经写完', text: '先日志、后内存表：日志没写成，就不会动内存表。' },
+      ] },
+    { title: '拿回大锁',
+      text: '两处都写完，A 重新拿回大锁。接下来要动 tmp_batch_、全库的最后序号和队列，这些都受大锁保护。从放锁到这里，B、C 一直睡着。',
+      code: ['db/db_impl.cc', 1247, 1247],
+      view: VIEW.back,
+      state: { ...MERGED, seq: 1, vseq: 0, io: 'done' },
+      notes: [
+        { at: lockTop('A'), title: '锁回到 A 手里', text: '从底座挪回了 A 的垫子。' },
+        { at: lockTop(null), title: '底座空了', text: '如果这段时间有新线程来排队，它们此刻已经在队尾睡下了。这个例子里没有。' },
+      ] },
+    { title: '清空 tmp_batch_',
+      text: '写出去的如果是 tmp_batch_（这次是），就把它清空：只剩 12 字节的头，序号和条数归零，留给下一个队首用。如果当时没人可并、写的是 A 自己的批次，就不用清。',
+      code: ['db/db_impl.cc', 1255, 1255],
+      view: VIEW.tray,
+      state: { ...LEAD, last: 'C', tray: 0, seq: 1, vseq: 0, hi: ['seqc', 'cnt'] },
+      notes: [
+        { at: trayAt(recX(1)), title: '记录位空了', text: '三条记录都已经在日志和内存表里，这里不用再留。' },
+        { at: trayAt(TOTX), title: '回到 12 字节', text: '只剩一个头。' },
+      ] },
+    { title: '把 103 存回全库',
+      text: 'A 把手里的 last_sequence 存回 versions_：全库的最后序号从 100 变成 103。在这之后开始的读，拿到的最后序号是 103，就看得到 kiwi、fig、lime 这三条了。',
+      code: ['db/db_impl.cc', 1257, 1257],
+      view: VIEW.vars,
+      state: { ...LEAD, last: 'C', tray: 0, seq: 1, vseq: 1, hi: ['vseq'] },
+      notes: [
+        { at: VARS.vseq.at(1), title: '100 → 103', text: '全库的最后序号改了：旧值 100 划掉。' },
+        { at: VARS.seq.at(1), title: '从这里抄过去', text: 'A 的局部变量 last_sequence，第 15 步算出来的 103。' },
+      ] },
+    { title: '收尾：弹出 A 自己',
+      text: '进收尾循环：ready 取队首，弹出。第一个弹出来的是 A 自己——自己不用标记，也不用叫醒。ready 还不是 last_writer（它指着 C），循环继续。',
       code: ['db/db_impl.cc', 1260, 1268],
-      state: { ...LEAD, q: 'BC', ready: 'A', last: 'C', seq: 1, verdict: 'self' },
+      view: VIEW.pop,
+      state: { ...LEAD, q: 'BC', ready: 'A', last: 'C', verdict: ['self', LANE.A.x] },
       notes: [
-        { at: tipAt('ready', 'A'), title: 'ready', text: '橙色套环：刚从队首弹出来的那个 Writer。这一格已经空了。' },
-        { at: tipAt('last', 'C'), title: '弹到这里为止', text: 'last_writer 还指着 C：BuildBatchGroup 留下的记号现在派上用场。' },
-        { at: [TX0 + 6.0, TRT + 0.1, ZTRAY + 0.4], title: '托盘清空了', text: 'tmp_batch_ 只剩 12 字节的头，下一个队首接着用。' },
+        { at: tongueAt('ready', 'A'), title: 'ready', text: '浅橙色套环：刚从队首弹出来的那个 Writer。这一格已经空了。' },
+        { at: tongueAt('last', 'C'), title: '弹到这里为止', text: 'last_writer 还指着 C：BuildBatchGroup 留下的记号现在派上用场。' },
+        { at: tongueAt('front', 'B'), title: '队首挪到 B', text: 'B 没被叫醒：它马上也会被 A 弹出去。' },
       ] },
     { title: '弹出 B：标完成、叫醒',
-      text: '再取队首：B。它不是 A 自己，于是替它办三件事：把这次写入的结果抄进 B 的 status，把 done 置为 true，再 Signal 它的 cv。B 被叫醒了，但要等 A 放开大锁才能动。B 还不是 last_writer，循环继续。',
+      text: '再取队首：B。它不是 A 自己，于是替它办完：把这次写入的结果抄进 B 的 status，把 done 置为 true，再 Signal 它的 cv。B 被叫醒了，但要等拿到大锁才能从 Wait 里出来。B 还不是 last_writer，循环继续。',
       code: ['db/db_impl.cc', 1261, 1268],
-      state: { ...LEAD, th: { A: 'run', B: 'woke', C: 'sleep' }, q: 'C', ready: 'B', last: 'C', done: 'B', seq: 1, hi: ['B.status', 'B.done', 'B.cv'], verdict: 'next' },
+      view: VIEW.bc,
+      state: { ...LEAD, th: { A: 'run', B: 'woke', C: 'sleep' }, q: 'C', ready: 'B', last: 'C', done: 'B', hi: ['B.status', 'B.done', 'B.cv'], verdict: ['next', LANE.B.x] },
       notes: [
-        { at: rowAt('B', 'done'), title: 'done = true', text: '这是留给 B 的话：你的事已经办完了。是 A 在拿着锁的时候替它写的。' },
-        { at: rowAt('B', 'status'), title: 'status', text: '日志和内存表都写成功，所以是 OK。要是 A 写失败了，B、C 拿到的也是同一个错误。' },
-        { at: tipAt('ready', 'B'), title: 'ready → B', text: 'B 那一格也空了，队首挪到 C。' },
+        { at: rowAt('B', 'done'), title: 'done = true', text: '这是留给 B 的话：你的事已经办完了。是 A 拿着锁的时候替它写的。' },
+        { at: rowAt('B', 'status'), title: 'status = OK', text: '日志和内存表都写成功，所以是 OK。要是 A 写失败了，B、C 拿到的也是同一个错误。' },
+        { at: tongueAt('ready', 'B'), title: 'ready → B', text: 'B 那一格也空了，队首挪到 C。' },
       ] },
     { title: '弹出 C：到此为止',
-      text: 'C 同样：status、done = true、Signal。这次 ready 等于 last_writer，循环 break——这一批正好处理完，不多不少。之后看队列：已经空了，没有新队首要叫醒。如果写盘期间又来了人，这里会叫醒排在最前面的那个，就像前面 A 被叫醒那样。',
+      text: 'C 同样：status、done = true、Signal。这次 ready 等于 last_writer，循环 break——这一批正好处理完。之后看队列：已经空了，没有新队首要叫醒。如果写日志期间又来了人，这里会叫醒排在最前面的那个，就像前面 A 被叫醒那样。',
       code: ['db/db_impl.cc', 1263, 1274],
-      state: { th: { A: 'run', B: 'woke', C: 'woke' }, wr: 'ABC', q: '', lock: 'A', ready: 'C', last: 'C', done: 'BC', seq: 1, hi: ['C.status', 'C.done', 'C.cv'], verdict: 'stop' },
+      view: VIEW.bc,
+      state: { th: { A: 'run', B: 'woke', C: 'woke' }, wr: 'ABC', q: '', lock: 'A', ready: 'C', last: 'C', done: 'BC', hi: ['C.status', 'C.done', 'C.cv'], verdict: ['stop', LANE.C.x - 1.0] },
       notes: [
-        { at: tipAt('ready', 'C'), title: 'ready = last_writer', text: '两个套环套在同一格上：这就是停下的条件。' },
-        { at: rowAt('C', 'done'), title: 'C 也标完成了', text: 'B、C 都醒了，都在等 A 手里的大锁。' },
-        { at: cellAt('B', 0), title: '队列空了', text: '四格都空。A 接下来返回，返回时放开大锁。' },
+        { at: tongueAt('ready', 'C'), title: 'ready = last_writer', text: '两个套环套在同一格上：这就是停下的条件。' },
+        { at: rowAt('C', 'done'), title: 'C 也标完成了', text: 'B 的两格变成金色：已经定下、不再动。B、C 都醒了，都在等大锁。' },
+        { at: cellAt('C'), title: '队列空了', text: '四格都空，所以这次没有新队首要叫。' },
       ] },
-    { title: 'B、C 醒来：直接返回',
-      text: 'A 返回了。B 先拿到大锁，从 Wait 里出来，回到 while：done 已经是 true，跳出循环；紧接着 if (w.done) 直接返回 status——A 替它填的那个 OK。C 随后也一样。B 和 C 从头到尾一个字节也没写：三次 Put，日志只写了一次。',
+    { title: 'A 返回，B、C 跟着返回',
+      text: 'A 的 done 一直是 false：它不是被人代办的，而是自己走到函数末尾，返回自己写日志和内存表的结果 OK（第 1276 行），返回时放开大锁。B、C 都在等这把锁，谁先拿到由系统调度定，这里画成 B 先：它从 Wait 里出来，回到 while，done 已经是 true，跳出循环；紧接着 if (w.done) 直接返回 status——A 替它填的那个 OK。C 随后也一样。B 和 C 从头到尾没往日志和内存表里写过一个字节：三次 Put，日志只写了一次。',
       code: ['db/db_impl.cc', 1214, 1219],
-      state: { th: { B: 'run', C: 'woke' }, wr: 'BC', q: '', lock: 'B', done: 'BC', hi: ['B.done'], verdict: 'ret' },
+      view: VIEW.end,
+      state: { th: { B: 'run', C: 'woke' }, wr: 'BC', ret: 'A', q: '', lock: 'B', done: 'BC', hi: ['B.done'], verdict: ['ret', LANE.B.x] },
       notes: [
-        { at: rowAt('B', 'done'), title: 'B 查到 done', text: '和第 6 步 A 醒来时查的是同一行，只是这次 done 为真。' },
-        { at: lockTop('B'), title: 'B 先拿到锁', text: '被叫醒的线程要先重新拿到大锁才能动，所以 B、C 一个一个返回。' },
-        { at: [LANE.A.x, FT + 0.1, ZCM], title: 'A 的 Writer 没了', text: 'A 已经返回，栈上的 Writer 跟着消失。队列里早就没有指向它的地址了。' },
+        { at: [LANE.A.x, FT + 0.1, ZCM], title: 'A 已经返回', text: '它栈上的 Writer 跟着消失；队列里早就没有指向它的地址了。' },
+        { at: rowAt('B', 'done'), title: 'B 查到 done', text: '和第 5 步 A 醒来时查的是同一行，只是这次 done 为真。' },
+        { at: lockTop('B'), title: '这次画成 B 先', text: '被叫醒的线程要先重新拿到大锁才能动，所以 B、C 一个一个返回；谁先不由这段代码决定。' },
       ] },
   ];
 
   return {
     group, size: [W, D], height: 1.4,
     title: '三个线程同时写，磁盘只写一次',
-    intro: '线程 A、B、C 几乎同时调 Put：kiwi = 7、fig = 3、lime = 9，都不要求 sync。它们来的时候，更早的一次写入正在写盘，三个人就排在它后面睡下；等它写完，新的队首 A 一个人把三份并成一批、只写一次盘，再把 B、C 叫醒。金色的锁在谁的垫子上，大锁就在谁手里。',
+    intro: '这是一次 Put 走进 DBImpl::Write 之后的那一段：排队、并批、写出去、收尾；真正怎么写日志、怎么插内存表在别的零件里演。线程 A、B、C 几乎同时写 kiwi = 7、fig = 3、lime = 9，都不要求 sync。它们来的时候，更早的一个写线程正排在队首写日志。颜色：橙色小人是调用方线程，站着是在跑、躺着是睡着；浅橙色是这一步正在读或写的东西；金色是已经记下、之后不再动的东西；墨色长条是一次比较的结果；半透明的是还没来、还没用到的；灰白色的锁放在谁的垫子上，大锁就在谁手里。',
     steps, set,
   };
 }
