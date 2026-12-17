@@ -359,7 +359,7 @@ export function deep(K, opts) {
     return { g, frame, silks };
   }
   const rec = card([['kiwi', '序号 101']]);                          // 写入的那条记录
-  const look = card([['kiwi', '序号 101'], ['lemon', '序号 101']]);   // 读的时候拼出来的查找键
+  const look = card([['kiwi', '序号 103'], ['lemon', '序号 103']]);   // 读的时候拼出来的查找键
   const goldF = put(group, K.box(SW + 0.26, 0.06, LL + 0.26, GOLD, 0.06), 0, FT, ZL);   // 被比较的那条记录条的金边
   const VERD = {
     lt: [['grape < kiwi', '小于 → 往右走'], color],
@@ -579,12 +579,12 @@ export function deep(K, opts) {
         { at: mid(tail(GRAPE, 1), tip(PEACH, 1)), title: '原来的指向', text: '灰色虚线：它原来指着 peach。' },
       ] },
     { title: '读 kiwi：照样找一遍',
-      text: 'Get("kiwi") 把键和此刻最新的序号 101 拼成查找键，再 Seek：里面就是刚才那个 FindGreaterOrEqual，只是不记 prev。路线：表头 → grape（第 2 层）→ 降到第 1 层 → 降到第 0 层，停在 kiwi 上。',
+      text: 'Get("kiwi") 把键和此刻最新的序号 103 拼成查找键，再 Seek：里面就是刚才那个 FindGreaterOrEqual，只是不记 prev。路线：表头 → grape（第 2 层）→ 降到第 1 层 → 降到第 0 层，停在 kiwi 上。',
       code: ['db/memtable.cc', 102, 106],
       state: { ...DONE, look: ['kiwi', KIWI], x: [GRAPE, 0], level: 0, next: [KIWI, 0], cmp: KIWI, verdict: 'seek', hot: PATH_KIWI },
       notes: [
         { at: [xk, yb(1) + BH, zc], title: '新节点已在队列里', text: '接好了，画回队列里（内存里它没动过）。从此它和别的节点没有区别。' },
-        { at: lane(KIWI), title: '查找键', text: '键 kiwi + 序号 101。同一个键序号大的排前面，所以停下的是不超过 101 的最新一条。' },
+        { at: lane(KIWI), title: '查找键', text: '键 kiwi + 序号 103（三条写入提交后的最新序号）。同一个键序号大的排前面，所以停下的是不超过 103 的最新一条，也就是序号 101 的 kiwi。' },
         { at: tagTip(KIWI, 0, -1), title: '停在这个节点', text: '橙色箭头是读过的指针：和写入时走的是同一条阶梯路线。' },
       ] },
     { title: '核对键，看类型，取值',
