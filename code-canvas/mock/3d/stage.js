@@ -153,17 +153,17 @@ const overview = (ms) => flyTo(home.clone(), 1, ms);
 const partBox = (p) => corners(p.def, 1).map((q) => q.setY(q.y ? p.top.y + 1.5 : p.home.y));
 // 镜头对准这一步落脚的零件，四周留出放图例的地方。不把出发点也框进来：
 // 线程从远处跳过来时那样会把落点缩得比图例卡片还小，镜头飞过去的过程本身已经交代了它从哪来。
-function focus(pts, ms) {
+function focus(pts, ms, fill) { // fill：内部场景，尽量占满画面，不给四周留放卡片的边
   const r = camRight(), u = camUp(), W = stage.clientWidth, H = stage.clientHeight;
   let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
   for (const p of pts) {
     const a = p.dot(r), b = p.dot(u);
     u0 = Math.min(u0, a); u1 = Math.max(u1, a); v0 = Math.min(v0, b); v1 = Math.max(v1, b);
   }
-  const sm = small(), half = Math.max((v1 - v0) / 2 + (sm ? 1.4 : 2.3), ((u1 - u0) / 2 + (sm ? 1.0 : 4.4)) / (W / H));
+  const sm = small(), half = Math.max((v1 - v0) / 2 + (fill ? 0.5 : sm ? 1.4 : 2.3), ((u1 - u0) / 2 + (fill ? 0.5 : sm ? 1.0 : 4.4)) / (W / H));
   const mid = new THREE.Vector3().addScaledVector(r, (u0 + u1) / 2).addScaledVector(u, (v0 + v1) / 2)
     .addScaledVector(camDir(), center.dot(camDir()));
-  flyTo(mid, Math.max(1, Math.min(sm ? 3.4 : 2.6, fitHalf / half)), ms);
+  flyTo(mid, fill ? fitHalf / half : Math.max(1, Math.min(sm ? 3.4 : 2.6, fitHalf / half)), ms);
 }
 function placeCam() {
   const W = stage.clientWidth, H = stage.clientHeight, half = fitHalf / zoom;
@@ -216,17 +216,11 @@ function enter(id, i = 0, animate = false) {
   inspecting = null;
   shadowStale = true;
   m.set(m.steps[deep.i].state || {}, animate && !fresh);
-  if (fresh) focus(deepBox(m), 0);
+  if (fresh) focus(deepBox(m), 0, true);
+  // 内部场景占满了画面，没有空地放卡片：画面上只留带编号的小圆点，文字放在右边面板里
   $('#cards').innerHTML = '';
   avoid = [];
-  cardEls = (m.steps[deep.i].notes || []).map((n) => {
-    const el = document.createElement('div');
-    el.className = 'card';
-    el.style.setProperty('--c', d.color);
-    el.innerHTML = `<b>${esc(n.title)}</b><p>${esc(n.text)}</p>`;
-    $('#cards').appendChild(el);
-    return { el, color: d.color, pos: new THREE.Vector3(...n.at) };
-  });
+  cardEls = [];
   panel();
   history.replaceState(null, '', `#in-${id}-${deep.i + 1}`);
   draw();
@@ -345,7 +339,9 @@ function panel() {
     const d = P[deep.id].def, m = deep.m;
     $('#body').innerHTML = `<div class="kicker"><a id="up">← ${esc(D.title)}</a> › ${esc(d.label)} 内部</div><h2>${esc(m.title)}</h2><p class="intro">${esc(m.intro || '')}</p>`
       + '<ol class="steps">' + m.steps.map((st, i) => `<li class="${i === deep.i ? 'cur' : i < deep.i ? 'done' : ''}" data-d="${i}"><span class="n" style="background:${d.color}">${i + 1}</span><div><b>${esc(st.title)}</b>`
-        + (i === deep.i ? `<p>${esc(st.text)}</p>${codeBox(st.code)}` : '') + '</div></li>').join('') + '</ol>';
+        + (i === deep.i ? `<p>${esc(st.text)}</p>` + ((st.notes || []).length ? '<ul class="pins">' + st.notes.map((nt, k) =>
+          `<li><em style="background:${d.color}">${k + 1}</em><span><b>${esc(nt.title.replace(/^[\u2460-\u2473]\s*/, ''))}</b>${esc(nt.text)}</span></li>`).join('') + '</ul>' : '') + codeBox(st.code) : '')
+        + '</div></li>').join('') + '</ol>';
     $('#prev').disabled = false;
     $('#next').disabled = false;
     $('#next').textContent = deep.i < m.steps.length - 1 ? '下一步 →' : '回到整体 →';
@@ -462,7 +458,7 @@ function hitsPoly(poly, x, y, w, h) {
 // 从锚点朝四周找第一个放得下的空位，取引线最短的那个。
 function layout() {
   const W = stage.clientWidth, H = stage.clientHeight, sm = small();
-  const polys = deep ? [hull(deepBox(deep.m).map(toScreen))] : avoid.length ? avoid.filter((p) => p.def.kind !== 'shelf').map((p) => hull(partBox(p).map(toScreen)))
+  const polys = deep ? [] : avoid.length ? avoid.filter((p) => p.def.kind !== 'shelf').map((p) => hull(partBox(p).map(toScreen)))
     : solids().map((p) => hull(corners(p.def, p.top.y).map(toScreen)));
   const keep = [...document.querySelectorAll('#title, #legend, #tools')].map((el) => {
     const r = el.getBoundingClientRect(), s = stage.getBoundingClientRect();
@@ -501,6 +497,10 @@ function layout() {
     const [x, y] = toScreen(end.clone().setY(end.y + (cur ? 1.3 : 0.3))), bx = x + (k - 1) * (sm ? 14 : 19);
     svg += `<g opacity="${cur ? 1 : 0.6}"><circle cx="${bx.toFixed(1)}" cy="${y.toFixed(1)}" r="${(cur ? 11 : 9) * (sm ? 0.75 : 1)}" fill="${D.threads[leg.thread].color}" stroke="#fff" stroke-width="2"/><text x="${bx.toFixed(1)}" y="${(y + 4).toFixed(1)}">${leg.i + 1}</text></g>`;
   }
+  if (deep) (deep.m.steps[deep.i].notes || []).forEach((nt, k) => { // 标注的编号，对应面板里的 1、2、3
+    const [x, y] = toScreen(new THREE.Vector3(...nt.at)), c = P[deep.id].def.color;
+    svg += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="12" fill="#fffdf8" stroke="${c}" stroke-width="2.5"/><text class="pin" x="${x.toFixed(1)}" y="${(y + 4.5).toFixed(1)}" fill="${c}">${k + 1}</text>`;
+  });
   $('#leads').setAttribute('viewBox', `0 0 ${W} ${H}`);
   $('#leads').innerHTML = svg;
 }
@@ -547,7 +547,7 @@ function rotate(dir) {
     draw();
   })();
 }
-function zoomBy(f) { fly = null; zoom = Math.max(0.6, Math.min(6, zoom * f)); draw(); }
+function zoomBy(f) { fly = null; zoom = Math.max(0.6, Math.min(12, zoom * f)); draw(); }
 const ptrs = new Map();
 let pinch = 0;
 const gl = $('#gl');
@@ -598,7 +598,7 @@ $('#rl').onclick = () => rotate(-1);
 $('#rr').onclick = () => rotate(1);
 $('#zi').onclick = () => zoomBy(1.25);
 $('#zo').onclick = () => zoomBy(0.8);
-$('#home').onclick = () => (deep ? focus(deepBox(deep.m), 420) : overview(420));
+$('#home').onclick = () => (deep ? focus(deepBox(deep.m), 420, true) : overview(420));
 $('#body').addEventListener('click', (e) => {
   if (e.target.closest('#back') || e.target.closest('#up')) return apply(false);
   const dive = e.target.closest('button.dive'), ds = e.target.closest('li[data-d]');
@@ -619,5 +619,5 @@ target.copy(home);
 const m = /^#(\d+)-(\d+)$/.exec(location.hash), din = /^#in-(\w+)-(\d+)$/.exec(location.hash);
 go(m ? m[1] - 1 : 0, m ? m[2] - 1 : 0, false);
 if (din && P[din[1]]) enter(din[1], din[2] - 1);
-new ResizeObserver(() => { fit(); if (deep) focus(deepBox(deep.m), 0); else apply(false); }).observe(stage);
+new ResizeObserver(() => { fit(); if (deep) focus(deepBox(deep.m), 0, true); else apply(false); }).observe(stage);
 window.__stage = { go, overview, inspect, enter, info: () => ({ ...renderer.info.render, inspecting }), ready: true };
