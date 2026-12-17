@@ -146,13 +146,13 @@ export default function envport(K, { w, d, color, label, sub }) {
 
   const legend = [
     { at: [0, DECK, nameZ], title: '整个可以换掉',
-      text: 'LevelDB 只从这一个接口碰操作系统；换个实现就能跑在别的系统或内存里。', ref: ['include/leveldb/env.h', 5, 8] },
+      text: '文件、线程、时钟这些系统功能都走这个接口；换个实现就能跑在别的系统或内存里。', ref: ['include/leveldb/env.h', 5, 8] },
     { at: file.pin(3), title: '13 个文件函数',
-      text: '开文件、删除、改名、加锁……共 13 个；所有磁盘读写都从这里出去。', ref: ['include/leveldb/env.h', 74, 190] },
+      text: '开文件、删除、改名、加锁等 13 个（不算两个废弃别名）；数据文件读写都走这里。', ref: ['include/leveldb/env.h', 74, 190] },
     { at: [writeArrow.position.x, fTop + 0.06, writeArrow.position.z], title: '写先攒 64KB',
-      text: '追加的数据先放进 64KB 缓冲；攒满、Flush 或 Sync 时才交给系统。', ref: ['util/env_posix.cc', 297, 299] },
+      text: '追加的数据先放进 64KB 缓冲；攒满、Flush、Sync 或关文件时交给系统。', ref: ['util/env_posix.cc', 293, 332] },
     { at: qTag, title: '后台工作队列',
-      text: '后台线程只有一个，第一次有活才创建；没活时就睡在这条队列上。', ref: ['util/env_posix.cc', 820, 823] },
+      text: '后台线程只有一个，第一次有活才创建；没活时就睡在这条队列上。', ref: ['util/env_posix.cc', 820, 842] },
   ];
 
   return { group, top: DECK, stand: [-w / 2 + 0.55, 2.0], set, legend };

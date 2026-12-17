@@ -169,7 +169,7 @@ export default function tablebuilder(K, opts) {
       ref: ['table/table_builder.cc', 98, 100] },
     { at: [XP, BEAM_Y + BEAM_H / 2, BEAM_Z0 + BEAM_D],                           // 压机横梁朝前的那一面
       title: '约 4KB 一块',
-      text: '记录先攒着，估计大小到了 4KB 就封成一块，写进文件。',
+      text: '记录先攒着，估计大小到了默认的 4KB 就封成一块，写进文件。',
       ref: ['table/table_builder.cc', 119, 122] },
     { at: [blocks[1].mid, TRAY_TOP, ZT + 0.12],                                  // 索引托盘靠前的边
       title: '每块一条索引',

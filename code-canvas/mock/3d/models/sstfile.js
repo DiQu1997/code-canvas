@@ -88,7 +88,7 @@ export default function sstfile(K, { w, d, color, label, threads }) {
   const legend = [
     { at: [xa + bw / 2 + bw + gap, baseH + blkH / 2, z1], // 第 2 个数据块朝前的那一面：小人站在顶上也挡不住
       title: '数据块约4KB',
-      text: '键值按键排好序，攒够约 4KB 就封成一块，一块接一块往后写。',
+      text: '键值按键排好序，攒够约 4KB（默认值） 就封成一块，一块接一块往后写。',
       ref: ['include/leveldb/options.h', 97, 101] },
     { at: [idxX, top, zc - ld * 0.3],
       title: '索引块',
@@ -97,7 +97,7 @@ export default function sstfile(K, { w, d, color, label, threads }) {
     { at: [xb, baseH + footH / 2, zc + ld * 0.3], // 文件尾朝 +x 的那一面
       title: '文件尾48字节',
       text: '长度固定，在文件最末尾，记着索引块的位置；打开文件先读它。',
-      ref: ['table/format.h', 50, 53] },
+      ref: ['table/format.h', 46, 63] },
   ];
   return { group, top, stand: [xa + bw + gap / 2, zc + 0.04], set, legend };
 }

@@ -15,12 +15,15 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setClearColor(0xf4ecdd);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate = false; // 影子只在东西真的动了时重算；光是挪镜头不用，能省掉近一半的绘制
+let shadowStale = true;
 const scene = new THREE.Scene();
 const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, -300, 600);
 const sun = K.lights(scene);
 
 // ---------- 零件 ----------
 const P = {}; // id -> { def, group, body, model, top: Vector3 }
+const FIXED = ['board', 'zone', 'shelf', 'mark']; // 这几类只是地面，不会被抬起，也不能点
 const B = D.board;
 const baseY = { ground: 0, board: B.h };
 const threadIds = Object.keys(D.threads);
@@ -49,11 +52,12 @@ function addPart(def) {
     body.add(model.group);
     top = model.top;
   }
-  if (def.socket) group.add(K.at(dashedRect(def.w + 0.16, def.d + 0.16, def.on === 'board' ? 0xaab4c8 : 0x9a8f7a), 0, 0.02, 0));
+  if (def.socket) group.add(K.at(dashedRect(def.w + 0.16, def.d + 0.16, def.on !== 'disk' ? 0xaab4c8 : 0x9a8f7a), 0, 0.02, 0));
   scene.add(group);
   const [sx, sz] = (model && model.stand) || [0, 0];
   P[def.id] = { def, group, body, model, home: group.position.clone(), top: new THREE.Vector3(def.x + def.w / 2 + sx, y0 + top, def.z + def.d / 2 + sz) };
-  if (def.kind === 'shelf') baseY[def.id] = top;
+  body.userData.partId = def.id;
+  if (def.kind === 'shelf' || def.kind === 'zone') baseY[def.id] = y0 + top; // 别的零件可以摆在它上面
 }
 
 // 板子本体 + 两排金色引脚
@@ -69,6 +73,12 @@ addPart({ id: '@board', kind: 'board', on: 'ground', x: 0, z: 0, w: B.w, d: B.d,
     m.setPosition(0.7 + i * 0.55, B.h + 0.05, B.d - 0.3); pins.setMatrixAt(n + i, m);
   }
   scene.add(pins);
+}
+// 板子上垫高的一块 = 一个库：它里面的零件都是这个库的模块，它外面、板子里面的是调用它的代码
+for (const z of D.zones || []) {
+  addPart({ id: z.id, kind: 'zone', on: 'board', x: z.x, z: z.z, w: z.w, d: z.d, h: z.h, color: z.color, flat: true });
+  const a = z.labelAt;
+  scene.add(K.at(K.silk(z.label, a.w, a.d, { ink: '#b9c6e2', sub: z.sub }), a.x + a.w / 2, baseY[z.id] + 0.012, a.z + a.d / 2));
 }
 D.parts.filter((p) => p.kind === 'shelf').forEach(addPart);
 D.parts.filter((p) => p.kind !== 'shelf' && p.kind !== 'token').forEach(addPart);
@@ -181,6 +191,10 @@ scene.add(marks);
 let hop = null, applyGen = 0;
 const lesson = () => D.lessons[L];
 const way = (st) => (Array.isArray(st.at) ? st.at : [st.at]);
+const legendOf = (id) => ((P[id].model && P[id].model.legend) || []).map((l) => ({ part: P[id], l }));
+// 这一步讲哪几条图例：步骤里点了名就用点名的（可以指到旁边别的零件上），没点名就是落点零件的全部
+const legendFor = (st) => (st.cards ? st.cards.map(([id, title]) => legendOf(id).find((x) => x.l.title === title)) : legendOf(way(st).slice(-1)[0]));
+let inspecting = null; // 正在单独查看的零件（点出来的），不属于任何步骤
 
 // 从这一课开头重放到第 upto 步：每个线程在哪、零件显隐、每个零件的状态、每一步走过的折线
 function replay(upto) {
@@ -218,6 +232,8 @@ function legCurve(pts) {
 
 function apply(animate) {
   const steps = lesson().steps, { pos, vis, state, legs, moves } = replay(S), gen = ++applyGen;
+  inspecting = null;
+  shadowStale = true;
   for (const p of D.parts) {
     const q = P[p.id];
     if (!q) continue;
@@ -237,7 +253,7 @@ function apply(animate) {
   }
   // 当前落点：抬起来一点，脚下垫一圈线程颜色的光
   const land = steps.length ? legs[S].land : null;
-  for (const p of Object.values(P)) if (p.def.kind !== 'board' && p.def.kind !== 'shelf') p.body.position.set(0, p.def.id === land ? 0.14 : 0, 0);
+  for (const p of Object.values(P)) if (!FIXED.includes(p.def.kind)) p.body.position.set(0, p.def.id === land ? 0.14 : 0, 0);
   // 挪过来的零件：从原来那个零件的位置划一道弧飞到自己的位置（冻结的内存表、刚压好的表文件）
   if (animate) for (const [id, from] of moves) {
     const body = P[id].body, lift = body.position.y, off = P[from].home.clone().sub(P[id].home);
@@ -254,18 +270,29 @@ function apply(animate) {
   if (steps.length) {
     const leg = legs[S], path = legCurve(leg.pts);
     if (animate && path.curves.length) hop = { path, tok: T[leg.thread], end: pos[leg.thread], t0: performance.now(), ms: 520 * path.curves.length };
-    focus(partBox(P[land]), animate ? 700 : 0);
-  } else overview(animate ? 620 : 0);
+    const shown = legendFor(steps[S]); // 镜头把落点和被讲到的零件都框进来
+    focus([...new Set([P[land], ...shown.map((x) => x.part)])].flatMap(partBox), animate ? 700 : 0);
+    cards(shown, [land, leg.from]);
+  } else {
+    overview(animate ? 620 : 0);
+    cards(null);
+  }
   panel();
-  cards(land, steps.length ? legs[S].from : null);
   history.replaceState(null, '', `#${L + 1}-${S + 1}`);
   draw();
 }
 
 // ---------- 右侧面板 ----------
 const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+const legendList = (items, cls) => (items.length ? `<ul class="lg ${cls}">${items.map(({ l }) => `<li><b>${esc(l.title)}</b>${esc(l.text)}<small>${esc(l.ref[0])}:${l.ref[1]}${l.ref[2] > l.ref[1] ? '–' + l.ref[2] : ''}</small></li>`).join('')}</ul>` : '');
 function panel() {
   const ls = lesson(), n = ls.steps.length;
+  if (inspecting) {
+    const d = P[inspecting].def;
+    $('#body').innerHTML = `<div class="kicker">零件</div><h2>${esc(d.label)}</h2>${d.sub ? `<p class="intro">${esc(d.sub)}</p>` : ''}`
+      + (legendList(legendOf(inspecting), 'open') || '<p class="scope">这个零件还没有图例。</p>') + '<button id="back">← 回到步骤</button>';
+    return;
+  }
   let h = `<div class="kicker">第 ${L + 1} 课 / 共 ${D.lessons.length} 课</div><h2>${esc(ls.title)}</h2><p class="intro">${esc(ls.intro)}</p>`;
   if (!n) {
     h += `<h3>这块板子怎么看</h3><dl class="howto">${D.howto.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`;
@@ -281,8 +308,7 @@ function panel() {
           li += `<div class="code"><div class="ref">${esc(f)}:${a}–${b}</div><pre>${st.src.map((ln, k) => `<i>${a + k}</i>${esc(ln) || ' '}`).join('\n')}</pre></div>`;
         }
         // 手机上图例卡只放得下标题，正文和出处列在这里
-        const part = P[way(st).slice(-1)[0]], lg = (part.model && part.model.legend) || [];
-        if (lg.length) li += `<ul class="lg">${lg.map((l) => `<li><b>${esc(l.title)}</b>${esc(l.text)}<small>${esc(l.ref[0])}:${l.ref[1]}${l.ref[2] > l.ref[1] ? '–' + l.ref[2] : ''}</small></li>`).join('')}</ul>`;
+        li += legendList(legendFor(st), '');
       }
       return li + '</div></li>';
     }).join('') + '</ol>';
@@ -312,10 +338,10 @@ function anchorOf(c) {
   return P[c.at].top.clone();
 }
 // 全景时标注是这一课的几句导览；放大到某个零件时，换成这个零件自己的图例，引线指到它内部的具体部位
-let avoid = []; // 放大时卡片要让开的零件：这一步的落点和出发点
-function cards(land, from) {
+let avoid = []; // 放大时卡片要让开的零件：落点、出发点、被讲到的零件
+// items 是这一步要讲的图例（引线指到零件内部的具体部位）；没有 items 就是全景，放这一课的几句导览
+function cards(items, keepClear = []) {
   $('#cards').innerHTML = '';
-  avoid = land ? [...new Set([land, from])].map((id) => P[id]) : [];
   const tint = (hex) => { // 浅色零件的卡片描边压深一点
     const raw = new THREE.Color(hex);
     return '#' + (K.lum(raw) > 0.45 ? raw.lerp(new THREE.Color(K.INK), 0.5) : raw).getHexString();
@@ -328,15 +354,24 @@ function cards(land, from) {
     $('#cards').appendChild(el);
     return el;
   };
-  if (land) {
-    const part = P[land], color = tint(part.def.color);
-    cardEls = ((part.model && part.model.legend) || []).map((l) => ({ el: make(color, l.title, l.text, l.ref), color, part, local: l.at }));
+  if (items) {
+    avoid = [...new Set([...keepClear.map((id) => P[id]), ...items.map((x) => x.part)])];
+    cardEls = items.map(({ part, l }) => { const color = tint(part.def.color); return { el: make(color, l.title, l.text, l.ref), color, part, local: l.at }; });
   } else {
+    avoid = [];
     cardEls = (lesson().callouts || []).map((c) => {
       const color = tint(c.at[0] === '@' ? D.threads[c.at.slice(1)].color : P[c.at].def.color);
       return { el: make(color, c.title, c.text), color, at: c.at };
     });
   }
+}
+// 点一个零件：镜头对准它，摆出它的全部图例。再点空白处或走一步就回到步骤。
+function inspect(id) {
+  inspecting = id;
+  focus(partBox(P[id]), 600);
+  cards(legendOf(id), [id]);
+  panel();
+  draw();
 }
 // 凸包（屏幕坐标），用来知道板子和底座在画面上占了哪一块
 function hull(pts) {
@@ -423,7 +458,9 @@ function draw() {
       zoom = fly.fz + (fly.z - fly.fz) * e;
       if (k >= 1) fly = null;
     }
-    const busy = K.runTweens(now);
+    const moving = !!hop, busy = K.runTweens(now);
+    renderer.shadowMap.needsUpdate = shadowStale || busy || moving || spin;
+    shadowStale = busy || moving || spin; // 动画的最后一帧之后再补算一次
     for (const p of tickers) if (p.body.visible) p.model.tick(now / 1000);
     placeCam();
     renderer.render(scene, cam);
@@ -448,7 +485,19 @@ function zoomBy(f) { fly = null; zoom = Math.max(0.6, Math.min(6, zoom * f)); dr
 const ptrs = new Map();
 let pinch = 0;
 const gl = $('#gl');
-gl.addEventListener('pointerdown', (e) => { gl.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]); pinch = 0; });
+let downAt = null;
+const ray = new THREE.Raycaster();
+function pick(x, y) {
+  const r = gl.getBoundingClientRect();
+  ray.setFromCamera(new THREE.Vector2((x - r.left) / r.width * 2 - 1, -(y - r.top) / r.height * 2 + 1), cam);
+  const bodies = Object.values(P).filter((p) => !FIXED.includes(p.def.kind) && p.body.visible).map((p) => p.body);
+  for (const hit of ray.intersectObjects(bodies, true)) {
+    if (!hit.object.isMesh || hit.object.material.transparent) continue; // 丝印和半透明的壳不算点中
+    for (let o = hit.object; o; o = o.parent) if (o.userData.partId) return o.userData.partId;
+  }
+  return null;
+}
+gl.addEventListener('pointerdown', (e) => { gl.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]); pinch = 0; downAt = ptrs.size === 1 ? [e.clientX, e.clientY] : null; });
 gl.addEventListener('pointermove', (e) => {
   const p = ptrs.get(e.pointerId);
   if (!p) return;
@@ -466,6 +515,11 @@ gl.addEventListener('pointermove', (e) => {
   }
 });
 ['pointerup', 'pointercancel'].forEach((t) => gl.addEventListener(t, (e) => { ptrs.delete(e.pointerId); pinch = 0; }));
+gl.addEventListener('pointerup', (e) => { // 没拖动的一次点按 = 点零件
+  if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 6) return;
+  const id = pick(e.clientX, e.clientY);
+  if (id) inspect(id); else if (inspecting) apply(false);
+});
 gl.addEventListener('wheel', (e) => { e.preventDefault(); zoomBy(Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
 window.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
@@ -479,7 +533,11 @@ $('#rr').onclick = () => rotate(1);
 $('#zi').onclick = () => zoomBy(1.25);
 $('#zo').onclick = () => zoomBy(0.8);
 $('#home').onclick = () => overview(420);
-$('#body').addEventListener('click', (e) => { const li = e.target.closest('li[data-i]'); if (li) go(L, +li.dataset.i, false); });
+$('#body').addEventListener('click', (e) => {
+  if (e.target.closest('#back')) return apply(false);
+  const li = e.target.closest('li[data-i]');
+  if (li) go(L, +li.dataset.i, false);
+});
 
 // ---------- 页面骨架 ----------
 $('#title').innerHTML = `<b>${esc(D.title)}</b><span>${esc(D.subtitle)}</span>`;
@@ -492,4 +550,4 @@ target.copy(home);
 const m = /^#(\d+)-(\d+)$/.exec(location.hash);
 go(m ? m[1] - 1 : 0, m ? m[2] - 1 : 0, false);
 new ResizeObserver(() => { fit(); apply(false); }).observe(stage);
-window.__stage = { go, overview, ready: true };
+window.__stage = { go, overview, inspect, info: () => ({ ...renderer.info.render, inspecting }), ready: true };

@@ -165,16 +165,16 @@ export default function memtable(K, opts) {
     legend: [
       { at: [X0 + 4 * PITCH, Y0, ZS1 - 0.14], title: '按键排好的记录',
         text: '每条记录是一个节点，按键从小到大排成一串；新记录先找到自己的位置再插进去。',
-        ref: ['db/skiplist.h', 339, 339] },
+        ref: ['db/skiplist.h', 335, 365] },
       { at: [X0 + 2 * PITCH, Y0 + 1.5 * HL, ZT + FIN / 2], title: '高节点跳着走',
         text: '查找从最高一层出发，下一个节点的键还不够大就直接跳过去，否则降一层再找。',
-        ref: ['db/skiplist.h', 263, 268] },
+        ref: ['db/skiplist.h', 263, 276] },
       { at: [HEADX, Y0 + LEVELS * HL + THIN / 2, ZT + FIN / 2], title: '最高 12 层',
         text: '节点最多 12 层；每升一层的概率是四分之一，所以四分之三只有 1 层。',
         ref: ['db/skiplist.h', 242, 244] },
       { at: [w / 2 - 0.38, BASE + 0.12, GZ], title: '写满就冻结',
-        text: '内存用量超过 4MB，整张表原样变成只读的 imm_，再换一张空表接着写。',
-        ref: ['db/db_impl.cc', 1396, 1398] },
+        text: '内存用量超过 默认的 4MB，整张表原样变成只读的 imm_，再换一张空表接着写。',
+        ref: ['db/db_impl.cc', 1353, 1398] },
     ],
     set(state, animate) {
       const to = target(state || {}), from = cur, me = ++gen;

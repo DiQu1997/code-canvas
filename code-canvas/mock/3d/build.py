@@ -52,6 +52,11 @@ def main():
             for fx in st.get("fx", []):
                 if fx[0] not in ("show", "hide", "set") or fx[1] not in ids:
                     sys.exit("步骤里有看不懂的改动: %r" % (fx,))
+            for pid, title in st.get("cards", []):
+                model = next((p.get("model") for p in data["parts"] if p["id"] == pid), None)
+                text = (HERE / "models" / ("%s.js" % model)).read_text(encoding="utf-8") if model else ""
+                if title not in re.findall(r"title:\s*['\"]([^'\"]+)['\"]", text):
+                    sys.exit("步骤点名了不存在的图例: %s「%s」" % (pid, title))
             st["src"] = excerpt(repo, st["code"])
             n += 1
 
@@ -68,7 +73,11 @@ def main():
     refs = 0
     for name in names:
         text = (HERE / "models" / (name + ".js")).read_text(encoding="utf-8")
-        for f, a, b in re.findall(r"ref:\s*\[\s*['\"]([^'\"]+)['\"]\s*,\s*(\d+)\s*(?:,\s*(\d+))?\s*\]", text):
+        found = re.findall(r"ref:\s*\[\s*['\"]([^'\"]+)['\"]\s*,\s*(\d+)\s*(?:,\s*(\d+))?\s*\]", text)
+        if len(found) != len(re.findall(r"\bref:", text)):  # 写成常量或别的样子就读不到；读不到不许放行
+            sys.exit("models/%s.js 里有 %d 条出处，只读懂了 %d 条：出处必须写成 ref: ['文件', 起, 止] 的字面量"
+                     % (name, len(re.findall(r"\bref:", text)), len(found)))
+        for f, a, b in found:
             a, b = int(a), int(b or a)
             path = repo / f
             if not path.is_file() or not (1 <= a <= b <= len(path.read_text(encoding="utf-8").split("\n"))):

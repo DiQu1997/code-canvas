@@ -136,7 +136,7 @@ export default function logwriter(K, { w, d, color, label, sub }) {
     { at: [xMid, yLip + 0.012, zDim], title: '一块 32768',
       text: '日志文件按固定 32768 字节切块，记录一条接一条排进当前块。', ref: ['db/log_format.h', 27, 27] },
     { at: [xStop + 0.04, yFloor + 0.14, zTape], title: '放不下就切段',
-      text: '当前块剩的地方放不下一整条时，记录被切成首、中、尾几段，各带自己的头。', ref: ['db/log_writer.cc', 59, 60] },
+      text: '当前块剩的地方放不下一整条时，记录被切成首、中、尾几段，各带自己的头。', ref: ['db/log_writer.cc', 59, 74] },
   ];
 
   return { group, top: HH, stand: [xBody, -0.62], set, legend };

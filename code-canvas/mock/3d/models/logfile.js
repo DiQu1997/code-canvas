@@ -101,7 +101,7 @@ export default function logfile(K, { w, d, color, label }) {
     legend: [
       { at: [x0 + (HDR + L[0][0].e) * U / 2, top + 0.26, bedZ],          // 第 1 条记录的身子
         title: '先写日志',
-        text: '每次写入先在这里末尾追加一条；掉电后靠它把数据找回来。',
+        text: '写入先在这里末尾追加（可能几笔并成一条）；崩溃重启后靠它找回数据。',
         ref: ['db/db_impl.cc', 1236, 1236] },
       { at: [x0 + cell, baseH + 0.5, bedZ],                              // 第 1、2 块之间的隔板顶
         title: '一块 32KB',
@@ -109,8 +109,8 @@ export default function logfile(K, { w, d, color, label }) {
         ref: ['db/log_format.h', 27, 30] },
       { at: [w / 2 - 0.2, baseH, d / 2 - 0.15],                          // 底板右前角：整个文件
         title: '刷盘后删掉',
-        text: '对应的内存表刷成表文件后，这个日志整个被删掉，换一个新的。',
-        ref: ['db/db_impl.cc', 567, 567] },
+        text: '内存表冻结时就换了新日志；等它刷成表文件后，旧日志整个被删掉。',
+        ref: ['db/db_impl.cc', 565, 576] },
     ],
   };
 }

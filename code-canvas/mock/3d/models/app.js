@@ -91,16 +91,16 @@ export default function app(K, opts) {
   }
   set({}, false);
 
-  const DBH = 'include/leveldb/db.h', tip = (i) => [chipX + 0.13, H + REST, rowZ(i)];
+  const tip = (i) => [chipX + 0.13, H + REST, rowZ(i)];
   const legend = [
     { at: [sheetX + 0.16 + LINES[2] / 2, H + sheetH + 0.03, lineZ(2)], title: '打开数据库',
-      text: 'Open 交回一个 db 指针，之后每次调用都经过它。', ref: [DBH, 49, 54] },
-    { at: [(seatX0 + seatX1) / 2, H + SEAT, (rowZ(1) + rowZ(2)) / 2], title: '读写就这四个',
-      text: '写只有 Put、Delete、Write 三个函数，按键读一条只有 Get。', ref: [DBH, 66, 88] },
+      text: 'Open 交回一个 db 指针，之后每次调用都经过它。', ref: ['include/leveldb/db.h', 49, 54] },
+    { at: [(seatX0 + seatX1) / 2, H + SEAT, (rowZ(1) + rowZ(2)) / 2], title: '按键读写就这四个',
+      text: '写只有 Put、Delete、Write 三个函数，按键读一条只有 Get。', ref: ['include/leveldb/db.h', 66, 88] },
     { at: tip(0), title: 'Put：键和值',
-      text: 'Put 交出一个键和一个值，只拿回一个状态：成功或失败。', ref: [DBH, 63, 67] },
+      text: 'Put 交出一个键和一个值，只拿回一个状态：成功或失败。', ref: ['include/leveldb/db.h', 63, 67] },
     { at: tip(3), title: 'Get 的空位',
-      text: 'Get 交出键，再递进去一个字符串；找到了，值就填在里面。', ref: [DBH, 80, 88] },
+      text: 'Get 交出键，再递进去一个字符串；找到了，值就填在里面。', ref: ['include/leveldb/db.h', 80, 88] },
   ];
 
   return { group, top: H, stand: [x0 + 0.55, z0 + 0.95], set, legend };

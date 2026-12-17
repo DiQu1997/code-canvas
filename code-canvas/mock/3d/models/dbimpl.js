@@ -91,13 +91,13 @@ export default function dbimpl(K, { w, d, color, label, sub, threads }) {
   const onLock = (x, y, z) => new T.Vector3(x, y, z).applyEuler(lock.rotation).add(lock.position).toArray();
   const legend = [
     { at: onLock(-BW / 2 + 0.3, BH, 0), title: '一把大锁',
-      text: '内存表、日志、文件清单这些指针都归它管，一次只许一个线程动。',
+      text: '它保护的是这些指针和状态：换内存表、换日志、改文件清单，一次只许一个线程动。',
       ref: ['db/db_impl.h', 173, 174] },
     { at: onLock(S / 2, BH + E + 0.05, 0), title: '慢活不拿锁',
-      text: '写日志、写内存表、读文件之前先放开锁，别的线程不用等。',
+      text: '写日志、写内存表、读文件前先放开锁，别的线程这时能读、能排队。',
       ref: ['db/db_impl.cc', 1230, 1235] },
     { at: [x0 + LX - TIP * 0.6, H + TH, ZS[1]], title: '握着的指针',
-      text: 'DBImpl 自己不存数据，只握着指向别的模块的指针。',
+      text: 'DBImpl 自己不存键值数据，数据在它用指针握着的内存表、日志等模块里。',
       ref: ['db/db_impl.h', 177, 182] },
     { at: [x0 + LX - TIP * 0.6, H + TH, ZS[3]], title: '不归锁管',
       text: '表文件缓存自带同步，用它不需要拿这把大锁。',
