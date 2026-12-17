@@ -4,7 +4,7 @@
 //
 // 部件 → 源码
 //   暗色轨道        文件本身；空轨道 = 刚创建的空文件
-//   竖隔板 + 前沿刻线  块边界，每 kBlockSize = 32768 字节一块（db/log_format.h:27；doc/log_format.md:3）
+//   竖隔板 + 前沿短刻线 块边界，每 kBlockSize = 32768 字节一块（db/log_format.h:27；doc/log_format.md:3）
 //   一小段 = 深色头 + 浅色身子
 //                   一条物理记录：7 字节的头（校验和 4 + 长度 2 + 类型 1，db/log_format.h:29-30；
 //                   db/log_writer.cc:87-95 填头）后面跟数据（log_writer.cc:98-100 先写头再写数据）
@@ -48,24 +48,25 @@ export default function logfile(K, { w, d, color, label }) {
   const group = new K.THREE.Group();
   const baseH = 0.12, bedH = 0.08, gap = 0.02;
   const len = BLOCKS * BLOCK * U, x0 = -len / 2;
-  const bedD = 0.44, bedZ = -d / 2 + 0.03 + bedD / 2;       // 轨道靠后
-  const frontD = 0.55, frontZ = d / 2 - frontD / 2;         // 前沿：名字、刻度、站位
+  const bedD = 0.4, bedZ = -d / 2 + 0.03 + bedD / 2;        // 轨道靠后
+  const frontD = 0.6, frontZ = d / 2 - frontD / 2;          // 前沿：名字、站位
   const dark = K.shade(color, 0.45), head = K.shade(color, 0.62);
   const body = [color, K.shade(color, 1.45)];
 
   group.add(K.box(w, baseH, d, K.shade(color, 0.86), 0.08));
   group.add(K.at(K.box(len + 0.06, bedH, bedD, dark, 0.03), 0, baseH, bedZ));
 
-  // 块边界：轨道上的竖隔板，中间两道再延伸成前沿上的刻线
+  // 块边界：轨道上的竖隔板，中间两道在前沿再探出一小截刻线
   for (let b = 0; b <= BLOCKS; b++) {
     const x = x0 + b * BLOCK * U;
     group.add(K.at(K.box(0.03, 0.5, bedD + 0.04, '#868e96', 0.01), x, baseH, bedZ));
-    if (b > 0 && b < BLOCKS) group.add(K.at(K.box(0.03, 0.02, frontD - 0.06, '#868e96', 0.01), x, baseH, frontZ));
+    if (b > 0 && b < BLOCKS) group.add(K.at(K.box(0.03, 0.02, 0.1, '#868e96', 0.01), x, baseH, bedZ + bedD / 2 + 0.07));
   }
 
   // 记录：每条一个组，原点在它的左端，出现时沿 x 从 0 长到 1
   const top = baseH + bedH;
-  const recs = layout().map((frags, i) => {
+  const L = layout();
+  const recs = L.map((frags, i) => {
     const g = new K.THREE.Group(), s0 = frags[0].s;
     g.position.set(x0 + s0 * U, top, bedZ);
     for (const f of frags) {
@@ -77,9 +78,8 @@ export default function logfile(K, { w, d, color, label }) {
     return g;
   });
 
-  const ink = K.inkOn(color), cell = BLOCK * U, fy = baseH + 0.012;
-  if (label) group.add(K.at(K.silk(label, cell - 0.04, frontD, { ink }), x0 + cell / 2, fy, frontZ));
-  group.add(K.at(K.silk('每块 32KB', cell - 0.3, 0.42, { ink, bold: false }), x0 + cell * 1.5, fy, frontZ));
+  const cell = BLOCK * U, nameW = cell * 1.5;   // 名字占前沿左边一格半，右边一格留给小人
+  if (label) group.add(K.at(K.silk(label, nameW, frontD, { ink: K.inkOn(color) }), x0 + nameW / 2 + 0.05, baseH + 0.012, frontZ));
 
   const cur = recs.map(() => 0);
   const show = (i, k) => { cur[i] = k; recs[i].visible = k > 0.001; recs[i].scale.x = Math.max(k, 0.001); };
@@ -90,7 +90,7 @@ export default function logfile(K, { w, d, color, label }) {
   return {
     group,
     top: baseH,
-    stand: [x0 + cell * 2.5, d / 2 - 0.3],
+    stand: [x0 + cell * 2.5, d / 2 - 0.32],
     set(state, animate) {
       const v = state && state.records != null ? state.records : 4;
       const n = Math.max(0, Math.min(recs.length, Math.round(v)));
@@ -98,5 +98,19 @@ export default function logfile(K, { w, d, color, label }) {
       if (!animate) { show.all(to); return; }
       K.tween(450, (k) => { if (mine === gen) show.all((i) => from[i] + (to(i) - from[i]) * k); });
     },
+    legend: [
+      { at: [x0 + (HDR + L[0][0].e) * U / 2, top + 0.26, bedZ],          // 第 1 条记录的身子
+        title: '先写日志',
+        text: '每次写入先在这里末尾追加一条；掉电后靠它把数据找回来。',
+        ref: ['db/db_impl.cc', 1236, 1236] },
+      { at: [x0 + cell, baseH + 0.5, bedZ],                              // 第 1、2 块之间的隔板顶
+        title: '一块 32KB',
+        text: '每 32768 字节一块；跨块的记录被切成几段，每段各带自己的 7 字节头。',
+        ref: ['db/log_format.h', 27, 30] },
+      { at: [w / 2 - 0.2, baseH, d / 2 - 0.15],                          // 底板右前角：整个文件
+        title: '刷盘后删掉',
+        text: '对应的内存表刷成表文件后，这个日志整个被删掉，换一个新的。',
+        ref: ['db/db_impl.cc', 567, 567] },
+    ],
   };
 }

@@ -50,31 +50,27 @@ export default function sstfile(K, { w, d, color, label, threads }) {
   let x = xb - tailW;
   add(K.box(metaW, blkH * 0.8, ld, K.shade(color, 1.55), 0.02), x + metaW / 2, baseH, zc);
   x += metaW + gap;
-  const index = add(K.box(idxW, blkH, ld, PAPER, 0.03), x + idxW / 2, baseH, zc);
+  const idxX = x + idxW / 2, index = add(K.box(idxW, blkH, ld, PAPER, 0.03), idxX, baseH, zc);
   const rows = [];
   for (let i = 0; i < N; i++) {
-    rows.push(add(K.box(idxW * 0.66, 0.012, 0.035, K.INK, 0.01, { edges: false }), x + idxW / 2, top, zc + (i - (N - 1) / 2) * (ld / (N + 0.6))));
+    rows.push(add(K.box(idxW * 0.66, 0.012, 0.035, K.INK, 0.01, { edges: false }), idxX, top, zc + (i - (N - 1) / 2) * (ld / (N + 0.6))));
   }
   x += idxW + gap;
-  add(K.box(footW, blkH * 0.72, ld, K.INK, 0.02), x + footW / 2, baseH, zc);
+  const footH = blkH * 0.72;
+  add(K.box(footW, footH, ld, K.INK, 0.02), x + footW / 2, baseH, zc);
 
   // 状态：lit / fresh 各是 0..1 的量，可以从任意中间值直接走到任意目标
   const cData = col(color), cIdx = col(PAPER), cBase = col(baseCol), cCaller = col(threads.caller), cBg = col(threads.bg);
   const cInk = col(K.INK), cWhite = col('#ffffff'), tmp = new T.Color();
-  const tint = (m, a, b, k, glow) => {
-    const c = m.material.color.copy(a).lerp(b, k);
-    m.material.emissive.copy(c);
-    m.material.emissiveIntensity = glow * k;
-    for (const ch of m.children) if (ch.isLineSegments) ch.material.color.copy(c).multiplyScalar(0.5);
-  };
+  const mix = (a, b, k) => tmp.copy(a).lerp(b, k);
   const cur = { lit: 0, fresh: 0 };
   let gen = 0;
   function draw() {
-    tint(blocks[PICK], cData, cCaller, cur.lit, 0.35);
+    K.paint(blocks[PICK], mix(cData, cCaller, cur.lit));
     blocks[PICK].position.y = baseH + 0.2 * cur.lit;
-    tint(index, cIdx, cCaller, cur.lit, 0.35);
-    rows.forEach((r, i) => r.material.color.copy(tmp.copy(cInk).lerp(i === PICK ? cWhite : cCaller, cur.lit)));
-    tint(base, cBase, cBg, cur.fresh, 0.25);
+    K.paint(index, mix(cIdx, cCaller, cur.lit));
+    rows.forEach((r, i) => K.paint(r, mix(cInk, i === PICK ? cWhite : cCaller, cur.lit)));
+    K.paint(base, mix(cBase, cBg, cur.fresh));
   }
   function set(state, animate) {
     const to = { lit: state.reading ? 1 : 0, fresh: state.fresh ? 1 : 0 }, from = { ...cur }, g = ++gen;
@@ -89,5 +85,19 @@ export default function sstfile(K, { w, d, color, label, threads }) {
   draw();
 
   // 小人站在前两片数据块上，把被读的第 4 块和末尾的索引让出来
-  return { group, top, stand: [xa + bw + gap / 2, zc + 0.04], set };
+  const legend = [
+    { at: [xa + bw / 2 + bw + gap, baseH + blkH / 2, z1], // 第 2 个数据块朝前的那一面：小人站在顶上也挡不住
+      title: '数据块约4KB',
+      text: '键值按键排好序，攒够约 4KB 就封成一块，一块接一块往后写。',
+      ref: ['include/leveldb/options.h', 97, 101] },
+    { at: [idxX, top, zc - ld * 0.3],
+      title: '索引块',
+      text: '每个数据块在这里有一条。读的时候先查它，再只去读那一块。',
+      ref: ['table/table.cc', 218, 228] },
+    { at: [xb, baseH + footH / 2, zc + ld * 0.3], // 文件尾朝 +x 的那一面
+      title: '文件尾48字节',
+      text: '长度固定，在文件最末尾，记着索引块的位置；打开文件先读它。',
+      ref: ['table/format.h', 50, 53] },
+  ];
+  return { group, top, stand: [xa + bw + gap / 2, zc + 0.04], set, legend };
 }

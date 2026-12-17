@@ -35,6 +35,11 @@ export function run(mod, cfg) {
       [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]].map(([x, z]) => new THREE.Vector3(x, 0.41, z))),
       new THREE.LineBasicMaterial({ color: 0xff3b30 }));
     g.add(frame);
+    if (i === 0) for (const l of m.legend || []) { // 图例的锚点：洋红小球，应当正好落在它说的那个部件上
+      const dot = new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 8), new THREE.MeshBasicMaterial({ color: 0xff00aa, depthTest: false }));
+      dot.renderOrder = 9;
+      g.add(K.at(dot, l.at[0], 0.4 + l.at[1], l.at[2]));
+    }
     if (i === 0) { // 第一份上面站一个线程小人，看站位和比例
       const tok = new THREE.Group(), [sx, sz] = m.stand || [0, 0];
       tok.add(K.cyl(0.22, 0.46, cfg.threads.caller, { rTop: 0.1, edges: false, seg: 20 }));

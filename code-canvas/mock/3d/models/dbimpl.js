@@ -1,16 +1,17 @@
-// models/dbimpl.js —— DBImpl：总调度。比喻：一块台座，后角立着一把大挂锁，前沿摆着四块朝外的金色指向牌。
+// models/dbimpl.js —— DBImpl：总调度。比喻：一块台座，后角立着一把大挂锁，前沿摆着五块朝外的指向牌（四金一灰）。
 //
 // 部件 → 源码
 //   台座            class DBImpl 本体：自己不存数据，只握指针和状态            db/db_impl.h:29
 //   大挂锁          port::Mutex mutex_（"State below is protected by mutex_"）  db/db_impl.h:173-174
 //     合上 + 线程色   MutexLock l(&mutex_) / mutex_.Lock()：这个线程正拿着锁      db/db_impl.cc:1124,1156（Get）1212,1247（Write）690（BackgroundCall）
 //     打开 + 中性色   mutex_.Unlock()：读内存表和文件、写日志和内存表时都放开    db/db_impl.cc:1145（Get）1235（Write）
-//   四块指向牌       锁管着的四个指针成员，尖头朝向板上对应的那个零件：
+//   四块金色指向牌   锁管着的四个指针成员，尖头朝向板上对应的那个零件：
 //     log_          log::Writer* log_（连同 WritableFile* logfile_）           db/db_impl.h:180,182
 //     mem_          MemTable* mem_                                             db/db_impl.h:177
 //     imm_          MemTable* imm_ GUARDED_BY(mutex_)                          db/db_impl.h:178
 //     versions_     VersionSet* const versions_ GUARDED_BY(mutex_)             db/db_impl.h:200
-//   （table_cache_ 自带同步、不归这把锁管，db/db_impl.h:167，所以不画；writers_ 在板上另有零件）
+//   一块灰色指向牌   TableCache* const table_cache_：自带同步，不归这把锁管      db/db_impl.h:167-168
+//   （writers_ 在板上另有零件，这里不画）
 //   锁孔（正反各一个）只是"这是一把锁"的图形记号，不对应单独的成员。
 //
 // 状态 { locked: false|true, holder: null|"caller"|"bg" }，默认 { locked:false, holder:null }
@@ -39,7 +40,7 @@ export default function dbimpl(K, { w, d, color, label, sub, threads }) {
   lock.rotation.y = Math.PI / 4;
   group.add(lock);
 
-  const body = K.box(BW, BH, BD, METAL, 0.16);
+  const body = K.box(BW, BH, BD, METAL, 0.16, { glow: 0.3 }); // 正面背光，带一点自发光，线程色才认得出
   lock.add(body);
   for (const f of [1, -1]) { // 正反两面各一个锁孔：相机转到背面时它仍然是一把锁
     const hole = K.cyl(0.12, 0.03, K.INK, { edges: false, seg: 20 });
@@ -62,29 +63,46 @@ export default function dbimpl(K, { w, d, color, label, sub, threads }) {
   pivot.add(shackle);
   lock.add(pivot);
 
-  // ---- 四根指针：贴着前沿的金色指向牌，尖头朝向板上真实的那个零件 ----
+  // ---- 指向牌：贴着前沿，尖头朝向板上真实的那个零件。金色 = 归大锁管；灰色 = 不归大锁管 ----
   const TH = 0.08, HW = 0.23, TIP = 0.3;
-  const tag = (len) => {
+  const tag = (len, col) => {
     const s = new T.Shape();
     s.moveTo(0, -HW); s.lineTo(len - TIP, -HW); s.lineTo(len, 0); s.lineTo(len - TIP, HW); s.lineTo(0, HW); s.closePath();
     const g = new T.ExtrudeGeometry(s, { depth: TH, bevelEnabled: false });
     g.rotateX(-Math.PI / 2);
-    return K.solid(g, GOLD);
+    return K.solid(g, col);
   };
-  // +x 沿：log_ / mem_ / imm_（板上这三个零件都在 DBImpl 的 +x 一侧，从后到前）
-  const LX = 1.0, x0 = w / 2 - 0.05 - LX;
-  [['log_', -1.35], ['mem_', 0], ['imm_', 1.35]].forEach(([name, z]) => {
-    group.add(K.at(tag(LX), x0, H, z));
-    group.add(K.at(K.silk(name, LX - TIP, HW * 2, { ink: K.INK }), x0 + (LX - TIP) / 2 + 0.03, H + TH + 0.012, z));
+  // +x 沿，从后到前和板上的顺序一致：log::Writer / mem_ / imm_ / TableCache
+  const LX = 1.45, x0 = w / 2 - 0.05 - LX, ZS = [-1.5, -0.5, 0.5, 1.5];
+  [['log_', GOLD], ['mem_', GOLD], ['imm_', GOLD], ['table_cache_', STEEL]].forEach(([name, col], i) => {
+    group.add(K.at(tag(LX, col), x0, H, ZS[i]));
+    group.add(K.at(K.silk(name, LX - TIP, HW * 2, { ink: K.inkOn(col) }), x0 + (LX - TIP) / 2 + 0.03, H + TH + 0.012, ZS[i]));
   });
   // +z 沿：versions_（VersionSet 在 DBImpl 的 +z 一侧）
-  const LZ = 1.4, z0 = d / 2 - 0.05 - LZ, tv = tag(LZ);
+  const LZ = 1.4, z0 = d / 2 - 0.05 - LZ, VX = -0.72, tv = tag(LZ, GOLD);
   tv.rotation.y = -Math.PI / 2;
-  group.add(K.at(tv, 0.3, H, z0));
-  group.add(K.at(K.silk('versions_', HW * 2, LZ - TIP, { ink: K.INK, rot: true }), 0.3, H + TH + 0.012, z0 + (LZ - TIP) / 2 + 0.03));
+  group.add(K.at(tv, VX, H, z0));
+  group.add(K.at(K.silk('versions_', HW * 2, LZ - TIP, { ink: K.INK, rot: true }), VX, H + TH + 0.012, z0 + (LZ - TIP) / 2 + 0.03));
 
-  // ---- 名字：印在台座正中，锁的正前方 ----
-  if (label) group.add(K.at(K.silk(label, 1.9, 1.05, { ink: K.inkOn(color), sub }), 0, H + 0.012, 0.225));
+  // ---- 名字：沿 z 印在台座正中一长条上，从锁脚下一直到前沿 ----
+  if (label) group.add(K.at(K.silk(label, 0.95, 2.8, { ink: K.inkOn(color), sub, rot: true }), 0.025, H + 0.012, 0.6));
+
+  // ---- 图例 ----
+  const onLock = (x, y, z) => new T.Vector3(x, y, z).applyEuler(lock.rotation).add(lock.position).toArray();
+  const legend = [
+    { at: onLock(-BW / 2 + 0.3, BH, 0), title: '一把大锁',
+      text: '内存表、日志、文件清单这些指针都归它管，一次只许一个线程动。',
+      ref: ['db/db_impl.h', 173, 174] },
+    { at: onLock(S / 2, BH + E + 0.05, 0), title: '慢活不拿锁',
+      text: '写日志、写内存表、读文件之前先放开锁，别的线程不用等。',
+      ref: ['db/db_impl.cc', 1230, 1235] },
+    { at: [x0 + LX - TIP * 0.6, H + TH, ZS[1]], title: '握着的指针',
+      text: 'DBImpl 自己不存数据，只握着指向别的模块的指针。',
+      ref: ['db/db_impl.h', 177, 182] },
+    { at: [x0 + LX - TIP * 0.6, H + TH, ZS[3]], title: '不归锁管',
+      text: '表文件缓存自带同步，用它不需要拿这把大锁。',
+      ref: ['db/db_impl.h', 167, 168] },
+  ];
 
   // ---- 状态 ----
   const cur = { lift: LIFT, ang: SWING, col: new T.Color(METAL) };
@@ -118,5 +136,5 @@ export default function dbimpl(K, { w, d, color, label, sub, threads }) {
   }
   set({}, false);
 
-  return { group, top: H, stand: [-1.3, 1.15], set };
+  return { group, top: H, stand: [-1.42, 1.15], set, legend };
 }

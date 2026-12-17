@@ -9,6 +9,7 @@ three.js 和 esbuild 用本机已有的：CANVAS_THREE 指到 three 包目录，
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import textwrap
@@ -41,7 +42,7 @@ def main():
     ids = {p["id"] for p in data["parts"]}
     n = 0
     for lesson in data["lessons"]:
-        for c in lesson["callouts"]:
+        for c in lesson.get("callouts", []):
             if c["at"][0] != "@" and c["at"] not in ids:
                 sys.exit("标注指向不存在的零件: " + c["at"])
         for st in lesson["steps"]:
@@ -62,6 +63,18 @@ def main():
     wanted = {p["model"] for p in data["parts"] if p.get("model")}
     if wanted - set(names):
         print("还没有模型（先用方块顶着）: " + ", ".join(sorted(wanted - set(names))))
+
+    # 图例里的出处 ref: ['文件', 起, 止] 必须在仓库里存在（只核"有这几行"，不核"说得对不对"）
+    refs = 0
+    for name in names:
+        text = (HERE / "models" / (name + ".js")).read_text(encoding="utf-8")
+        for f, a, b in re.findall(r"ref:\s*\[\s*['\"]([^'\"]+)['\"]\s*,\s*(\d+)\s*(?:,\s*(\d+))?\s*\]", text):
+            a, b = int(a), int(b or a)
+            path = repo / f
+            if not path.is_file() or not (1 <= a <= b <= len(path.read_text(encoding="utf-8").split("\n"))):
+                sys.exit("图例出处不存在: models/%s.js → %s:%d-%d" % (name, f, a, b))
+            refs += 1
+    print("图例出处 %d 条，都能在仓库里找到" % refs)
 
     three = Path(os.environ["CANVAS_THREE"]) / "build" / "three.module.js"
     js = subprocess.check_output([

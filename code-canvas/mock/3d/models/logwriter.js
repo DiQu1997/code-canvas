@@ -14,6 +14,7 @@
 //
 // 状态：{ records: 0..6 }，当前块里已经追加了几条记录（默认 2）。0 = 空槽（新日志文件，block_offset_ = 0，cc:23）。
 // 数量增加时纸带整体往 +x 滑出一段、新记录从出纸口露出来，字模同时往下压一下。
+// 分片（FIRST / MIDDLE / LAST，cc:59–72）在造型上没有表现，只在图例里用一句话讲。
 export const demo = [{ records: 0 }, { records: 2 }, { records: 3 }, { records: 6 }];
 
 const PAPER = '#fffaf0', GOLD = '#e0b34a', STEEL = '#ced4da', IRON = '#868e96';
@@ -126,5 +127,17 @@ export default function logwriter(K, { w, d, color, label, sub }) {
   }
   set({}, false);
 
-  return { group, top: HH, stand: [xBody, -0.62], set };
+  // 图例：锚点都落在不随状态移动的部件上（字模、出纸口、尺寸线、挡块）
+  const legend = [
+    { at: [xBody, yStamp + 0.09, zTape], title: '7 字节的头',
+      text: '每条记录前面都有：校验和 4 + 长度 2 + 类型 1 字节。', ref: ['db/log_format.h', 29, 30] },
+    { at: [x0 + 0.015, yFloor + 0.12, zTape], title: '只往后追加',
+      text: '每条记录接在上一条后面，写出去就不再改；自己不碰磁盘，字节交给下面的文件对象。', ref: ['db/log_writer.cc', 99, 101] },
+    { at: [xMid, yLip + 0.012, zDim], title: '一块 32768',
+      text: '日志文件按固定 32768 字节切块，记录一条接一条排进当前块。', ref: ['db/log_format.h', 27, 27] },
+    { at: [xStop + 0.04, yFloor + 0.14, zTape], title: '放不下就切段',
+      text: '当前块剩的地方放不下一整条时，记录被切成首、中、尾几段，各带自己的头。', ref: ['db/log_writer.cc', 59, 60] },
+  ];
+
+  return { group, top: HH, stand: [xBody, -0.62], set, legend };
 }

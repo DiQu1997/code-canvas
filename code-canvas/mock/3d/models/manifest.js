@@ -65,24 +65,26 @@ export default function manifest(K, { w, d, color, label }) {
     return g;
   })();
 
+  const tokX = (j) => 0.3 + j * 0.52, chipDX = 0.3;   // 行内第 j 个"± 文件"的起点；小块中心离起点多远
   const rows = EDITS.map((e, i) => {
     page.add(K.at(K.box(rw, 0.006, 0.014, '#ced4da', 0.004, { edges: false }), 0, ph, rowZ(i) + pitch / 2 - 0.01)); // 格线
     const g = new T.Group(), bh = 0.03;
     g.position.set(-rw / 2, ph, rowZ(i));
     g.add(K.at(K.box(rw, bh, rowD, color, 0.03), rw / 2, 0, 0));
     g.add(K.at(K.box(0.1, 0.03, rowD - 0.05, GREY, 0.02), 0.11, bh, 0));
-    let x = 0.3;
     for (let j = 0; j < e.del + e.add; j++) {
-      const del = j < e.del;
+      const del = j < e.del, x = tokX(j);
       g.add(K.at(del ? K.box(0.132, 0.03, 0.046, K.INK, 0.008, { edges: false }) : K.solid(plus, K.INK, { edges: false }), x + 0.066, bh, 0));
-      g.add(K.at(del ? K.box(0.26, 0.025, rowD - 0.04, K.INK, 0.02, { opacity: 0.4 }) : K.box(0.26, 0.07, rowD - 0.04, PAPER, 0.02), x + 0.3, bh, 0));
-      x += 0.52;
+      g.add(K.at(del ? K.box(0.26, 0.025, rowD - 0.04, K.INK, 0.02, { opacity: 0.4 }) : K.box(0.26, 0.07, rowD - 0.04, PAPER, 0.02), x + chipDX, bh, 0));
     }
     page.add(g);
     return g;
   });
 
   const fz = d / 2 - frontD / 2 - 0.02;
+  // 账页坐标（行内 x、离纸面的高度、第几行）→ 零件坐标，给图例用
+  const cs = Math.cos(page.rotation.x), sn = Math.sin(page.rotation.x);
+  const onRow = (i, x, h) => [-rw / 2 + x, page.position.y + (ph + h) * cs - rowZ(i) * sn, page.position.z + (ph + h) * sn + rowZ(i) * cs];
   if (label) group.add(K.at(K.silk(label, w - 1.3, 0.56, { ink: K.inkOn(color) }), -0.5, baseH + 0.012, fz));
 
   const cur = rows.map(() => 0);
@@ -102,5 +104,19 @@ export default function manifest(K, { w, d, color, label }) {
       if (!animate) { showAll(to); return; }
       K.tween(450, (k) => { if (mine === gen) showAll((i) => from[i] + (to(i) - from[i]) * k); });
     },
+    legend: [
+      { at: onRow(2, tokX(EDITS[2].del) + chipDX, 0.1),   // 第 3 笔里的"+ 文件"
+        title: '一行一次变化',
+        text: '一条记录是一次变化：哪一层加了哪个文件、删了哪个文件。',
+        ref: ['db/version_edit.cc', 70, 84] },
+      { at: onRow(0, 0.11, 0.06),                         // 第 1 笔的行首
+        title: '启动时重放',
+        text: '启动时把这些变化从头重放一遍，就知道现在有哪些表文件、各在第几层。',
+        ref: ['db/version_set.cc', 909, 924] },
+      { at: onRow(3, tokX(0) + chipDX, 0.1),              // 第 4 笔：刷出新文件后记的那一笔
+        title: '记进来才算数',
+        text: '新表文件要记进这里并落盘才算数；没记上的文件会被当垃圾删掉。',
+        ref: ['db/version_set.cc', 824, 826] },
+    ],
   };
 }

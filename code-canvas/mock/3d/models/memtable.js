@@ -7,8 +7,9 @@
 //   白色记录条     一条编码好的记录（klen|key|tag|vlen|value），从 Arena 里分配   db/memtable.cc:76-99
 //   条上的一摞方块  SkipList::Node 的 next_[]，每块一层；层数由 RandomHeight 定    db/skiplist.h:144-177, 240-249
 //                  （每升一层概率 1/4：这里 12 个节点 = 9 个 1 层 + 2 个 2 层 + 1 个 3 层）
-//   最左的深色高柱  head_，按 kMaxHeight 建；实心段 = max_height_ 已用到的层，       db/skiplist.h:100, 326-331, 344-357
-//                  半透明段 = 还没用到的层（真实是 12 层，受高度上限只画了 4 层）
+//   最左的深色高柱  head_，按 kMaxHeight = 12 层建，12 层全画出来：深色厚块 = max_height_   db/skiplist.h:100, 326-331, 344-357
+//                  已用到的层（和节点的层对齐），上面一摞半透明薄片 = 还没用到的层，一片一层
+//                  （没用到的层压薄是为了不超高度上限；层数是真的，厚度不是比例尺）
 //   黑色横杆       每一层的链：head_ → 所有够高的节点；FindGreaterOrEqual 从最高层往下走 db/skiplist.h:260-281
 //   新节点插在中间  Insert 按键找到位置再接入，不是追加在末尾                       db/skiplist.h:335-366
 //   前面的槽 + 金牌 arena_.MemoryUsage() 对 write_buffer_size（默认 4MB）          db/memtable.cc:26, util/arena.h:33, include/leveldb/options.h:83, db/db_impl.cc:1354
@@ -27,14 +28,15 @@ export const demo = [
 const N = 12;                                           // 画出来的节点槽位（按键序）
 const HEIGHTS = [1, 1, 2, 1, 1, 3, 1, 1, 1, 2, 1, 1];   // 每个槽位节点的层数：9/2/1，约 3/4 是 1 层
 const ORDER = [1, 9, 5, 7, 3, 2, 10, 0, 6, 11, 4, 8];   // 写入的先后：新键落在已有键之间
-const HEAD_LEVELS = 4;                                  // 表头画出的层数（真实 kMaxHeight = 12）
-const LEVELS = 3;                                       // 用到的最高层（要几根横杆）
+const MAXH = 12;                                        // kMaxHeight：表头的层数
+const LEVELS = 3;                                       // 这些节点用到的最高层（要几根横杆）
 
 export default function memtable(K, opts) {
   const { w, d, color, label, sub } = opts;
   const THREE = K.THREE, group = new THREE.Group();
   const PAPER = '#fffaf0', GOLD = '#e0b34a', GREY = '#ced4da';
-  const BASE = 0.16, KEYH = 0.1, HL = 0.25, Y0 = BASE + KEYH;    // Y0：第 0 层板块的底
+  const BASE = 0.14, KEYH = 0.09, HL = 0.22, Y0 = BASE + KEYH;    // Y0：第 0 层板块的底
+  const THIN = 0.045;                                            // 表头上还没用到的层：一层占这么高
   const POST = 0.16, FIN = 0.44, PITCH = 0.225, GAP = 0.035;     // 板块的宽（x）、深（z），节点间距，层与层之间的缝
   const HEADX = -w / 2 + 0.18, X0 = HEADX + 0.25;                // 表头 / 第一个节点的 x
   const ZS0 = -d / 2 + 0.06, ZS1 = ZS0 + 0.76;                   // 记录条的前后两端
@@ -46,12 +48,12 @@ export default function memtable(K, opts) {
   const ZL = (ZS1 + 0.44 + d / 2 - 0.06) / 2, LD = d / 2 - 0.06 - (ZS1 + 0.44);
   if (label) group.add(K.at(K.silk(label, 2.0, LD, { sub, ink: K.inkOn(color) }), w / 2 - 1.08, BASE + 0.012, ZL));
 
-  // 表头 head_：底座 + 每层一块；实心 = 已用到的层，半透明 = 还没用到
+  // 表头 head_：底座 + 12 层。用到的层是深色厚块，没用到的是半透明薄片（高度在 apply 里按 max_height_ 排）
   group.add(K.at(K.box(0.2, KEYH, FIN, headC, 0.02), HEADX, BASE, ZT));
   const headSolid = [], headGhost = [];
-  for (let L = 0; L < HEAD_LEVELS; L++) {
-    headSolid.push(K.at(K.box(0.2, HL - GAP, FIN, headC, 0.02), HEADX, Y0 + L * HL, ZT));
-    headGhost.push(K.at(K.box(0.2, HL - GAP, FIN, headC, 0.02, { opacity: 0.4 }), HEADX, Y0 + L * HL, ZT));
+  for (let L = 0; L < MAXH; L++) {
+    headSolid.push(K.at(K.box(0.2, 1, FIN, headC, 0.02), HEADX, 0, ZT));
+    headGhost.push(K.at(K.box(0.2, 1, FIN, towerC, 0.02, { opacity: 0.5 }), HEADX, 0, ZT));
     group.add(headSolid[L], headGhost[L]);
   }
 
@@ -87,14 +89,14 @@ export default function memtable(K, opts) {
   group.add(K.at(K.silk('4MB', 0.56, 0.34, { ink: K.INK }), w / 2 - 0.38, BASE + 0.132, GZ));
 
   // 冻结：半透明灰壳罩住整串节点，再横跨一道"只读"封条
-  const SH = Y0 + HEAD_LEVELS * HL + 0.05 - BASE, SZ0 = -d / 2 + 0.03, SZ1 = ZS1 + 0.04;
+  const SH = Y0 + LEVELS * HL + (MAXH - LEVELS) * THIN + 0.025 - BASE, SZ0 = -d / 2 + 0.03, SZ1 = ZS1 + 0.04;
   const shell = K.at(K.box(w - 0.1, SH, SZ1 - SZ0, GREY, 0.06, { opacity: 0.42 }), 0, BASE, (SZ0 + SZ1) / 2);
   shell.material.depthWrite = false;
   const seal = new THREE.Group(), SX = 0.5, ZC = (SZ0 + SZ1) / 2;
   seal.add(K.at(K.box(0.12, 0.02, SZ1 - SZ0 + 0.04, GOLD, 0.01), 0, BASE + SH, ZC));     // 封条：翻过壳顶
   seal.add(K.at(K.box(0.12, SH, 0.02, GOLD, 0.01), 0, BASE, SZ1 + 0.02));                // 再垂到正面
-  seal.add(K.at(K.box(0.76, 0.03, 0.56, GOLD, 0.03), 0, BASE + SH + 0.02, ZC));          // 封签
-  seal.add(K.at(K.silk('只读', 0.76, 0.56, { ink: K.INK }), 0, BASE + SH + 0.062, ZC));
+  seal.add(K.at(K.box(0.76, 0.025, 0.56, GOLD, 0.03), 0, BASE + SH + 0.02, ZC));          // 封签
+  seal.add(K.at(K.silk('只读', 0.76, 0.56, { ink: K.INK }), 0, BASE + SH + 0.057, ZC));
   seal.position.x = SX;
   group.add(shell, seal);
 
@@ -131,9 +133,14 @@ export default function memtable(K, opts) {
       rails[L].position.x = HEADX + len / 2;
     }
     const mh = v[2 * N + LEVELS], g = v[2 * N + LEVELS + 1], f = v[2 * N + LEVELS + 2];
-    for (let L = 0; L < HEAD_LEVELS; L++) {
-      headSolid[L].visible = mh > L + 0.5;
-      headGhost[L].visible = !headSolid[L].visible;
+    for (let L = 0, y = Y0; L < MAXH; L++) {
+      const u = Math.min(1, Math.max(0, mh - L)), pitch = THIN + (HL - THIN) * u, on = u > 0.5;
+      const m = on ? headSolid[L] : headGhost[L];
+      headSolid[L].visible = on;
+      headGhost[L].visible = !on;
+      m.position.y = y;
+      m.scale.y = pitch * (on ? 1 - GAP / HL : 0.55);
+      y += pitch;
     }
     bar.visible = g > 0.005;
     bar.scale.x = Math.max(g * GLEN, 0.001);
@@ -155,6 +162,20 @@ export default function memtable(K, opts) {
     group,
     top: BASE,
     stand: [-w / 2 + 0.5, ZL],
+    legend: [
+      { at: [X0 + 4 * PITCH, Y0, ZS1 - 0.14], title: '按键排好的记录',
+        text: '每条记录是一个节点，按键从小到大排成一串；新记录先找到自己的位置再插进去。',
+        ref: ['db/skiplist.h', 339, 339] },
+      { at: [X0 + 2 * PITCH, Y0 + 1.5 * HL, ZT + FIN / 2], title: '高节点跳着走',
+        text: '查找从最高一层出发，下一个节点的键还不够大就直接跳过去，否则降一层再找。',
+        ref: ['db/skiplist.h', 263, 268] },
+      { at: [HEADX, Y0 + LEVELS * HL + THIN / 2, ZT + FIN / 2], title: '最高 12 层',
+        text: '节点最多 12 层；每升一层的概率是四分之一，所以四分之三只有 1 层。',
+        ref: ['db/skiplist.h', 242, 244] },
+      { at: [w / 2 - 0.38, BASE + 0.12, GZ], title: '写满就冻结',
+        text: '内存用量超过 4MB，整张表原样变成只读的 imm_，再换一张空表接着写。',
+        ref: ['db/db_impl.cc', 1396, 1398] },
+    ],
     set(state, animate) {
       const to = target(state || {}), from = cur, me = ++gen;
       if (!animate) return apply(to);

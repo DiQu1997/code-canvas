@@ -1,14 +1,15 @@
 // Env —— 板边的一排插座：LevelDB 碰操作系统的唯一出口。
 //
-// 比喻：主板边缘的接口排。一条长底板贴着板边，朝外（+x）的一侧立着三个插座，每个插座是一类系统能力，
-// 插座朝外那一面的金针数 = 这一类里 Env 的虚函数个数；底板靠里的一侧是线程走的过道和后台工作队列。
+// 比喻：主板边缘的接口排。一条长底板贴着板边，朝外（+x）的一侧并排立着三个插座，每个插座是一类系统能力，
+// 插座朝外那一面的金针数 = 这一类里 Env 的虚函数个数；底板靠里的一侧是线程走的过道和后台工作队列；
+// 最里头一段平底板印名字。
 //
 // 部件 → 源码（include/leveldb/env.h，util/env_posix.cc）
-//   时间插座（最里头，正面一只钟，2 针）  NowMicros / SleepForMicroseconds            env.h:215,218
 //   文件插座（正中最宽的一个，13 针）      NewSequentialFile … UnlockFile 共 13 个文件 / 目录 / 文件锁函数
 //                                          （不算已废弃的 DeleteFile / DeleteDir 两个别名）  env.h:74-190
 //     朝外的箭头 = 写                      WritableFile::Append / Flush / Sync             env.h:277-289，env_posix.cc:293-351
 //     朝里的箭头 = 读                      SequentialFile::Read、RandomAccessFile::Read    env.h:239,270，env_posix.cc:145,212
+//   时间插座（文件和线程之间，顶上立一只钟，2 针）  NowMicros / SleepForMicroseconds   env.h:215,218
 //   线程插座（最靠前，顶上一个小人，2 针） Schedule / StartThread，都是 std::thread          env.h:198,202，env_posix.cc:694-698,819-824
 //   后台队列（线程插座背后的料架）         std::queue<BackgroundWorkItem> background_work_queue_   env_posix.cc:772
 //     架上的一件活 = 金块 + 白块           BackgroundWorkItem { function, arg }            env_posix.cc:760-766
@@ -44,31 +45,21 @@ export default function envport(K, { w, d, color, label, sub }) {
     add(K.box(0.9, top - DECK, len, shell, 0.06), xc, DECK, zc);
     const ph = plateTop - DECK - 0.08;
     add(K.box(0.03, ph, len - 0.2, K.INK, 0.01, { edges: false }), xf + 0.015, DECK + 0.08, zc);
-    const step = (len - 0.2) / pins;
+    const step = (len - 0.2) / pins, pinZ = (i) => z0 + 0.1 + step * (i + 0.5);
     for (let i = 0; i < pins; i++) {
-      add(K.box(0.05, ph - 0.1, Math.min(0.1, step * 0.45), GOLD, 0.01, { edges: false, glow: 0.3 }),
-        xf + 0.055, DECK + 0.13, z0 + 0.1 + step * (i + 0.5));
+      add(K.box(0.05, ph - 0.1, Math.min(0.1, step * 0.45), GOLD, 0.01, { edges: false, glow: 0.3 }), xf + 0.055, DECK + 0.13, pinZ(i));
     }
-    return zc;
+    return { zc, pin: (i) => [xf + 0.08, DECK + 0.13 + (ph - 0.1) / 2, pinZ(i)] };
   }
   const tag = (text, z) => add(K.silk(text, 0.62, 0.8, { rot: true, ink }), xc, 0, z);
 
-  // ---- 时间：最里头、最高，正面一只钟 ----
-  const tTop = 1.0, tz = socket(-d / 2 + 0.06, -d / 2 + 1.0, tTop, 2, DECK + 0.2);
-  tag('时间', tz).position.y = tTop + 0.012;
-  const dial = K.cyl(0.25, 0.04, PAPER, { seg: 28 });
-  dial.rotation.z = -Math.PI / 2;
-  add(dial, xf, 0.69, tz);
-  const hand = (len, ang) => { const h = K.box(0.02, len, 0.04, K.INK, 0.008, { edges: false }); h.rotation.x = ang; return add(h, xf + 0.05, 0.69, tz); };
-  hand(0.2, 0); hand(0.14, Math.PI * 0.62);
-
-  // ---- 名字：时间和文件之间的一段平底板。字横着排（沿 x），并且不往文件插座那边靠：
-  //      紧挨文件插座的 0.8 从默认视角看会被插座挡住 ----
-  if (label) add(K.silk(label, w - 0.1, 1.65, { sub, ink: K.inkOn(color) }), 0, DECK + 0.012, -3.125);
+  // ---- 名字：最里头一整段平底板，字沿 z 排。不往文件插座那边靠：紧挨它的 0.8 从默认视角看会被插座挡住 ----
+  const nameLen = 2.66, nameZ = -d / 2 + 0.03 + nameLen / 2;
+  if (label) add(K.silk(label, w - 0.3, nameLen, { sub, rot: true, ink: K.inkOn(color) }), 0, DECK + 0.012, nameZ);
 
   // ---- 文件：对着通往磁盘的排线（z -1.5 … 2.1），顶上两个箭头：朝里 = 读，朝外 = 写 ----
   const fTop = 0.75;
-  socket(-1.5, 2.1, fTop, 13, fTop - 0.1);
+  const file = socket(-1.5, 2.1, fTop, 13, fTop - 0.1);
   tag('文件', 0.3).position.y = fTop + 0.012;
   function arrow(out, zc) {
     add(K.box(0.8, 0.03, 1.08, K.INK, 0.05, { edges: false }), xc, fTop, zc);
@@ -82,8 +73,22 @@ export default function envport(K, { w, d, color, label, sub }) {
   }
   const readArrow = arrow(false, -0.9), writeArrow = arrow(true, 1.5);
 
+  // ---- 时间：夹在文件和线程之间，顶上立一只钟 ----
+  const hTop = 0.7, tz0 = 2.3, tz1 = 3.5;
+  socket(tz0, tz1, hTop, 2, hTop - 0.1);
+  tag('时间', tz1 - 0.42).position.y = hTop + 0.012;
+  const clock = new T.Group(), dial = K.cyl(0.23, 0.05, PAPER, { seg: 28 });
+  dial.rotation.z = -Math.PI / 2;   // 钟面朝外（+x）
+  clock.add(K.at(dial, -0.025, 0, 0));
+  for (const [len, ang] of [[0.18, 0], [0.13, Math.PI * 0.62]]) {
+    const h = K.at(K.box(0.02, len, 0.035, K.INK, 0.008, { edges: false }), 0.03, 0, 0);
+    h.rotation.x = ang;
+    clock.add(h);
+  }
+  add(clock, xc, hTop + 0.22, tz0 + 0.26);
+
   // ---- 线程：最靠前，顶上一个小人（起线程） ----
-  const hTop = 0.7, hz0 = d / 2 - 1.25;
+  const hz0 = d / 2 - 1.25;
   socket(hz0, d / 2 - 0.1, hTop, 2, hTop - 0.1);
   tag('线程', d / 2 - 0.52).position.y = hTop + 0.012;
   const pawn = new T.Group();
@@ -95,7 +100,8 @@ export default function envport(K, { w, d, color, label, sub }) {
   // ---- 后台队列：线程插座背后的料架，队首挨着小人站位 ----
   const qx = -w / 2 + 0.55, qTop = 0.62, qz0 = d / 2 - 1.9, qz1 = d / 2 - 0.1;
   add(K.box(1.0, qTop - DECK, qz1 - qz0, K.shade(color, 0.72), 0.06), qx, DECK, (qz0 + qz1) / 2);
-  add(K.silk('后台队列', 0.42, 1.5, { rot: true, ink: '#ffffff' }), qx + 0.27, qTop + 0.012, (qz0 + qz1) / 2);
+  const qTag = [qx + 0.27, qTop + 0.012, (qz0 + qz1) / 2];
+  add(K.silk('后台队列', 0.42, 1.5, { rot: true, ink: '#ffffff' }), ...qTag);
   const slots = [0, 1, 2].map((i) => {
     const z = qz0 + 0.33 + i * 0.57, x = qx - 0.24;
     const empty = add(K.box(0.44, 0.16, 0.44, PAPER, 0.04, { opacity: 0.4 }), x, qTop, z);
@@ -138,5 +144,16 @@ export default function envport(K, { w, d, color, label, sub }) {
   }
   set({}, false);
 
-  return { group, top: DECK, stand: [-w / 2 + 0.55, 2.0], set };
+  const legend = [
+    { at: [0, DECK, nameZ], title: '整个可以换掉',
+      text: 'LevelDB 只从这一个接口碰操作系统；换个实现就能跑在别的系统或内存里。', ref: ['include/leveldb/env.h', 5, 8] },
+    { at: file.pin(3), title: '13 个文件函数',
+      text: '开文件、删除、改名、加锁……共 13 个；所有磁盘读写都从这里出去。', ref: ['include/leveldb/env.h', 74, 190] },
+    { at: [writeArrow.position.x, fTop + 0.06, writeArrow.position.z], title: '写先攒 64KB',
+      text: '追加的数据先放进 64KB 缓冲；攒满、Flush 或 Sync 时才交给系统。', ref: ['util/env_posix.cc', 297, 299] },
+    { at: qTag, title: '后台工作队列',
+      text: '后台线程只有一个，第一次有活才创建；没活时就睡在这条队列上。', ref: ['util/env_posix.cc', 820, 823] },
+  ];
+
+  return { group, top: DECK, stand: [-w / 2 + 0.55, 2.0], set, legend };
 }

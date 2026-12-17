@@ -63,12 +63,6 @@
     {
       "title": "写一条数据",
       "intro": "一次 Put 从头到尾在调用方线程上完成：先记日志，再写内存表。磁盘只被碰一次，而且只碰日志文件。",
-      "callouts": [
-        {"at": "writers", "title": "写队列", "text": "一次只放行队首的线程。"},
-        {"at": "logw", "title": "先记日志", "text": "掉电后靠它把内存里的数据找回来。"},
-        {"at": "mem", "title": "再写内存表", "text": "写到这里，别人就能读到了。"},
-        {"at": "wal", "title": "只碰这一个文件", "text": "一次写入只在日志末尾追加。"}
-      ],
       "steps": [
         {"thread": "caller", "at": "app", "title": "你的代码调用 Put", "text": "Put 只做一件事：把这一对键值包成一个批次（WriteBatch），交给 Write。", "code": ["db/db_impl.cc", 1489, 1493], "fx": [["set", "app", {"call": "Put"}]]},
         {"thread": "caller", "at": "writers", "title": "排进写队列", "text": "所有要写的线程都先排队。只有排在队首的线程往下走，其余线程睡着等。队列里另外两个是同时来写的别的线程。", "code": ["db/db_impl.cc", 1206, 1219], "fx": [["set", "writers", {"waiting": 3, "grouped": 0}], ["set", "dbimpl", {"locked": true, "holder": "caller"}]]},
@@ -82,12 +76,6 @@
     {
       "title": "读一条数据",
       "intro": "读是从新到旧找：内存表 → 冻结的内存表 → 磁盘上的表文件。找到就停。",
-      "callouts": [
-        {"at": "mem", "title": "最新的在这里", "text": "查到就结束，不碰磁盘。"},
-        {"at": "imm", "title": "次新的", "text": "多数时候这个位置是空的。"},
-        {"at": "versions", "title": "文件清单", "text": "每一层有哪些文件、各管哪段键。"},
-        {"at": "sst12", "title": "越往下层越旧", "text": "一共 7 层，图上只画了前 3 层。"}
-      ],
       "steps": [
         {"thread": "caller", "at": ["app", "dbimpl"], "title": "先记下此刻的三样东西", "text": "拿着大锁只做一件事：记下当前的内存表、冻结表和文件清单，各加一个引用，保证读的过程中它们不会被删掉。", "code": ["db/db_impl.cc", 1124, 1138], "fx": [["set", "app", {"call": "Get"}], ["set", "dbimpl", {"locked": true, "holder": "caller"}]]},
         {"thread": "caller", "at": "mem", "title": "放开锁，先查内存表", "text": "最新的数据在这里。查到就结束，完全不碰磁盘。", "code": ["db/db_impl.cc", 1143, 1149], "fx": [["set", "dbimpl", {"locked": false, "holder": null}]]},
@@ -101,21 +89,15 @@
     {
       "title": "内存表写满了",
       "intro": "这是整块板子上唯一会换线程的地方：调用方线程把写满的内存表冻结，交给后台线程刷到磁盘，自己回头继续写。",
-      "callouts": [
-        {"at": "imm", "title": "冻结表的位置", "text": "写满的内存表挪到这里，只读。"},
-        {"at": "env", "title": "派活的队列在这里", "text": "后台线程平时睡在这条队列上。"},
-        {"at": "sstnew", "title": "新的表文件", "text": "内存表刷下来变成它。"},
-        {"at": "manifest", "title": "记账", "text": "记进这里，新文件才算数。"}
-      ],
       "steps": [
         {"thread": "caller", "at": ["app", "dbimpl"], "title": "写之前先看有没有地方", "text": "每次写入前，队首线程都要检查当前内存表有没有超过上限（默认 4MB）。没超就直接写，超了才有下面的事。", "code": ["db/db_impl.cc", 1353, 1356], "fx": [["set", "app", {"call": "Put"}], ["set", "mem", {"fill": 1}], ["set", "dbimpl", {"locked": true, "holder": "caller"}]]},
         {"thread": "caller", "at": ["env", "wal2"], "title": "先开一本新日志", "text": "写满了。先开一个新的日志文件：旧日志对应即将冻结的那张表，新日志对应新表。", "code": ["db/db_impl.cc", 1367, 1371], "fx": [["show", "wal2"], ["set", "env", {"io": "write"}]]},
-        {"thread": "caller", "at": ["env", "imm"], "title": "冻结旧表，换上新表", "text": "旧的内存表挪到 imm_ 的位置，从此只读；mem_ 换成一张空表。", "code": ["db/db_impl.cc", 1393, 1401], "fx": [["show", "imm"], ["set", "mem", {"fill": 0}], ["set", "env", {"io": null}]]},
+        {"thread": "caller", "at": ["env", "imm"], "title": "冻结旧表，换上新表", "text": "旧的内存表挪到 imm_ 的位置，从此只读；mem_ 换成一张空表。", "code": ["db/db_impl.cc", 1393, 1401], "fx": [["show", "imm", {"from": "mem"}], ["set", "mem", {"fill": 0}], ["set", "env", {"io": null}]]},
         {"thread": "caller", "at": "env", "title": "给后台线程派活", "text": "把“去刷盘”这件事放进 Env 的工作队列。后台线程如果还没创建，就在这一刻创建。调用方线程到此回头继续写，不等刷盘。", "code": ["util/env_posix.cc", 814, 833], "fx": [["set", "env", {"queued": 1, "io": "thread"}]]},
         {"thread": "bg", "at": "dbimpl", "title": "后台线程醒来接活", "text": "后台线程从队列里取出这件事，拿到大锁，看到有一张冻结的表，就先处理它。", "code": ["db/db_impl.cc", 708, 714], "fx": [["set", "env", {"queued": 0, "io": null}], ["set", "dbimpl", {"locked": true, "holder": "bg"}]]},
-        {"thread": "bg", "at": ["imm", "builder"], "title": "把冻结的表从头读到尾", "text": "表里的数据本来就按键排好了序，顺着读一遍，写成一个表文件。这段时间不拿大锁，读写照常进行。", "code": ["db/builder.cc", 23, 37], "fx": [["set", "dbimpl", {"locked": false, "holder": null}], ["set", "builder", {"progress": 0.5}]]},
-        {"thread": "bg", "at": ["env", "sstnew"], "title": "新的表文件落盘", "text": "磁盘上多了一个 .ldb 文件，一般放在第 0 层；如果它和下面几层都不重叠，会直接放得更深一点。", "code": ["db/db_impl.cc", 529, 540], "fx": [["set", "builder", {"progress": 1}], ["show", "sstnew"], ["set", "sstnew", {"fresh": true}], ["set", "env", {"io": "write"}]]},
-        {"thread": "bg", "at": ["env", "versions"], "title": "更新文件清单", "text": "VersionSet 在旧清单上加上这个新文件，生成一份新清单。", "code": ["db/version_set.cc", 792, 798], "fx": [["set", "builder", {"progress": 0}], ["set", "env", {"io": null}], ["set", "dbimpl", {"locked": true, "holder": "bg"}], ["set", "versions", {"levels": [3, 3, 4, 0, 0, 0, 0]}]]},
+        {"thread": "bg", "at": ["imm", "builder"], "title": "把冻结的表从头读到尾", "text": "表里的数据本来就按键排好了序，顺着读一遍，写成一个表文件。这段时间不拿大锁，读写照常进行。", "code": ["db/builder.cc", 23, 37], "fx": [["set", "dbimpl", {"locked": false, "holder": null}], ["set", "builder", {"progress": 1}]]},
+        {"thread": "bg", "at": ["env", "sstnew"], "title": "新的表文件落盘", "text": "磁盘上多了一个 .ldb 文件，一般放在第 0 层；如果它和下面几层都不重叠，会直接放得更深一点。", "code": ["db/db_impl.cc", 529, 540], "fx": [["set", "builder", {"progress": 0}], ["show", "sstnew", {"from": "builder"}], ["set", "sstnew", {"fresh": true}], ["set", "env", {"io": "write"}]]},
+        {"thread": "bg", "at": ["env", "versions"], "title": "更新文件清单", "text": "VersionSet 在旧清单上加上这个新文件，生成一份新清单。", "code": ["db/version_set.cc", 792, 798], "fx": [["set", "env", {"io": null}], ["set", "dbimpl", {"locked": true, "holder": "bg"}], ["set", "versions", {"levels": [3, 3, 4, 0, 0, 0, 0]}]]},
         {"thread": "bg", "at": ["env", "manifest"], "title": "把这次变化记进 MANIFEST", "text": "这笔账追加到 MANIFEST 并落盘。记完这一笔，新文件才正式算数；下次启动就靠它知道有哪些文件。", "code": ["db/version_set.cc", 820, 831], "fx": [["set", "dbimpl", {"locked": false, "holder": null}], ["set", "env", {"io": "write"}], ["set", "manifest", {"entries": 4}]]},
         {"thread": "bg", "at": ["env", "imm"], "title": "扔掉冻结的表和旧日志", "text": "账记完了，冻结的表可以释放，它对应的旧日志文件也可以删掉。", "code": ["db/db_impl.cc", 571, 576], "fx": [["set", "env", {"io": null}], ["set", "dbimpl", {"locked": true, "holder": "bg"}], ["hide", "imm"], ["hide", "wal"]]},
         {"thread": "bg", "at": "env", "title": "回去等下一件活", "text": "通知所有在等它的线程，然后回到 Env 的队列上继续睡。", "code": ["db/db_impl.cc", 700, 705], "fx": [["set", "dbimpl", {"locked": false, "holder": null}]]}

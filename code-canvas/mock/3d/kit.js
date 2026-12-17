@@ -8,10 +8,13 @@ export const INK = '#1b1f27';
 export const lum = (c) => { c = new THREE.Color(c); return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b; };
 // 印在这个颜色上的字该用深色还是白色
 export const inkOn = (color) => (lum(color) > 0.3 ? INK : '#ffffff');
-// k < 1 压暗，k > 1 提亮（往白色靠）
+// k < 1 压暗，k > 1 提亮。提亮只动明度，色相和饱和度不变——不然黄色一提亮就发粉，和别的零件对不上
 export const shade = (color, k) => {
   const c = new THREE.Color(color);
-  return '#' + (k <= 1 ? c.multiplyScalar(k) : c.lerp(new THREE.Color('#ffffff'), k - 1)).getHexString();
+  if (k <= 1) return '#' + c.multiplyScalar(k).getHexString();
+  // 必须在 sRGB 里取色相和明度：three 默认在线性空间里算，琥珀色一提亮会偏成杏粉
+  const hsl = c.getHSL({}, THREE.SRGBColorSpace);
+  return '#' + c.setHSL(hsl.h, hsl.s, hsl.l + (1 - hsl.l) * Math.min(1, k - 1), THREE.SRGBColorSpace).getHexString();
 };
 
 // 圆角盒子的几何体：宽 w（x）、高 h（y）、深 d（z），竖直的四条棱倒圆角 r

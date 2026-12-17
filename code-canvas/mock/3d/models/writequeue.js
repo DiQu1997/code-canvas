@@ -11,7 +11,7 @@
 //   金色捆带            BuildBatchGroup 的返回值 write_batch（1226）：只有队首一个时就是它自己的批次（1285），不进托盘
 //   通道边的金色长条    从队首到 last_writer 的范围（1298、1324）：这几位被一起写、之后一起出队叫醒（1260–1270）
 //
-// 没画的：Writer::sync / done 两个标志、合并上限（1 MB；队首批次不超过 128 KB 时是它的大小 + 128 KB，1293–1296）。
+// 没画的：Writer::sync / done 两个标志、合并上限（1 MB；队首批次不超过 128 KB 时是它的大小 + 128 KB，1293–1296）——这些写在图例里。
 // 简化：源码是把批次内容抄进 tmp_batch_，原批次还在各自的 Writer 里；这里画成小包挪进托盘。
 //
 // 状态 { waiting: 0..4, grouped: 0..4 }
@@ -28,9 +28,12 @@ const PAPER = '#fffaf0', GOLD = '#e0b34a', METAL = '#ced4da';
 const BASE = 0.14;                    // 底板厚
 const LANE_Z = -0.46;                 // 通道中线
 const SLOT_X = [0.45, -0.55, -1.55];  // 第 2、3、4 位的床（第 1 位是队首位）
+const STOP_X = 1.0;                   // 黄线
 const HEAD = [1.5, 0];                // 队首位
-const HEAD_PACK = [1.42, BASE, 0.62]; // 队首自己的批次放在脚边
-const TRAY = [0.78, 0.5];             // tmp_batch_ 托盘
+const HEAD_SILK_Z = 0.245;            // “队首”两个字印在垫子靠前的一条上，小人站在它后面
+const HEAD_PACK = [1.42, BASE, 0.64]; // 队首自己的批次放在脚边
+const TRAY = [0.7, 0.5], TRAY_D = 0.62; // tmp_batch_ 托盘
+const BODY = [-0.1, 0.05, -0.2], BODY_H = 0.15; // 床上平躺的身子（床自己的坐标）
 const PACK_H = 0.09;
 
 export default function writequeue(K, { w, d, color, label, sub, threads }) {
@@ -57,14 +60,14 @@ export default function writequeue(K, { w, d, color, label, sub, threads }) {
       { edges: false }), x, BASE + 0.02, LANE_Z);
   }
   // 黄线和队首位
-  add(K.box(0.09, 0.035, 0.84, GOLD, 0.02), 1.0, BASE, LANE_Z);
-  const pad = add(prism([[1.08, -0.82], [1.52, -0.82], [2.02, -0.28], [2.02, 0.33], [1.08, 0.33]], 0.04, padOff), 0, BASE, 0);
-  add(K.silk('队首', 0.8, 0.3, { ink: K.INK }), HEAD[0], BASE + 0.052, 0.17);
+  add(K.box(0.09, 0.035, 0.84, GOLD, 0.02), STOP_X, BASE, LANE_Z);
+  const pad = add(prism([[1.08, -0.82], [1.52, -0.82], [2.02, -0.28], [2.02, 0.28], [1.87, 0.46], [1.08, 0.46]], 0.04, padOff), 0, BASE, 0);
+  add(K.silk('队首', 0.8, 0.42, { ink: K.INK }), HEAD[0], BASE + 0.052, HEAD_SILK_Z);
   const top = BASE + 0.04;
   // tmp_batch_ 托盘
-  add(K.box(0.62, 0.05, 0.54, METAL, 0.06), TRAY[0], BASE, TRAY[1]);
-  add(K.box(0.5, 0.012, 0.42, dark, 0.04), TRAY[0], BASE + 0.05, TRAY[1]);
-  add(K.silk('合并', 0.46, 0.3, { ink: PAPER }), TRAY[0], BASE + 0.074, TRAY[1]);
+  add(K.box(0.7, 0.05, TRAY_D, METAL, 0.06), TRAY[0], BASE, TRAY[1]);
+  add(K.box(0.58, 0.012, TRAY_D - 0.12, dark, 0.04), TRAY[0], BASE + 0.05, TRAY[1]);
+  const trayName = add(K.silk('合并', 0.54, 0.42, { ink: PAPER }), TRAY[0], BASE + 0.074, TRAY[1]);
   const trayTop = BASE + 0.062;
   // 名字
   add(K.silk(label, 2.3, 0.85, { sub, ink: K.inkOn(color) }), -0.88, BASE + 0.012, 0.46);
@@ -89,13 +92,14 @@ export default function writequeue(K, { w, d, color, label, sub, threads }) {
     bed.add(prism([[-0.43, -0.39], [0.27, -0.39], [0.43, 0], [0.27, 0.39], [-0.43, 0.39], [-0.27, 0]], 0.05, light)); // 箭头形，尖朝队首
     bed.add(K.at(K.box(0.22, 0.05, 0.26, PAPER, 0.05), 0.19, 0.05, -0.2)); // 枕头 = cv
     // 睡着的线程：平躺的身子 + 枕在枕头上的头，头朝队首
-    bed.add(K.at(K.box(0.46, 0.15, 0.26, threads.caller, 0.11, { edges: false }), -0.1, 0.05, -0.2));
+    bed.add(K.at(K.box(0.46, BODY_H, 0.26, threads.caller, 0.11, { edges: false }), ...BODY));
     bed.add(K.at(K.solid(new T.SphereGeometry(0.125, 20, 14), threads.caller, { edges: false }), 0.2, 0.21, -0.2));
     return mover(bed);
   });
   // 四个批次小包（第 0 个是队首的）
   const packs = [0, 1, 2, 3].map(() => mover(K.box(0.34, PACK_H - 0.005, 0.24, PAPER, 0.03)));
-  const packHome = (i) => (i === 0 ? HEAD_PACK : [SLOT_X[i - 1], BASE + 0.07, LANE_Z + 0.22]);
+  const BED_Y = BASE + 0.02;
+  const packHome = (i) => (i === 0 ? HEAD_PACK : [SLOT_X[i - 1], BED_Y + 0.05, LANE_Z + 0.22]);
   // 捆带：值是 [x, y, z, 大小, 高]
   const strapMesh = K.box(0.1, 1, 0.275, GOLD, 0.02);
   const strap = mover(strapMesh);
@@ -106,10 +110,10 @@ export default function writequeue(K, { w, d, color, label, sub, threads }) {
   };
   // 通道边的金条：从黄线往队尾伸，值是 [长度]
   const barMesh = K.box(1, 0.06, 0.06, GOLD, 0.02);
-  barMesh.position.set(1.045, BASE, -0.03);
+  barMesh.position.set(STOP_X + 0.045, BASE, -0.03);
   const bar = mover(barMesh, (v) => {
     barMesh.scale.x = Math.max(v[0], 0.001);
-    barMesh.position.x = 1.045 - v[0] / 2;
+    barMesh.position.x = STOP_X + 0.045 - v[0] / 2;
     barMesh.visible = v[0] > 0.01;
   });
 
@@ -119,15 +123,15 @@ export default function writequeue(K, { w, d, color, label, sub, threads }) {
     const grouped = Math.max(0, Math.min(waiting, Math.round(state.grouped ?? 0)));
     const merged = grouped >= 2; // 两位以上才会换用 tmp_batch_
     K.paint(pad, waiting > 0 ? GOLD : padOff);
-    pad.material.emissive.set(0x000000); // K.paint 会顺手把自发光也染上，这里不要发光
-    beds.forEach((m, i) => { m.to = [SLOT_X[i], BASE + 0.02, LANE_Z, i + 1 < waiting ? 1 : 0]; });
+    trayName.visible = !merged; // 托盘里叠了小包就不留字，免得从包底下露出半截
+    beds.forEach((m, i) => { m.to = [SLOT_X[i], BED_Y, LANE_Z, i + 1 < waiting ? 1 : 0]; });
     packs.forEach((m, i) => {
       const p = merged && i < grouped ? [TRAY[0], trayTop + i * PACK_H, TRAY[1]] : packHome(i);
       m.to = [p[0], p[1], p[2], i < waiting ? 1 : 0];
     });
     strap.to = merged ? [TRAY[0], trayTop, TRAY[1], 1, grouped * PACK_H + 0.012]
       : [HEAD_PACK[0], HEAD_PACK[1], HEAD_PACK[2], grouped ? 1 : 0, PACK_H + 0.012];
-    bar.to = [merged ? 1.045 - (SLOT_X[grouped - 2] - 0.45) : 0];
+    bar.to = [merged ? STOP_X + 0.045 - (SLOT_X[grouped - 2] - 0.45) : 0];
 
     const me = ++gen;
     const from = movers.map((m) => {
@@ -146,5 +150,18 @@ export default function writequeue(K, { w, d, color, label, sub, threads }) {
   }
   set({}, false);
 
-  return { group, top, stand: [HEAD[0] * w / 4.2, HEAD[1] * d / 1.8], set };
+  // 图例的点用设计坐标算，再按脚印拉伸
+  const at = (x, y, z) => [x * w / 4.2, y, z * d / 1.8];
+  const legend = [
+    { at: at(STOP_X, BASE + 0.035, LANE_Z + 0.25), title: '只放行队首',
+      text: '不是队首的线程在这里等：睡在自己的条件变量上，直到被叫醒。', ref: ['db/db_impl.cc', 1214, 1216] },
+    { at: at(SLOT_X[0] + BODY[0], BED_Y + BODY[1] + BODY_H, LANE_Z + BODY[2]), title: '每个线程一份',
+      text: '每个排队的线程带着一份：批次、要不要落盘、完成了没、一个条件变量。', ref: ['db/db_impl.cc', 47, 51] },
+    { at: at(TRAY[0], BASE + 0.05, TRAY[1] + TRAY_D / 2 - 0.03), title: '并成一个大批次',
+      text: '队首把后面的批次并进来，上限 1MB；自己很小时只到自身加 128KB。', ref: ['db/db_impl.cc', 1293, 1296] },
+    { at: at(HEAD[0] + 0.4, top, 0.1), title: '写完叫醒大家', // 垫子的尖头上，小人站上来也挡不住
+      text: '队首替大家写完，把被带上的标成完成并叫醒，再叫醒新队首。', ref: ['db/db_impl.cc', 1260, 1274] },
+  ];
+
+  return { group, top, stand: [HEAD[0] * w / 4.2, HEAD[1] * d / 1.8], set, legend };
 }

@@ -52,7 +52,7 @@ function addPart(def) {
   if (def.socket) group.add(K.at(dashedRect(def.w + 0.16, def.d + 0.16, def.on === 'board' ? 0xaab4c8 : 0x9a8f7a), 0, 0.02, 0));
   scene.add(group);
   const [sx, sz] = (model && model.stand) || [0, 0];
-  P[def.id] = { def, group, body, model, top: new THREE.Vector3(def.x + def.w / 2 + sx, y0 + top, def.z + def.d / 2 + sz) };
+  P[def.id] = { def, group, body, model, home: group.position.clone(), top: new THREE.Vector3(def.x + def.w / 2 + sx, y0 + top, def.z + def.d / 2 + sz) };
   if (def.kind === 'shelf') baseY[def.id] = top;
 }
 
@@ -138,7 +138,10 @@ function flyTo(to, z, ms = 520) {
   draw();
 }
 const overview = (ms) => flyTo(home.clone(), 1, ms);
-// 把这一步的起点和落点都框进画面，尽量放大到能看清零件内部
+// 一个零件连同站在它上面的小人所占的盒子
+const partBox = (p) => corners(p.def, 1).map((q) => q.setY(q.y ? p.top.y + 1.5 : p.home.y));
+// 镜头对准这一步落脚的零件，四周留出放图例的地方。不把出发点也框进来：
+// 线程从远处跳过来时那样会把落点缩得比图例卡片还小，镜头飞过去的过程本身已经交代了它从哪来。
 function focus(pts, ms) {
   const r = camRight(), u = camUp(), W = stage.clientWidth, H = stage.clientHeight;
   let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
@@ -146,10 +149,10 @@ function focus(pts, ms) {
     const a = p.dot(r), b = p.dot(u);
     u0 = Math.min(u0, a); u1 = Math.max(u1, a); v0 = Math.min(v0, b); v1 = Math.max(v1, b);
   }
-  const half = Math.max((v1 - v0) / 2 + 3.4, ((u1 - u0) / 2 + 4.2) / (W / H));
+  const sm = small(), half = Math.max((v1 - v0) / 2 + (sm ? 1.4 : 2.3), ((u1 - u0) / 2 + (sm ? 1.0 : 4.4)) / (W / H));
   const mid = new THREE.Vector3().addScaledVector(r, (u0 + u1) / 2).addScaledVector(u, (v0 + v1) / 2)
     .addScaledVector(camDir(), center.dot(camDir()));
-  flyTo(mid, Math.max(1, Math.min(small() ? 3.2 : 2.4, fitHalf / half)), ms);
+  flyTo(mid, Math.max(1, Math.min(sm ? 3.4 : 2.6, fitHalf / half)), ms);
 }
 function placeCam() {
   const W = stage.clientWidth, H = stage.clientHeight, half = fitHalf / zoom;
@@ -175,25 +178,31 @@ const toScreen = (v) => {
 let L = 0, S = 0;
 const marks = new THREE.Group(); // 轨迹和落点光圈
 scene.add(marks);
-let hop = null;
+let hop = null, applyGen = 0;
 const lesson = () => D.lessons[L];
 const way = (st) => (Array.isArray(st.at) ? st.at : [st.at]);
 
 // 从这一课开头重放到第 upto 步：每个线程在哪、零件显隐、每个零件的状态、每一步走过的折线
 function replay(upto) {
-  const pos = {}, vis = {}, state = {}, legs = [];
-  threadIds.forEach((t) => { pos[t] = standAt(D.threads[t].home, t); });
+  const pos = {}, vis = {}, state = {}, legs = [], moves = [];
+  const on = {}; // 每个线程此刻站在哪个零件上
+  threadIds.forEach((t) => { on[t] = D.threads[t].home; pos[t] = standAt(on[t], t); });
   D.parts.forEach((p) => { vis[p.id] = !p.hidden; state[p.id] = { ...(p.state || {}) }; });
   lesson().steps.slice(0, upto + 1).forEach((st, i) => {
     const pts = [pos[st.thread].clone()];
     for (const id of way(st)) pts.push(standAt(id, st.thread));
     pos[st.thread] = pts[pts.length - 1];
-    legs.push({ i, thread: st.thread, pts, land: way(st).slice(-1)[0] });
+    legs.push({ i, thread: st.thread, pts, from: on[st.thread], land: way(st).slice(-1)[0] });
+    on[st.thread] = way(st).slice(-1)[0];
     for (const [op, id, arg] of st.fx || []) {
-      if (op === 'set') Object.assign(state[id], arg); else vis[id] = op === 'show';
+      if (op === 'set') Object.assign(state[id], arg);
+      else {
+        vis[id] = op === 'show';
+        if (i === upto && arg && arg.from) moves.push([id, arg.from]); // 这一步里"从别处挪过来"的零件
+      }
     }
   });
-  return { pos, vis, state, legs };
+  return { pos, vis, state, legs, moves };
 }
 // 两点之间一道抛物线；走的时候像跳过去，不用在板子上绕路
 function arc(a, b) {
@@ -208,7 +217,7 @@ function legCurve(pts) {
 }
 
 function apply(animate) {
-  const steps = lesson().steps, { pos, vis, state, legs } = replay(S);
+  const steps = lesson().steps, { pos, vis, state, legs, moves } = replay(S), gen = ++applyGen;
   for (const p of D.parts) {
     const q = P[p.id];
     if (!q) continue;
@@ -228,7 +237,13 @@ function apply(animate) {
   }
   // 当前落点：抬起来一点，脚下垫一圈线程颜色的光
   const land = steps.length ? legs[S].land : null;
-  for (const p of Object.values(P)) if (p.def.kind !== 'board' && p.def.kind !== 'shelf') p.body.position.y = p.def.id === land ? 0.14 : 0;
+  for (const p of Object.values(P)) if (p.def.kind !== 'board' && p.def.kind !== 'shelf') p.body.position.set(0, p.def.id === land ? 0.14 : 0, 0);
+  // 挪过来的零件：从原来那个零件的位置划一道弧飞到自己的位置（冻结的内存表、刚压好的表文件）
+  if (animate) for (const [id, from] of moves) {
+    const body = P[id].body, lift = body.position.y, off = P[from].home.clone().sub(P[id].home);
+    body.position.set(off.x, lift + off.y, off.z);
+    K.tween(850, (k) => { if (gen === applyGen) body.position.set(off.x * (1 - k), lift + off.y * (1 - k) + Math.sin(Math.PI * k) * 1.5, off.z * (1 - k)); });
+  }
   if (land) {
     const d = P[land].def, halo = new THREE.Mesh(K.rbox(d.w + 0.36, 0.03, d.d + 0.36, 0.26),
       new THREE.MeshBasicMaterial({ color: D.threads[legs[S].thread].color }));
@@ -239,10 +254,10 @@ function apply(animate) {
   if (steps.length) {
     const leg = legs[S], path = legCurve(leg.pts);
     if (animate && path.curves.length) hop = { path, tok: T[leg.thread], end: pos[leg.thread], t0: performance.now(), ms: 520 * path.curves.length };
-    focus([leg.pts[0], leg.pts[leg.pts.length - 1]], animate ? 620 : 0);
+    focus(partBox(P[land]), animate ? 700 : 0);
   } else overview(animate ? 620 : 0);
   panel();
-  cards(land);
+  cards(land, steps.length ? legs[S].from : null);
   history.replaceState(null, '', `#${L + 1}-${S + 1}`);
   draw();
 }
@@ -265,6 +280,9 @@ function panel() {
           const [f, a, b] = st.code;
           li += `<div class="code"><div class="ref">${esc(f)}:${a}–${b}</div><pre>${st.src.map((ln, k) => `<i>${a + k}</i>${esc(ln) || ' '}`).join('\n')}</pre></div>`;
         }
+        // 手机上图例卡只放得下标题，正文和出处列在这里
+        const part = P[way(st).slice(-1)[0]], lg = (part.model && part.model.legend) || [];
+        if (lg.length) li += `<ul class="lg">${lg.map((l) => `<li><b>${esc(l.title)}</b>${esc(l.text)}<small>${esc(l.ref[0])}:${l.ref[1]}${l.ref[2] > l.ref[1] ? '–' + l.ref[2] : ''}</small></li>`).join('')}</ul>`;
       }
       return li + '</div></li>';
     }).join('') + '</ol>';
@@ -288,22 +306,37 @@ const prev = () => (S > 0 ? go(L, S - 1, false) : L > 0 && go(L - 1, D.lessons[L
 
 // ---------- 标注卡 + 引线 ----------
 let cardEls = [];
-function anchorOf(id) {
-  if (id[0] === '@') return T[id.slice(1)].position.clone().setY(T[id.slice(1)].position.y + 0.6);
-  return P[id].top.clone();
+function anchorOf(c) {
+  if (c.part) return c.part.group.position.clone().add(new THREE.Vector3(c.local[0], c.local[1] + c.part.body.position.y, c.local[2]));
+  if (c.at[0] === '@') return T[c.at.slice(1)].position.clone().setY(T[c.at.slice(1)].position.y + 0.6);
+  return P[c.at].top.clone();
 }
-function cards(land) {
+// 全景时标注是这一课的几句导览；放大到某个零件时，换成这个零件自己的图例，引线指到它内部的具体部位
+let avoid = []; // 放大时卡片要让开的零件：这一步的落点和出发点
+function cards(land, from) {
   $('#cards').innerHTML = '';
-  cardEls = lesson().callouts.map((c) => {
-    const raw = new THREE.Color(c.at[0] === '@' ? D.threads[c.at.slice(1)].color : P[c.at].def.color);
-    const color = '#' + (K.lum(raw) > 0.45 ? raw.lerp(new THREE.Color(K.INK), 0.5) : raw).getHexString(); // 浅色零件的卡片描边压深一点
+  avoid = land ? [...new Set([land, from])].map((id) => P[id]) : [];
+  const tint = (hex) => { // 浅色零件的卡片描边压深一点
+    const raw = new THREE.Color(hex);
+    return '#' + (K.lum(raw) > 0.45 ? raw.lerp(new THREE.Color(K.INK), 0.5) : raw).getHexString();
+  };
+  const make = (color, title, text, ref) => {
     const el = document.createElement('div');
-    el.className = 'card' + (c.at === land ? ' on' : '');
+    el.className = 'card';
     el.style.setProperty('--c', color);
-    el.innerHTML = `<b>${esc(c.title)}</b><p>${esc(c.text)}</p>`;
+    el.innerHTML = `<b>${esc(title)}</b><p>${esc(text)}</p>` + (ref ? `<small>${esc(ref[0])}:${ref[1]}${ref[2] > ref[1] ? '–' + ref[2] : ''}</small>` : '');
     $('#cards').appendChild(el);
-    return { el, at: c.at, color, on: c.at === land };
-  });
+    return el;
+  };
+  if (land) {
+    const part = P[land], color = tint(part.def.color);
+    cardEls = ((part.model && part.model.legend) || []).map((l) => ({ el: make(color, l.title, l.text, l.ref), color, part, local: l.at }));
+  } else {
+    cardEls = (lesson().callouts || []).map((c) => {
+      const color = tint(c.at[0] === '@' ? D.threads[c.at.slice(1)].color : P[c.at].def.color);
+      return { el: make(color, c.title, c.text), color, at: c.at };
+    });
+  }
 }
 // 凸包（屏幕坐标），用来知道板子和底座在画面上占了哪一块
 function hull(pts) {
@@ -324,11 +357,12 @@ function hitsPoly(poly, x, y, w, h) {
   for (let i = 0; i <= 5; i++) for (let j = 0; j <= 3; j++) if (inside(poly, x + w * i / 5, y + h * j / 3)) return true;
   return poly.some(([px, py]) => px > x && px < x + w && py > y && py < y + h);
 }
-// 标注卡不许压在板子和底座上：从锚点朝四周找第一个放得下的空位，取引线最短的那个。
-// 放大以后画面里没有空位了，就只留当前这一步的那张，贴着锚点放。
+// 标注卡不许压住它要讲的东西：全景时避开板子和底座，放大时避开当前这个零件。
+// 从锚点朝四周找第一个放得下的空位，取引线最短的那个。
 function layout() {
   const W = stage.clientWidth, H = stage.clientHeight, sm = small();
-  const polys = solids().map((p) => hull(corners(p.def, p.top.y).map(toScreen)));
+  const polys = avoid.length ? avoid.filter((p) => p.def.kind !== 'shelf').map((p) => hull(partBox(p).map(toScreen)))
+    : solids().map((p) => hull(corners(p.def, p.top.y).map(toScreen)));
   const keep = [...document.querySelectorAll('#title, #legend, #tools')].map((el) => {
     const r = el.getBoundingClientRect(), s = stage.getBoundingClientRect();
     return { x: r.left - s.left - 6, y: r.top - s.top - 6, w: r.width + 12, h: r.height + 12 };
@@ -338,17 +372,16 @@ function layout() {
     && !polys.some((q) => hitsPoly(q, x, y, w, h))
     && !boxes.concat(keep).some((b) => x < b.x + b.w + 8 && b.x < x + w + 8 && y < b.y + b.h + 8 && b.y < y + h + 8);
   for (const c of cardEls) {
-    const [ax, ay] = toScreen(anchorOf(c.at)), w = c.el.offsetWidth || 1, h = c.el.offsetHeight || 1;
+    const [ax, ay] = toScreen(anchorOf(c)), w = c.el.offsetWidth || 1, h = c.el.offsetHeight || 1;
     let best = null;
     if (ax > -40 && ax < W + 40 && ay > -40 && ay < H + 40) {
       for (let k = 0; k < 32 && !(best && best.r < 30); k++) {
         const t = k / 32 * Math.PI * 2, dx = Math.cos(t), dy = Math.sin(t), ext = Math.abs(dx) * w / 2 + Math.abs(dy) * h / 2;
-        for (let r = sm ? 14 : 26; r < (best ? best.r : 420); r += 10) {
+        for (let r = sm ? 14 : 26; r < (best ? best.r : 620); r += 10) {
           const x = ax + dx * (r + ext) - w / 2, y = ay + dy * (r + ext) - h / 2;
           if (free(x, y, w, h)) { best = { r, x, y }; break; }
         }
       }
-      if (!best && c.on) best = { x: Math.max(6, Math.min(W - w - 6, ax - w / 2)), y: Math.max(6, Math.min(H - h - 6, ay - h - 70)) };
     }
     c.el.style.visibility = best ? 'visible' : 'hidden';
     if (best) boxes.push({ c, ax, ay, x: best.x, y: best.y, w, h });
@@ -357,7 +390,8 @@ function layout() {
   for (const b of boxes) {
     b.c.el.style.transform = `translate(${Math.round(b.x)}px,${Math.round(b.y)}px)`;
     const px = Math.max(b.x, Math.min(b.x + b.w, b.ax)), py = Math.max(b.y, Math.min(b.y + b.h, b.ay));
-    svg += `<path d="M${px.toFixed(1)} ${py.toFixed(1)}L${b.ax.toFixed(1)} ${b.ay.toFixed(1)}" stroke="${b.c.color}"/><circle cx="${b.ax.toFixed(1)}" cy="${b.ay.toFixed(1)}" r="4" fill="${b.c.color}"/>`;
+    const d = `M${px.toFixed(1)} ${py.toFixed(1)}L${b.ax.toFixed(1)} ${b.ay.toFixed(1)}`, c = `cx="${b.ax.toFixed(1)}" cy="${b.ay.toFixed(1)}"`;
+    svg += `<path class="under" d="${d}"/><path d="${d}" stroke="${b.c.color}"/><circle ${c} r="5.5" fill="#fffdf8"/><circle ${c} r="3.5" fill="${b.c.color}"/>`;
   }
   // 每一步落点上的编号：当前这一步顶在小人头上，走过的贴着落点
   const { legs } = lesson().steps.length ? replay(S) : { legs: [] }, seen = {};

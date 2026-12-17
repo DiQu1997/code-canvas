@@ -36,12 +36,12 @@ export default function versionset(K, { w, d, color, label, sub }) {
   const stepY = (k) => BASE + (LEVELS - k) * RISE;
   const stepZ = (k) => zBack + (k + 0.5) * TREAD;
   for (let k = 0; k < LEVELS; k++) {
-    const c = k % 2 ? K.shade(color, 1.22) : color;
+    const c = k % 2 ? K.shade(color, 1.3) : color;
     group.add(K.at(K.box(sw, (LEVELS - k) * RISE, TREAD, c, 0.015), 0, BASE, stepZ(k)));
   }
   // 层号只标头尾两级
-  // （字的画布比台阶面深一点，字才够大；多出来的边是透明的，字本身仍落在台阶面内）
-  const tagW = 0.56, tagX = -sw / 2 + tagW / 2, tagD = TREAD + INSET * 2;
+  // （字的画布是台阶面的两倍深，字才够大；多出来的边是透明的，字本身仍落在台阶面内）
+  const tagW = 0.56, tagX = -sw / 2 + tagW / 2, tagD = TREAD * 2;
   for (const k of [0, LEVELS - 1]) {
     group.add(K.at(K.silk('L' + k, tagW, tagD, { ink: K.inkOn(color) }), tagX, stepY(k) + 0.012, stepZ(k)));
   }
@@ -99,5 +99,22 @@ export default function versionset(K, { w, d, color, label, sub }) {
   }
   set({}, false);
 
-  return { group, top: BASE, stand: [-w / 2 + 0.42, d / 2 - 0.42], set };
+  // 图例：锚点都用造型时的同一批变量算；卡片的锚点落在固定槽位上，卡片不在时指的是那一级台阶
+  const rightX = sw / 2 - 0.3;
+  const legend = [
+    { at: [rightX, stepY(4), stepZ(4)], title: '一共 7 层',
+      text: '每份清单固定分 7 层，每层一个文件列表，空层也占一级。',
+      ref: ['db/dbformat.h', 25, 25] },
+    { at: [X0 + CW + P0 * 0.5, stepY(0) + CT, stepZ(0)], title: '第 0 层可重叠',
+      text: '第 0 层文件键范围可重叠，要挨个看；往下各层不重叠且有序，能二分。',
+      ref: ['db/version_set.cc', 285, 310] },
+    { at: [X0 + (P - CW) / 2 + CW / 2 + 2 * P, stepY(2) + CT, stepZ(2)], title: '一张卡一个文件',
+      text: '记着这个文件的文件号、大小、最小键、最大键。',
+      ref: ['db/version_edit.h', 23, 26] },
+    { at: [rightX, stepY(0), stepZ(0)], title: '新清单怎么来',
+      text: '多了新文件时不改旧清单：旧清单加一笔改动，生成一份新的。',
+      ref: ['db/version_set.cc', 792, 796] },
+  ];
+
+  return { group, top: BASE, stand: [-w / 2 + 0.42, d / 2 - 0.42], set, legend };
 }
