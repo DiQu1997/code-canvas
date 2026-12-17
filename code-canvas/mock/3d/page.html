@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>__TITLE__ · 3D 系统层原型</title>
+<style>
+  :root { --paper: #f4ecdd; --ink: #1b1f27; --mute: #6b6458; --line: #e2d8c4; --panel: #fffdf8; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--paper); color: var(--ink); overflow: hidden;
+    font: 15px/1.6 -apple-system, "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif; }
+  #app { display: grid; height: 100%; grid-template: "stage panel" 1fr "lessons panel" auto / 1fr 400px; }
+  #stage { grid-area: stage; position: relative; min-height: 0; overflow: hidden; }
+  #gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+  #gl:active { cursor: grabbing; }
+  #leads, #cards { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  #leads path { fill: none; stroke-width: 2; stroke-dasharray: 5 5; }
+  #leads text { fill: #fff; font: 700 11px/1 -apple-system, sans-serif; text-anchor: middle; }
+  .card { position: absolute; left: 0; top: 0; max-width: 216px; padding: 8px 11px 9px; background: var(--panel);
+    border: 1.5px solid var(--c); border-radius: 10px; box-shadow: 0 2px 0 rgba(60, 40, 0, .07); }
+  .card b { display: block; font-size: 13.5px; line-height: 1.35; }
+  .card b::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--c); margin-right: 6px; }
+  .card p { margin: 3px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--mute); }
+  .card.on { background: var(--c); }
+  .card.on b, .card.on p { color: #fff; text-shadow: 0 0 2px rgba(0, 0, 0, .35); }
+  .card.on b::before { background: #fff; }
+  #title { position: absolute; left: 18px; top: 14px; pointer-events: none; }
+  #title b { display: block; font-size: 22px; line-height: 1.2; }
+  #title span { color: var(--mute); font-size: 13px; }
+  #legend { position: absolute; left: 18px; bottom: 12px; display: flex; gap: 14px; font-size: 12.5px; color: var(--mute); pointer-events: none; }
+  #legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; }
+  #tools { position: absolute; right: 12px; bottom: 10px; display: flex; gap: 6px; }
+  #tools button, #nav button, #lessons button { font: inherit; color: var(--ink); background: var(--panel); border: 1.5px solid var(--line);
+    border-radius: 9px; cursor: pointer; }
+  #tools button { width: 34px; height: 34px; font-size: 16px; padding: 0; }
+  #lessons { grid-area: lessons; display: flex; gap: 8px; padding: 10px 14px; overflow-x: auto; border-top: 1.5px solid var(--line); }
+  #lessons button { flex: none; padding: 7px 13px 7px 8px; font-size: 13.5px; white-space: nowrap; }
+  #lessons em { display: inline-block; width: 20px; height: 20px; line-height: 20px; margin-right: 7px; border-radius: 50%;
+    background: var(--line); font-style: normal; font-size: 12px; text-align: center; }
+  #lessons button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  #lessons button.on em { background: #fff; color: var(--ink); }
+  #panel { grid-area: panel; display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-left: 1.5px solid var(--line); }
+  #body { flex: 1; overflow-y: auto; padding: 18px 20px 8px; }
+  .kicker { font-size: 12px; color: var(--mute); letter-spacing: .04em; }
+  h2 { margin: 2px 0 8px; font-size: 21px; line-height: 1.3; }
+  h3 { margin: 18px 0 6px; font-size: 14px; }
+  .intro { margin: 0 0 12px; }
+  .howto { display: grid; grid-template-columns: auto 1fr; gap: 5px 14px; margin: 0; font-size: 14px; }
+  .howto dt { font-weight: 700; } .howto dd { margin: 0; color: var(--mute); }
+  .scope { margin: 18px 0 0; padding-top: 10px; border-top: 1.5px dashed var(--line); font-size: 13px; color: var(--mute); }
+  .steps { list-style: none; margin: 0; padding: 0; }
+  .steps li { display: flex; gap: 10px; padding: 7px 8px; border-radius: 10px; cursor: pointer; }
+  .steps li > div { min-width: 0; flex: 1; }
+  .steps .n { flex: none; width: 22px; height: 22px; margin-top: 1px; border-radius: 50%; color: #fff; font: 700 12px/22px -apple-system, sans-serif; text-align: center; }
+  .steps li:not(.cur) .n { opacity: .45; } .steps li.done .n { opacity: .8; }
+  .steps li:not(.cur) b { font-weight: 500; color: var(--mute); }
+  .steps li.cur { background: #f6efe0; cursor: default; }
+  .steps p { margin: 4px 0 8px; font-size: 14px; }
+  .code { border: 1.5px solid var(--line); border-radius: 8px; background: #fff; overflow: hidden; }
+  .code .ref { padding: 4px 9px; font: 12px/1.5 ui-monospace, Menlo, monospace; color: var(--mute); border-bottom: 1.5px solid var(--line); background: #faf5ea; }
+  .code pre { margin: 0; padding: 8px 9px; max-height: 300px; overflow: auto; font: 11.5px/1.55 ui-monospace, Menlo, Consolas, monospace; tab-size: 2; }
+  .code pre i { display: inline-block; width: 34px; margin-right: 8px; text-align: right; color: #b5aa95; font-style: normal; user-select: none; }
+  #nav { display: flex; gap: 8px; padding: 10px 14px; border-top: 1.5px solid var(--line); }
+  #nav button { flex: 1; padding: 9px; font-size: 14px; }
+  #nav #next { background: var(--ink); color: #fff; border-color: var(--ink); }
+  #nav button:disabled { opacity: .35; cursor: default; }
+  @media (max-width: 759px) {
+    body { overflow: auto; }
+    #app { display: block; height: auto; }
+    #stage { height: 78vw; min-height: 280px; max-height: 60vh; }
+    #title { left: 12px; top: 8px; } #title b { font-size: 18px; } #title span { display: none; }
+    #legend { left: 12px; bottom: 8px; font-size: 11.5px; gap: 10px; }
+    #tools { right: 8px; bottom: 6px; } #tools button { width: 30px; height: 30px; }
+    .card { padding: 4px 8px 5px; border-radius: 8px; } .card b { font-size: 12px; } .card p { display: none; }
+    #lessons { position: sticky; top: 0; z-index: 2; background: var(--paper); border-bottom: 1.5px solid var(--line); }
+    #panel { border-left: 0; } #body { overflow: visible; padding: 14px 14px 4px; }
+    #nav { position: sticky; bottom: 0; background: var(--panel); padding-bottom: max(10px, env(safe-area-inset-bottom)); }
+    .code pre { max-height: 240px; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="stage">
+    <canvas id="gl"></canvas>
+    <svg id="leads"></svg>
+    <div id="cards"></div>
+    <div id="title"></div>
+    <div id="legend"></div>
+    <div id="tools">
+      <button id="rl" title="向左转 90°（Q）">⟲</button><button id="rr" title="向右转 90°（E）">⟳</button>
+      <button id="zo" title="缩小">−</button><button id="zi" title="放大">＋</button><button id="home" title="回到全景">⌂</button>
+    </div>
+  </div>
+  <nav id="lessons"></nav>
+  <aside id="panel">
+    <div id="body"></div>
+    <div id="nav"><button id="prev">← 上一步</button><button id="next">下一步 →</button></div>
+  </aside>
+</div>
+<script id="scene-data" type="application/json">__DATA__</script>
+<script>__JS__</script>
+</body>
+</html>

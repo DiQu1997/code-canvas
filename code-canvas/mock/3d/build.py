@@ -1,0 +1,72 @@
+#!/usr/bin/env python3
+"""把一份场景数据拼成一个自包含的 3D 页面。
+
+    python3 build.py leveldb.json --repo /path/to/leveldb --out ../3d-leveldb.html
+
+每一步引用的代码按 [文件, 起, 止] 从 --repo 逐字截取，不手抄；提交对不上就报错。
+three.js 和 esbuild 用本机已有的：CANVAS_THREE 指到 three 包目录，CANVAS_ESBUILD 指到 esbuild。
+"""
+import argparse
+import json
+import os
+import subprocess
+import sys
+import textwrap
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+
+
+def excerpt(repo, ref):
+    f, a, b = ref
+    lines = (repo / f).read_text(encoding="utf-8").split("\n")
+    if not (1 <= a <= b <= len(lines)):
+        sys.exit("行号超出文件范围: %s:%d-%d" % (f, a, b))
+    return textwrap.dedent("\n".join(lines[a - 1:b])).split("\n")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("data")
+    ap.add_argument("--repo", required=True)
+    ap.add_argument("--out", required=True)
+    args = ap.parse_args()
+
+    data = json.loads(Path(args.data).read_text(encoding="utf-8"))
+    repo = Path(args.repo).resolve()
+    head = subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip()
+    if not head.startswith(data["commit"]):
+        sys.exit("仓库在 %s，数据写的是 %s" % (head[:7], data["commit"]))
+
+    ids = {p["id"] for p in data["parts"]}
+    n = 0
+    for lesson in data["lessons"]:
+        for c in lesson["callouts"]:
+            if c["at"][0] != "@" and c["at"] not in ids:
+                sys.exit("标注指向不存在的零件: " + c["at"])
+        for st in lesson["steps"]:
+            for at in st["at"] if isinstance(st["at"], list) else [st["at"]]:
+                if at not in ids:
+                    sys.exit("步骤落在不存在的零件上: " + at)
+            for _, target in st.get("fx", []):
+                if target not in ids:
+                    sys.exit("步骤改动了不存在的零件: " + target)
+            st["src"] = excerpt(repo, st["code"])
+            n += 1
+
+    three = Path(os.environ["CANVAS_THREE"]) / "build" / "three.module.js"
+    js = subprocess.check_output([
+        os.environ["CANVAS_ESBUILD"], str(HERE / "stage.js"), "--bundle", "--minify",
+        "--format=iife", "--target=es2020", "--alias:three=" + str(three), "--log-level=warning",
+    ], text=True)
+
+    page = (HERE / "page.html").read_text(encoding="utf-8")
+    page = page.replace("__TITLE__", data["title"])
+    page = page.replace("__DATA__", json.dumps(data, ensure_ascii=False).replace("</", "<\\/"))
+    page = page.replace("__JS__", js.replace("</script", "<\\/script"))
+    Path(args.out).write_text(page, encoding="utf-8")
+    print("%s: %d 步代码逐字取自 %s@%s，页面 %d KB" % (args.out, n, data["repo"], head[:7], len(page.encode()) // 1024))
+
+
+if __name__ == "__main__":
+    main()
