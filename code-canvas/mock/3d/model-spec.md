@@ -14,15 +14,15 @@
 
 ## 二、文件与接口
 
-只写任务指定的那一个（或几个）文件：`models/<模型名>.js`。**不要改任何别的文件**，不要提交 git。
+只写任务指定的那一个（或几个）文件：`projects/<项目>/models/<模型名>.js`。**不要改任何别的文件**，不要提交 git。
 
 ```js
-// models/<模型名>.js —— 开头用几行注释写清：比喻是什么、每个部件对应源码哪里、有哪些状态
+// projects/<项目>/models/<模型名>.js —— 开头用几行注释写清：比喻是什么、每个部件对应源码哪里、有哪些状态
 export const demo = [{ ... }, { ... }];   // 预览时各摆一份的状态，覆盖任务要求的每种状态
 
 export default function (K, opts) {
-  // K    工具箱，见 kit.js（先读它和 models/slab.js）。只许用 K 里的东西和 K.THREE，不要 import 别的
-  // opts { w, d, color, label, sub, threads }  脚印宽(x)深(z)、主色、名字、副标题、线程颜色表 { caller, bg }
+  // K    工具箱，见 kit.js（先读它和引擎目录下的 slab.js）。只许用 K 里的东西和 K.THREE，不要 import 别的
+  // opts { w, d, color, label, sub, threads }  脚印宽(x)深(z)、主色、名字、副标题、线程颜色表，键是项目里的线程 id（LevelDB 是 { caller, bg }，nano-vllm 是 { caller, r1 }）
   const group = new K.THREE.Group();
   ...
   return {
@@ -54,7 +54,7 @@ export default function (K, opts) {
 - 平涂纯色 + 描边（`K.box` / `K.cyl` / `K.solid` 默认就是）。不要贴图、渐变、反光、粒子。
 - 主色是 `opts.color`。其余颜色只从这几类里取：主色的深浅（`K.shade(color, 0.7)` / `K.shade(color, 1.4)`）、
   中性色（纸白 `#fffaf0`、墨 `#1b1f27`、金 `#e0b34a`、金属灰 `#ced4da` / `#868e96`）、
-  线程色（`opts.threads.caller` 橙、`opts.threads.bg` 蓝，只用来表示"哪个线程"）。
+  线程色（`opts.threads.caller` 橙，另一个线程蓝——LevelDB 是 `opts.threads.bg`，nano-vllm 是 `opts.threads.r1`；只用来表示"哪个线程"）。
 - 半透明只用于"还没有 / 已冻结 / 空位"这类语义，不透明度不低于 0.35。
 - 形状用圆角盒子、圆柱、球、简单挤出就够。一个零件的 mesh 不超过 120 个。
 - 小字用 `K.silk`。字不要多：一个零件上除名字外最多再有 3–4 个短标注（每个不超过 6 个字）。
@@ -67,10 +67,10 @@ export default function (K, opts) {
 ## 六、自检（必须做）
 
 ```bash
-/private/tmp/claude-501/-Users-qudi-code-code-canvas/082fcca6-efb9-434d-b899-691897c5ae89/scratchpad/try3d.sh <模型名>
+/private/tmp/claude-501/-Users-qudi-code-code-canvas/082fcca6-efb9-434d-b899-691897c5ae89/scratchpad/try3d.sh <项目> <模型名>
 ```
 
-它会把 `demo` 里的每个状态各摆一份，截两张图到 `.try/<模型名>.near.png` 和 `.try/<模型名>.far.png`，并报告运行错误。
+它会把 `demo` 里的每个状态各摆一份，截两张图到 `projects/<项目>/.try/<模型名>.near.png` 和 `.try/<模型名>.far.png`，并报告运行错误。
 用 Read 看这两张图，按下面的清单挑自己的毛病，改完再截，**至少两轮**：
 
 1. 遮住名字，只看形状，一个没读过源码的人能猜出这是什么结构吗？
@@ -148,7 +148,7 @@ export function deep(K, opts) {      // opts { color, label, sub, threads }
 - `text` 讲事实和原因，尤其是"为什么这么做"（比如为什么先接新节点再改前驱）。
 - 风格、取色、不许编造的规矩和外面的造型一样。
 
-自检：`try3d.sh <模型名> --deep` 会给每一小步截一张 `.try/<模型名>.deep-<步号>.png`（图下方印着这一步的标题、代码出处、
+自检：`try3d.sh <项目> <模型名> --deep` 会给每一小步截一张 `projects/<项目>/.try/<模型名>.deep-<步号>.png`（图下方印着这一步的标题、代码出处、
 标注标题；洋红小球是标注的锚点）。**每一张都要看**，至少两轮。检查：这一步和上一步相比，画面上变了什么？变的东西
 是不是正好对应那几行代码？没读过源码的人只看画面和文字，跟得上吗？
 

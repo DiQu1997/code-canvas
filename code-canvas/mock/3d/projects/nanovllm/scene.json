@@ -54,12 +54,12 @@
     {"id": "cfg", "kind": "file", "on": "disk", "label": "config.json", "x": 14.0, "z": -6.6, "w": 3.2, "d": 2.6, "color": "#dee2e6", "model": "cfgfile", "state": {"read": false}},
     {"id": "tok", "kind": "file", "on": "disk", "label": "分词器", "x": 18.0, "z": -6.6, "w": 3.6, "d": 2.6, "color": "#dee2e6", "model": "tokfile", "state": {"read": false}},
     {"id": "safet", "kind": "file", "on": "disk", "label": "*.safetensors", "x": 22.6, "z": -6.8, "w": 12.0, "d": 3.4, "color": "#d8b4a0", "model": "safetensors", "state": {"read": false}},
-    {"id": "weights0", "kind": "gmem", "on": "gpu0", "label": "半份权重", "x": 5.0, "z": 20.6, "w": 5.2, "d": 4.8, "color": "#d8b4a0", "model": "weights", "state": {"loaded": 1}},
-    {"id": "kv0", "kind": "gmem", "on": "gpu0", "label": "KV cache", "x": 10.8, "z": 20.6, "w": 9.0, "d": 4.8, "color": "#66d9e8", "model": "kvcache", "state": {"fill": [0, 0, 0, 0, 0], "who": [null, null, null, null, null], "write": []}},
-    {"id": "graphs0", "kind": "gmem", "on": "gpu0", "label": "CUDA graph", "x": 20.4, "z": 20.6, "w": 5.0, "d": 4.8, "color": "#b197fc", "model": "graphs", "state": {"count": 36, "replay": null}},
-    {"id": "weights1", "kind": "gmem", "on": "gpu1", "label": "半份权重", "x": 31.400000000000002, "z": 20.6, "w": 5.2, "d": 4.8, "color": "#d8b4a0", "model": "weights", "state": {"loaded": 1}},
-    {"id": "kv1", "kind": "gmem", "on": "gpu1", "label": "KV cache", "x": 37.2, "z": 20.6, "w": 9.0, "d": 4.8, "color": "#66d9e8", "model": "kvcache", "state": {"fill": [0, 0, 0, 0, 0], "who": [null, null, null, null, null], "write": []}},
-    {"id": "graphs1", "kind": "gmem", "on": "gpu1", "label": "CUDA graph", "x": 46.8, "z": 20.6, "w": 5.0, "d": 4.8, "color": "#b197fc", "model": "graphs", "state": {"count": 36, "replay": null}}
+    {"id": "weights0", "kind": "gmem", "on": "gpu0", "label": "半份权重", "x": 5.0, "z": 20.6, "w": 5.2, "d": 4.8, "color": "#d8b4a0", "model": "weights", "state": {"rank": 0, "loaded": 1}},
+    {"id": "kv0", "kind": "gmem", "on": "gpu0", "label": "KV cache", "x": 10.8, "z": 20.6, "w": 9.0, "d": 4.8, "color": "#66d9e8", "model": "kvcache", "state": {"rank": 0, "fill": [0, 0, 0, 0, 0], "who": [null, null, null, null, null], "write": []}},
+    {"id": "graphs0", "kind": "gmem", "on": "gpu0", "label": "CUDA graph", "x": 20.4, "z": 20.6, "w": 5.0, "d": 4.8, "color": "#b197fc", "model": "graphs", "state": {"rank": 0, "count": 36, "replay": null}},
+    {"id": "weights1", "kind": "gmem", "on": "gpu1", "label": "半份权重", "x": 31.400000000000002, "z": 20.6, "w": 5.2, "d": 4.8, "color": "#d8b4a0", "model": "weights", "state": {"rank": 1, "loaded": 1}},
+    {"id": "kv1", "kind": "gmem", "on": "gpu1", "label": "KV cache", "x": 37.2, "z": 20.6, "w": 9.0, "d": 4.8, "color": "#66d9e8", "model": "kvcache", "state": {"rank": 1, "fill": [0, 0, 0, 0, 0], "who": [null, null, null, null, null], "write": []}},
+    {"id": "graphs1", "kind": "gmem", "on": "gpu1", "label": "CUDA graph", "x": 46.8, "z": 20.6, "w": 5.0, "d": 4.8, "color": "#b197fc", "model": "graphs", "state": {"rank": 1, "count": 36, "replay": null}}
   ],
   "links": [
     {"from": "r0", "to": "shm", "at": 1.4, "d": 2.6},
