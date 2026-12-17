@@ -693,6 +693,8 @@ $('#body').addEventListener('click', (e) => {
 
 // ---------- 页面骨架 ----------
 $('#title').innerHTML = `<b>${esc(D.title)}</b><span>${esc(D.subtitle)}</span>`;
+$('#keys').innerHTML = [['#ff5c00', '这一步在读或写'], ['#ffc9a8', '前几步动过'], ['#e0b34a', '已算定、不再变'], ['#1b1f27', '比较 / 计算结果'], ['#495057', '变量名牌']]
+  .map(([c, t]) => `<span><i style="background:${c}"></i>${t}</span>`).join('') + '<span><i class="dash"></i>假设 / 不存在</span>';
 $('#legend').innerHTML = threadIds.map((t) => `<span><i style="background:${D.threads[t].color}"></i>${esc(D.threads[t].label)}</span>`).join('');
 $('#lessons').innerHTML = D.lessons.map((l, i) => `<button data-l="${i}"><em>${i + 1}</em>${esc(l.title)}</button>`).join('');
 $('#lessons').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) go(+b.dataset.l, 0, false); });
