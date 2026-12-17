@@ -41,6 +41,7 @@ def main():
 
     ids = {p["id"] for p in data["parts"]}
     n = 0
+    src = data["src"] = {}  # "文件:起-止" → 逐字取出的那几行
     for lesson in data["lessons"]:
         for c in lesson.get("callouts", []):
             if c["at"][0] != "@" and c["at"] not in ids:
@@ -57,13 +58,13 @@ def main():
                 text = (HERE / "models" / ("%s.js" % model)).read_text(encoding="utf-8") if model else ""
                 if title not in re.findall(r"title:\s*['\"]([^'\"]+)['\"]", text):
                     sys.exit("步骤点名了不存在的图例: %s「%s」" % (pid, title))
-            st["src"] = excerpt(repo, st["code"])
+            src["%s:%d-%d" % tuple(st["code"])] = excerpt(repo, st["code"])
             n += 1
 
     # 零件模型目录：models/ 下每个文件一个模型，文件名就是模型名
     names = sorted(p.stem for p in (HERE / "models").glob("*.js") if not p.stem.startswith("_"))
     (HERE / "models" / "_index.js").write_text(
-        "".join("import m%d from './%s.js';\n" % (i, n) for i, n in enumerate(names))
+        "".join("import * as m%d from './%s.js';\n" % (i, n) for i, n in enumerate(names))
         + "export default { %s };\n" % ", ".join("'%s': m%d" % (n, i) for i, n in enumerate(names)), encoding="utf-8")
     wanted = {p["model"] for p in data["parts"] if p.get("model")}
     if wanted - set(names):
@@ -84,6 +85,18 @@ def main():
                 sys.exit("图例出处不存在: models/%s.js → %s:%d-%d" % (name, f, a, b))
             refs += 1
     print("图例出处 %d 条，都能在仓库里找到" % refs)
+    # 零件内部的小步骤引用的代码 code: ['文件', 起, 止]，同样逐字取出；读不懂的写法不放行
+    deep_n = 0
+    for name in names:
+        text = (HERE / "models" / (name + ".js")).read_text(encoding="utf-8")
+        found = re.findall(r"\bcode:\s*\[\s*['\"]([^'\"]+)['\"]\s*,\s*(\d+)\s*,\s*(\d+)\s*\]", text)
+        if len(found) != len(re.findall(r"\bcode:\s*\[", text)):
+            sys.exit("models/%s.js 里有读不懂的 code 引用：必须写成 code: ['文件', 起, 止] 的字面量" % name)
+        for f, a, c in found:
+            src["%s:%s-%s" % (f, a, c)] = excerpt(repo, [f, int(a), int(c)])
+            deep_n += 1
+    if deep_n:
+        print("零件内部的步骤 %d 步，代码逐字取自仓库" % deep_n)
 
     three = Path(os.environ["CANVAS_THREE"]) / "build" / "three.module.js"
     js = subprocess.check_output([

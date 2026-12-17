@@ -80,3 +80,65 @@ export function run(mod, cfg) {
   frame();
   window.__ready = true;
 }
+
+// 零件内部场景的预览：一次只摆一个大场景，window.__go(k) 切到第 k 小步，供逐步截图。
+export function runDeep(mod, cfg) {
+  const THREE = K.THREE, errs = (window.__errs = []);
+  const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('gl'), antialias: true, preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1);
+  renderer.setClearColor(0xf4ecdd);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  const scene = new THREE.Scene(), sun = K.lights(scene);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.ShadowMaterial({ opacity: 0.16 }));
+  ground.rotation.x = -Math.PI / 2; ground.position.y = -0.01; ground.receiveShadow = true; scene.add(ground);
+  let m;
+  try { m = mod.deep(K, { color: cfg.color, label: cfg.label, sub: cfg.sub, threads: cfg.threads }); } catch (e) { errs.push(String(e && e.stack || e)); window.__ready = true; return; }
+  scene.add(m.group);
+  const [w, d] = m.size, h = m.height || 3;
+  // 占地框：超出这个框就是越界
+  scene.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(
+    [[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2]].map(([x, z]) => new THREE.Vector3(x, 0.01, z))),
+    new THREE.LineBasicMaterial({ color: 0xff3b30 })));
+  const dots = new THREE.Group(); scene.add(dots);
+  const az = Math.PI / 4;
+  const dir = new THREE.Vector3(Math.sin(az) * Math.cos(K.EL), Math.sin(K.EL), Math.cos(az) * Math.cos(K.EL));
+  const right = new THREE.Vector3(Math.cos(az), 0, -Math.sin(az)), up = new THREE.Vector3().crossVectors(dir, right);
+  const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, -300, 600);
+  const cap = document.getElementById('labels');
+  function frame() {
+    const W = innerWidth, H = innerHeight;
+    renderer.setSize(W, H, false);
+    let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
+    for (const x of [-w / 2, w / 2]) for (const y of [0, h]) for (const z of [-d / 2, d / 2]) {
+      const q = new THREE.Vector3(x, y, z), a = q.dot(right), b = q.dot(up);
+      u0 = Math.min(u0, a); u1 = Math.max(u1, a); v0 = Math.min(v0, b); v1 = Math.max(v1, b);
+    }
+    const half = Math.max((v1 - v0) / 2 + 0.8, ((u1 - u0) / 2 + 0.8) / (W / H));
+    const target = new THREE.Vector3().addScaledVector(right, (u0 + u1) / 2).addScaledVector(up, (v0 + v1) / 2);
+    cam.top = half; cam.bottom = -half; cam.left = -half * W / H; cam.right = half * W / H;
+    cam.position.copy(target).addScaledVector(dir, 150); cam.lookAt(target); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+    K.faceSilks(right);
+    sun.position.set(-10, 26, 4); sun.target.position.set(0, 0, 0);
+    const s = sun.shadow.camera; s.left = s.bottom = -30; s.right = s.top = 30; s.near = 1; s.far = 90; s.updateProjectionMatrix();
+    renderer.render(scene, cam);
+  }
+  window.__n = m.steps.length;
+  window.__go = (k) => {
+    const st = m.steps[k];
+    try {
+      if (k > 0) { m.set(m.steps[k - 1].state || {}, false); m.set(st.state || {}, true); K.runTweens(performance.now() + 60000); } // 过渡也跑一遍，只为抓异常
+      m.set(st.state || {}, false);
+    } catch (e) { errs.push(`第 ${k + 1} 步: ` + String(e && e.stack || e)); }
+    dots.clear(); // 洋红小球 = 这一步各条标注的锚点
+    for (const n of st.notes || []) {
+      const dot = new THREE.Mesh(new THREE.SphereGeometry(0.09, 12, 8), new THREE.MeshBasicMaterial({ color: 0xff00aa, depthTest: false }));
+      dot.renderOrder = 9; dot.position.set(...n.at); dots.add(dot);
+    }
+    cap.innerHTML = `<div style="left:50%">第 ${k + 1} / ${m.steps.length} 步 · ${st.title} · 代码 ${st.code ? st.code[0] + ':' + st.code[1] + '-' + st.code[2] : '（无）'} · 标注：${(st.notes || []).map((x) => x.title).join(' | ') || '（无）'}</div>`;
+    frame();
+    return errs.length;
+  };
+  window.__go(0);
+  window.__ready = true;
+}

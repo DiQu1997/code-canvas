@@ -20,6 +20,8 @@ let shadowStale = true;
 const scene = new THREE.Scene();
 const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, -300, 600);
 const sun = K.lights(scene);
+const world = new THREE.Group(); // 整体场景；进入某个零件内部时整个藏起来
+scene.add(world);
 
 // ---------- 零件 ----------
 const P = {}; // id -> { def, group, body, model, top: Vector3 }
@@ -47,13 +49,12 @@ function addPart(def) {
   if (def.kind === 'mark') {
     body.add(K.at(K.silk(def.label, def.w, def.d, { ink: '#8a7f6a' }), 0, 0.012, 0));
   } else {
-    const make = MODELS[def.model] || MODELS.slab;
-    model = make(K, { w: def.w, d: def.d, h: def.h, color: def.color, label: def.label, sub: def.sub, flat: def.flat, threads: threadColors });
+    model = (MODELS[def.model] || MODELS.slab).default(K, { w: def.w, d: def.d, h: def.h, color: def.color, label: def.label, sub: def.sub, flat: def.flat, threads: threadColors });
     body.add(model.group);
     top = model.top;
   }
   if (def.socket) group.add(K.at(dashedRect(def.w + 0.16, def.d + 0.16, def.on !== 'disk' ? 0xaab4c8 : 0x9a8f7a), 0, 0.02, 0));
-  scene.add(group);
+  world.add(group);
   const [sx, sz] = (model && model.stand) || [0, 0];
   P[def.id] = { def, group, body, model, home: group.position.clone(), top: new THREE.Vector3(def.x + def.w / 2 + sx, y0 + top, def.z + def.d / 2 + sz) };
   body.userData.partId = def.id;
@@ -64,7 +65,7 @@ function addPart(def) {
 addPart({ id: '@board', kind: 'board', on: 'ground', x: 0, z: 0, w: B.w, d: B.d, h: B.h, color: B.color, flat: true });
 {
   const [name, kind] = B.label.split(' · ');
-  scene.add(K.at(K.silk(name, 3.6, 2.0, { ink: '#9fb0d0', sub: kind }), 2.3, B.h + 0.012, B.d - 1.8));
+  world.add(K.at(K.silk(name, 3.6, 2.0, { ink: '#9fb0d0', sub: kind }), 2.3, B.h + 0.012, B.d - 1.8));
   const n = Math.floor((B.w - 1) / 0.55);
   const pins = new THREE.InstancedMesh(new THREE.BoxGeometry(0.2, 0.1, 0.2), new THREE.MeshLambertMaterial({ color: 0xe0b34a }), n * 2);
   const m = new THREE.Matrix4();
@@ -72,13 +73,13 @@ addPart({ id: '@board', kind: 'board', on: 'ground', x: 0, z: 0, w: B.w, d: B.d,
     m.setPosition(0.7 + i * 0.55, B.h + 0.05, 0.3); pins.setMatrixAt(i, m);
     m.setPosition(0.7 + i * 0.55, B.h + 0.05, B.d - 0.3); pins.setMatrixAt(n + i, m);
   }
-  scene.add(pins);
+  world.add(pins);
 }
 // 板子上垫高的一块 = 一个库：它里面的零件都是这个库的模块，它外面、板子里面的是调用它的代码
 for (const z of D.zones || []) {
   addPart({ id: z.id, kind: 'zone', on: 'board', x: z.x, z: z.z, w: z.w, d: z.d, h: z.h, color: z.color, flat: true });
   const a = z.labelAt;
-  scene.add(K.at(K.silk(z.label, a.w, a.d, { ink: '#b9c6e2', sub: z.sub }), a.x + a.w / 2, baseY[z.id] + 0.012, a.z + a.d / 2));
+  world.add(K.at(K.silk(z.label, a.w, a.d, { ink: '#b9c6e2', sub: z.sub }), a.x + a.w / 2, baseY[z.id] + 0.012, a.z + a.d / 2));
 }
 D.parts.filter((p) => p.kind === 'shelf').forEach(addPart);
 D.parts.filter((p) => p.kind !== 'shelf' && p.kind !== 'token').forEach(addPart);
@@ -90,7 +91,7 @@ for (const l of D.links) {
     const w = l.d / n, m = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, 0.08, w * 0.92),
       new THREE.MeshLambertMaterial({ color: i % 2 ? 0xdee2e6 : 0xadb5bd }));
     m.castShadow = true;
-    scene.add(K.at(m, (x0 + x1) / 2, 0.2, l.z + w * (i + 0.5)));
+    world.add(K.at(m, (x0 + x1) / 2, 0.2, l.z + w * (i + 0.5)));
   }
 }
 { // 地面只负责接影子
@@ -106,7 +107,7 @@ function makeToken(color) {
   g.add(K.cyl(0.22, 0.46, color, { rTop: 0.1, edges: false, seg: 20 }));
   g.add(K.at(K.solid(new THREE.SphereGeometry(0.17, 20, 14), color, { edges: false }), 0, 0.6, 0));
   g.scale.setScalar(1.3);
-  scene.add(g);
+  world.add(g);
   return g;
 }
 const T = {};
@@ -187,7 +188,7 @@ const toScreen = (v) => {
 // ---------- 步骤回放 ----------
 let L = 0, S = 0;
 const marks = new THREE.Group(); // 轨迹和落点光圈
-scene.add(marks);
+world.add(marks);
 let hop = null, applyGen = 0;
 const lesson = () => D.lessons[L];
 const way = (st) => (Array.isArray(st.at) ? st.at : [st.at]);
@@ -195,6 +196,46 @@ const legendOf = (id) => ((P[id].model && P[id].model.legend) || []).map((l) => 
 // 这一步讲哪几条图例：步骤里点了名就用点名的（可以指到旁边别的零件上），没点名就是落点零件的全部
 const legendFor = (st) => (st.cards ? st.cards.map(([id, title]) => legendOf(id).find((x) => x.l.title === title)) : legendOf(way(st).slice(-1)[0]));
 let inspecting = null; // 正在单独查看的零件（点出来的），不属于任何步骤
+// 进入零件内部：整个画面换成这个零件自己的大场景，有它自己的一串小步骤，把内部算法一步步演出来
+let deep = null; // { id, m, i }
+const DEEPS = {};
+const hasDeep = (id) => !!(MODELS[P[id].def.model] && MODELS[P[id].def.model].deep);
+const deepBox = (m) => [0, 1].flatMap((i) => [0, 1].flatMap((j) => [0, 1].map((k) =>
+  new THREE.Vector3((i - 0.5) * m.size[0], k * (m.height || 3), (j - 0.5) * m.size[1]))));
+function enter(id, i = 0, animate = false) {
+  if (!hasDeep(id)) return;
+  const d = P[id].def;
+  if (!DEEPS[id]) {
+    DEEPS[id] = MODELS[d.model].deep(K, { color: d.color, label: d.label, sub: d.sub, threads: threadColors });
+    scene.add(DEEPS[id].group);
+  }
+  for (const k of Object.keys(DEEPS)) DEEPS[k].group.visible = k === id;
+  world.visible = false;
+  const m = DEEPS[id], fresh = !deep || deep.id !== id;
+  deep = { id, m, i: Math.max(0, Math.min(m.steps.length - 1, i)) };
+  inspecting = null;
+  shadowStale = true;
+  m.set(m.steps[deep.i].state || {}, animate && !fresh);
+  if (fresh) focus(deepBox(m), 0);
+  $('#cards').innerHTML = '';
+  avoid = [];
+  cardEls = (m.steps[deep.i].notes || []).map((n) => {
+    const el = document.createElement('div');
+    el.className = 'card';
+    el.style.setProperty('--c', d.color);
+    el.innerHTML = `<b>${esc(n.title)}</b><p>${esc(n.text)}</p>`;
+    $('#cards').appendChild(el);
+    return { el, color: d.color, pos: new THREE.Vector3(...n.at) };
+  });
+  panel();
+  history.replaceState(null, '', `#in-${id}-${deep.i + 1}`);
+  draw();
+}
+function leave() {
+  for (const k of Object.keys(DEEPS)) DEEPS[k].group.visible = false;
+  world.visible = true;
+  deep = null;
+}
 
 // 从这一课开头重放到第 upto 步：每个线程在哪、零件显隐、每个零件的状态、每一步走过的折线
 function replay(upto) {
@@ -234,6 +275,7 @@ function apply(animate) {
   const steps = lesson().steps, { pos, vis, state, legs, moves } = replay(S), gen = ++applyGen;
   inspecting = null;
   shadowStale = true;
+  if (deep) leave();
   for (const p of D.parts) {
     const q = P[p.id];
     if (!q) continue;
@@ -284,13 +326,37 @@ function apply(animate) {
 
 // ---------- 右侧面板 ----------
 const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+// 哪几步经过这个零件（落在它上面，或者点名讲了它的图例），点一下就跳过去
+function visits(id) {
+  const rows = D.lessons.flatMap((ls, l) => ls.steps.map((st, i) => ({ l, i, st }))
+    .filter(({ st }) => way(st).slice(-1)[0] === id || (st.cards || []).some(([p]) => p === id)));
+  return rows.length ? '<h3>经过它的步骤</h3><ol class="steps">' + rows.map(({ l, i, st }) =>
+    `<li data-l="${l}" data-i="${i}"><span class="n" style="background:${D.threads[st.thread].color}">${i + 1}</span><div><b>${esc(D.lessons[l].title)} · ${esc(st.title)}</b></div></li>`).join('') + '</ol>' : '';
+}
 const legendList = (items, cls) => (items.length ? `<ul class="lg ${cls}">${items.map(({ l }) => `<li><b>${esc(l.title)}</b>${esc(l.text)}<small>${esc(l.ref[0])}:${l.ref[1]}${l.ref[2] > l.ref[1] ? '–' + l.ref[2] : ''}</small></li>`).join('')}</ul>` : '');
 function panel() {
   const ls = lesson(), n = ls.steps.length;
+  const codeBox = (code) => { // 代码由构建脚本按 [文件, 起, 止] 从仓库逐字取好，放在 D.src 里
+    const src = code && D.src[`${code[0]}:${code[1]}-${code[2]}`];
+    return src ? `<div class="code"><div class="ref">${esc(code[0])}:${code[1]}–${code[2]}</div><pre>${src.map((ln, k) => `<i>${code[1] + k}</i>${esc(ln) || ' '}`).join('\n')}</pre></div>` : '';
+  };
+  const diveBtn = (id) => (hasDeep(id) ? `<button class="dive" data-id="${id}">进入 ${esc(P[id].def.label)} 内部，一步步看 →</button>` : '');
+  if (deep) {
+    const d = P[deep.id].def, m = deep.m;
+    $('#body').innerHTML = `<div class="kicker"><a id="up">← ${esc(D.title)}</a> › ${esc(d.label)} 内部</div><h2>${esc(m.title)}</h2><p class="intro">${esc(m.intro || '')}</p>`
+      + '<ol class="steps">' + m.steps.map((st, i) => `<li class="${i === deep.i ? 'cur' : i < deep.i ? 'done' : ''}" data-d="${i}"><span class="n" style="background:${d.color}">${i + 1}</span><div><b>${esc(st.title)}</b>`
+        + (i === deep.i ? `<p>${esc(st.text)}</p>${codeBox(st.code)}` : '') + '</div></li>').join('') + '</ol>';
+    $('#prev').disabled = false;
+    $('#next').disabled = false;
+    $('#next').textContent = deep.i < m.steps.length - 1 ? '下一步 →' : '回到整体 →';
+    const cur = $('#body li.cur');
+    if (cur && !small()) cur.scrollIntoView({ block: 'nearest' });
+    return;
+  }
   if (inspecting) {
     const d = P[inspecting].def;
     $('#body').innerHTML = `<div class="kicker">零件</div><h2>${esc(d.label)}</h2>${d.sub ? `<p class="intro">${esc(d.sub)}</p>` : ''}`
-      + (legendList(legendOf(inspecting), 'open') || '<p class="scope">这个零件还没有图例。</p>') + '<button id="back">← 回到步骤</button>';
+      + (legendList(legendOf(inspecting), 'open') || '<p class="scope">这个零件还没有图例。</p>') + diveBtn(inspecting) + visits(inspecting) + '<button id="back">← 回到步骤</button>';
     return;
   }
   let h = `<div class="kicker">第 ${L + 1} 课 / 共 ${D.lessons.length} 课</div><h2>${esc(ls.title)}</h2><p class="intro">${esc(ls.intro)}</p>`;
@@ -303,12 +369,9 @@ function panel() {
       let li = `<li class="${cur ? 'cur' : i < S ? 'done' : ''}" data-i="${i}"><span class="n" style="background:${c}">${i + 1}</span><div><b>${esc(st.title)}</b>`;
       if (cur) {
         li += `<p>${esc(st.text)}</p>`;
-        if (st.src) {
-          const [f, a, b] = st.code;
-          li += `<div class="code"><div class="ref">${esc(f)}:${a}–${b}</div><pre>${st.src.map((ln, k) => `<i>${a + k}</i>${esc(ln) || ' '}`).join('\n')}</pre></div>`;
-        }
+        li += codeBox(st.code);
         // 手机上图例卡只放得下标题，正文和出处列在这里
-        li += legendList(legendFor(st), '');
+        li += legendList(legendFor(st), '') + diveBtn(way(st).slice(-1)[0]);
       }
       return li + '</div></li>';
     }).join('') + '</ol>';
@@ -327,12 +390,15 @@ function go(l, s, animate) {
   S = Math.max(0, Math.min(Math.max(0, lesson().steps.length - 1), s));
   apply(animate);
 }
-const next = () => (S < lesson().steps.length - 1 ? go(L, S + 1, true) : go(L + 1, 0, true));
-const prev = () => (S > 0 ? go(L, S - 1, false) : L > 0 && go(L - 1, D.lessons[L - 1].steps.length - 1, false));
+const next = () => (deep ? (deep.i < deep.m.steps.length - 1 ? enter(deep.id, deep.i + 1, true) : apply(false))
+  : S < lesson().steps.length - 1 ? go(L, S + 1, true) : go(L + 1, 0, true));
+const prev = () => (deep ? (deep.i > 0 ? enter(deep.id, deep.i - 1, false) : apply(false))
+  : S > 0 ? go(L, S - 1, false) : L > 0 && go(L - 1, D.lessons[L - 1].steps.length - 1, false));
 
 // ---------- 标注卡 + 引线 ----------
 let cardEls = [];
 function anchorOf(c) {
+  if (c.pos) return c.pos.clone();
   if (c.part) return c.part.group.position.clone().add(new THREE.Vector3(c.local[0], c.local[1] + c.part.body.position.y, c.local[2]));
   if (c.at[0] === '@') return T[c.at.slice(1)].position.clone().setY(T[c.at.slice(1)].position.y + 0.6);
   return P[c.at].top.clone();
@@ -396,7 +462,7 @@ function hitsPoly(poly, x, y, w, h) {
 // 从锚点朝四周找第一个放得下的空位，取引线最短的那个。
 function layout() {
   const W = stage.clientWidth, H = stage.clientHeight, sm = small();
-  const polys = avoid.length ? avoid.filter((p) => p.def.kind !== 'shelf').map((p) => hull(partBox(p).map(toScreen)))
+  const polys = deep ? [hull(deepBox(deep.m).map(toScreen))] : avoid.length ? avoid.filter((p) => p.def.kind !== 'shelf').map((p) => hull(partBox(p).map(toScreen)))
     : solids().map((p) => hull(corners(p.def, p.top.y).map(toScreen)));
   const keep = [...document.querySelectorAll('#title, #legend, #tools')].map((el) => {
     const r = el.getBoundingClientRect(), s = stage.getBoundingClientRect();
@@ -429,7 +495,7 @@ function layout() {
     svg += `<path class="under" d="${d}"/><path d="${d}" stroke="${b.c.color}"/><circle ${c} r="5.5" fill="#fffdf8"/><circle ${c} r="3.5" fill="${b.c.color}"/>`;
   }
   // 每一步落点上的编号：当前这一步顶在小人头上，走过的贴着落点
-  const { legs } = lesson().steps.length ? replay(S) : { legs: [] }, seen = {};
+  const { legs } = !deep && lesson().steps.length ? replay(S) : { legs: [] }, seen = {};
   for (const leg of legs) {
     const k = (seen[leg.land] = (seen[leg.land] || 0) + 1), cur = leg.i === S, end = leg.pts[leg.pts.length - 1];
     const [x, y] = toScreen(end.clone().setY(end.y + (cur ? 1.3 : 0.3))), bx = x + (k - 1) * (sm ? 14 : 19);
@@ -516,7 +582,7 @@ gl.addEventListener('pointermove', (e) => {
 });
 ['pointerup', 'pointercancel'].forEach((t) => gl.addEventListener(t, (e) => { ptrs.delete(e.pointerId); pinch = 0; }));
 gl.addEventListener('pointerup', (e) => { // 没拖动的一次点按 = 点零件
-  if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 6) return;
+  if (deep || !downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 6) return;
   const id = pick(e.clientX, e.clientY);
   if (id) inspect(id); else if (inspecting) apply(false);
 });
@@ -532,11 +598,14 @@ $('#rl').onclick = () => rotate(-1);
 $('#rr').onclick = () => rotate(1);
 $('#zi').onclick = () => zoomBy(1.25);
 $('#zo').onclick = () => zoomBy(0.8);
-$('#home').onclick = () => overview(420);
+$('#home').onclick = () => (deep ? focus(deepBox(deep.m), 420) : overview(420));
 $('#body').addEventListener('click', (e) => {
-  if (e.target.closest('#back')) return apply(false);
+  if (e.target.closest('#back') || e.target.closest('#up')) return apply(false);
+  const dive = e.target.closest('button.dive'), ds = e.target.closest('li[data-d]');
+  if (dive) return enter(dive.dataset.id);
+  if (ds) return enter(deep.id, +ds.dataset.d, false);
   const li = e.target.closest('li[data-i]');
-  if (li) go(L, +li.dataset.i, false);
+  if (li) go(li.dataset.l === undefined ? L : +li.dataset.l, +li.dataset.i, false);
 });
 
 // ---------- 页面骨架 ----------
@@ -547,7 +616,8 @@ $('#lessons').addEventListener('click', (e) => { const b = e.target.closest('but
 
 fit();
 target.copy(home);
-const m = /^#(\d+)-(\d+)$/.exec(location.hash);
+const m = /^#(\d+)-(\d+)$/.exec(location.hash), din = /^#in-(\w+)-(\d+)$/.exec(location.hash);
 go(m ? m[1] - 1 : 0, m ? m[2] - 1 : 0, false);
-new ResizeObserver(() => { fit(); apply(false); }).observe(stage);
-window.__stage = { go, overview, inspect, info: () => ({ ...renderer.info.render, inspecting }), ready: true };
+if (din && P[din[1]]) enter(din[1], din[2] - 1);
+new ResizeObserver(() => { fit(); if (deep) focus(deepBox(deep.m), 0); else apply(false); }).observe(stage);
+window.__stage = { go, overview, inspect, enter, info: () => ({ ...renderer.info.render, inspecting }), ready: true };

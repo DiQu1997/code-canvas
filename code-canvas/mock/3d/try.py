@@ -26,6 +26,7 @@ def main():
     ap.add_argument("model")
     ap.add_argument("--w", type=float)
     ap.add_argument("--d", type=float)
+    ap.add_argument("--deep", action="store_true", help="预览零件内部场景：每一小步截一张 .try/<模型>.deep-<n>.png")
     args = ap.parse_args()
     data = json.loads((HERE / "leveldb.json").read_text(encoding="utf-8"))
     part = next((p for p in data["parts"] if p.get("model") == args.model), None)
@@ -35,16 +36,20 @@ def main():
            "sub": part.get("sub"), "on": part["on"], "threads": {k: v["color"] for k, v in data["threads"].items()}}
     out = HERE / ".try"
     out.mkdir(exist_ok=True)
-    entry = out / (args.model + ".entry.js")
-    entry.write_text("import * as mod from '../models/%s.js';\nimport { run } from '../preview.js';\nrun(mod, %s);\n"
-                     % (args.model, json.dumps(cfg, ensure_ascii=False)), encoding="utf-8")
+    tag = args.model + (".deep" if args.deep else "")
+    entry = out / (tag + ".entry.js")
+    entry.write_text("import * as mod from '../models/%s.js';\nimport { run, runDeep } from '../preview.js';\n%s(mod, %s);\n"
+                     % (args.model, "runDeep" if args.deep else "run", json.dumps(cfg, ensure_ascii=False)), encoding="utf-8")
     three = Path(os.environ["CANVAS_THREE"]) / "build" / "three.module.js"
     js = subprocess.check_output([os.environ["CANVAS_ESBUILD"], str(entry), "--bundle", "--format=iife", "--target=es2020",
                                   "--alias:three=" + str(three), "--log-level=warning"], text=True)
-    html = out / (args.model + ".html")
+    html = out / (tag + ".html")
     html.write_text(PAGE.replace("__JS__", js.replace("</script", "<\\/script")), encoding="utf-8")
-    r = subprocess.run(["node", str(HERE / "try_shot.cjs"), str(html), str(out / args.model)])
-    print("截图: %s.near.png  %s.far.png" % (out / args.model, out / args.model))
+    r = subprocess.run(["node", str(HERE / "try_shot.cjs"), str(html), str(out / args.model)] + (["deep"] if args.deep else []))
+    if args.deep:
+        print("截图: %s.deep-<步号>.png（每一小步一张）" % (out / args.model))
+    else:
+        print("截图: %s.near.png  %s.far.png" % (out / args.model, out / args.model))
     sys.exit(r.returncode)
 
 
