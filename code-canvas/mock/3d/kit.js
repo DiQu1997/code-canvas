@@ -34,6 +34,7 @@ export function solid(geo, color, opt = {}) {
   const mat = new THREE.MeshLambertMaterial({ color: c, transparent: opt.opacity < 1, opacity: opt.opacity ?? 1 });
   if (opt.glow) { mat.emissive.copy(c); mat.emissiveIntensity = opt.glow; }
   const m = new THREE.Mesh(geo, mat);
+  m.userData.glow = !!opt.glow;
   m.castShadow = m.receiveShadow = !(opt.opacity < 1);
   if (opt.edges !== false) {
     m.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 40),
@@ -53,7 +54,7 @@ export const at = (obj, x, y, z) => { obj.position.set(x, y, z); return obj; };
 export function paint(mesh, color) {
   const c = new THREE.Color(color);
   mesh.material.color.copy(c);
-  if (mesh.material.emissiveIntensity) mesh.material.emissive.copy(c);
+  if (mesh.userData.glow) mesh.material.emissive.copy(c); // 材质的 emissiveIntensity 默认就是 1，不能拿它判断"会不会发光"
   for (const ch of mesh.children) if (ch.isLineSegments) ch.material.color.copy(c).multiplyScalar(0.5);
 }
 
