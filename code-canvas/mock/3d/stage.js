@@ -326,8 +326,10 @@ function apply(animate) {
       const path = legCurve(g.pts);
       if (path.curves.length) hops.push({ path, tok: T[g.thread], end: pos[g.thread], t0: performance.now(), ms: 520 * path.curves.length });
     }
-    const shown = legendFor(steps[S]); // 镜头把这一步所有落点和被讲到的零件都框进来
-    focus([...new Set([...lands.map((id) => P[id]), ...shown.map((x) => x.part)])].flatMap(partBox), animate ? 700 : 0);
+    // 镜头框住主角线程的落点和这一步讲到的零件。同时在动的别的线程不硬框进来（它们常在另一块板上，框进来零件就太小了）；
+    // 要让读者看它，就在 cards 里点名它那边的零件
+    const shown = legendFor(steps[S]);
+    focus([...new Set([P[land], ...shown.map((x) => x.part)])].flatMap(partBox), animate ? 700 : 0);
     cards(shown, [...lands, main.from]);
   } else {
     overview(animate ? 620 : 0);
