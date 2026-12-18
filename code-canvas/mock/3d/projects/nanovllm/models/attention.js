@@ -290,48 +290,54 @@ export default function attention(K, opts) {
 // ───────────────────────── 进入内部：一层注意力先把新 K/V 写进槽，再从哪里读 K/V ─────────────────────────
 //
 // 画面是 2 × 2 四块台面（rank 0 这张卡上的任意一层）：
-//   后左 forward 收到的 q、k、v + 写入内核的对照表（程序号 idx → 第 idx 行 → slot_mapping[idx]）+ 内核的局部变量
-//   后右 全局 Context（is_prefill、cu_seqlens_q / k、max_seqlen、context_lens、block_tables）
-//   前左 这一层的 k_cache / v_cache：5 块一行一块，每行 256 个槽（上宽条 = k_cache，下窄条 = v_cache）
-//   前右 flash-attn（注意力内核）和它的输入 q、k/v，输出 o；函数牌 + rank 0 主线程小人
+//   后左 forward 收到的 q、k、v + 写入内核的对照表（程序号 idx → 第 idx 行 → slot_mapping[idx]）+ 内核的局部变量；
+//        写入内核那几步，结果牌放在对照表上方（不压在写入箭头的路上）
+//   后右 全局 Context（只摆这一步用到的字段；块表三行到"读缓存"那一步才展开）
+//   前左 这一层的 k_cache / v_cache：5 块一行一块，每行 256 个槽（每行上面的宽条 = K，下面的窄条 = V，形状相同，宽窄只为区分）
+//   前右 flash-attn（注意力内核）和它的输入 q、k/v，输出 o；函数牌 + rank 0 主线程小人（站在发起前向的函数牌旁，不跟着算子走）
 //
 // 部件 → 源码（nanovllm/ 下）
 //   k_cache / v_cache 的 5 行 × 256 槽   kv_cache[0/1, 层]，每卡 (5, 256, 4, 128)：engine/model_runner.py:115-121；5 块是故事里的假设
-//   块号牌"块 b · 槽 …"                 槽号 = 块号 × 256 + 块内第几格：engine/model_runner.py:154-161, 181
+//   块号牌"块 b · 槽 …"                 槽号 = 块号 × 256 + 块内第几格：engine/model_runner.py:154-161, 181；这一步注意力读到的块，牌子变橙
 //   淡粉的格段                           已经写进去的 K/V，印着是谁的 token、哪些槽（故事第 7.5、7.7 节）
+//   灰粉 + "旧数据"                      块换了主人后显存里留下的旧 K/V（block_manager.py:20-23 只改记账，不清显存）
 //   橙色格段                             这一步写进的槽：layers/attention.py:28-30
 //   格段外圈的橙框                       这一步注意力读的范围：layers/attention.py:67-74（经块表、按长度）
 //   q / k / v 形状牌                     layers/attention.py:59；models/qwen3.py:79-81（每卡 8 个查询头、4 个 KV 头、128）
 //   对照表三行                           store_kvcache 的 N 个程序：idx = program_id（:21），slot = slot_mapping[idx]（:22）
 //   N、D、idx、slot 名牌                 :34-35, :21-22
-//   Context 板                           utils/context.py:5-14；由 engine/model_runner.py:169, 187 填好；第 3 步的补行见 :203-210
+//   Context 板                           utils/context.py:5-14；由 engine/model_runner.py:169, 187 填好；第 3 轮的补行见 :203-210
 //   k, v 输入牌                          第 66 行把 k、v 换成整张缓存；decode 直接读缓存（:72）
 //   flash-attn 台                        flash_attn_varlen_func（:67-70）/ flash_attn_with_kvcache（:72-74），外部库
 //   查询头 → KV 头的连线                 8 个查询头两两共用 4 个 KV 头，由 flash-attn 完成【外部】
 //
 // 颜色按 model-spec 第十一节：橙 = 这一步读或写的；墨色牌 = 计算 / 比较结果，用完就收；深灰白字 = 变量名牌；
-// 半透明 + 虚线边 = 不存在 / 还没写 / 旧值 / 假设。假设那一步整个场景围一圈墨色虚线，并挂横幅。
-// 数据：story.md 第 7 节（5 块、每块 256 槽；第 1、2、3、4 步的槽号、块表、长度），一个数都没改。
+// 半透明 + 虚线边 = 不存在 / 还没写 / 假设（只用于这些）。假设那一步整个场景围一圈墨色虚线，并挂横幅。
+// 真实存在的旧 K/V 不用虚线，用褪色的主色 + "旧数据"字样。
+// 数据：story.md 第 7 节（5 块、每块 256 槽；第 1、2、3、4 轮的槽号、块表、长度），一个数都没改。
+// 轮 / 步按 story 第 10 节：引擎调一次 step() 叫"第 N 轮"，"第 N 步"只指这里讲解的小步骤。
 export function deep(K, opts) {
   const THREE = K.THREE, group = new THREE.Group();
   const color = opts.color, CALL = opts.threads.caller, INK = K.INK;
   const LGREY = '#e9ecef', GREY = '#ced4da', MGREY = '#adb5bd', DGREY = '#868e96', NAME = '#495057';
   const PADC = '#f1f3f5', FNC = K.shade(color, 1.8);
   const SEGK = K.shade(color, 1.55), SEGV = K.shade(color, 1.3), LANEV = '#dee2e6';
+  // 旧数据：主色褪成灰粉（实心，不是虚线——它真实存在）
+  const OLDK = '#' + new THREE.Color(SEGK).lerp(new THREE.Color('#ced4da'), 0.6).getHexString(), OLDV = '#' + new THREE.Color(SEGV).lerp(new THREE.Color('#adb5bd'), 0.6).getHexString();
 
   // ── 尺寸
   const W = 20.4, D = 16.4, FT = 0.12, PT = FT + 0.04;
   const PADS = [[-10.0, 3.0, -8.1, -0.6], [3.2, 10.0, -8.1, -0.6], [-10.0, 3.0, -0.4, 8.1], [3.2, 10.0, -0.4, 8.1]];
   // 前左：缓存（块号牌 | k/v 记号 | 256 个槽）
-  const LX0 = -6.6, LX1 = 2.8, SW = (LX1 - LX0) / 256, MINW = 0.14;
+  const LX0 = -5.75, LX1 = 2.8, SW = (LX1 - LX0) / 256, MINW = 0.14;
   const rowZ = (b) => 1.7 + 1.44 * b, KZ = (b) => rowZ(b) - 0.2, VZ = (b) => rowZ(b) + 0.42;
-  const KD = 0.85, VD = 0.32, LH = 0.1, LT = PT + LH, BL_X = -8.425, BL_W = 2.85;
-  // 后左：形状牌、对照表、内核变量、结果牌
+  const KD = 0.85, VD = 0.32, LH = 0.1, LT = PT + LH, BL_X = -7.925, BL_W = 3.75;
+  // 后左：形状牌、对照表、内核变量、结果牌（结果牌在对照表上方，和形状牌不同时出现）
   const SHZ = -7.1, GLZ = -6.25, IDZ = -5.55, TKZ = -4.65, SLZ = -3.75, CD = 0.8, RN_X = -8.55, CX0 = -7.05;
-  const KV1Z = -2.4, KV2Z = -1.45, IL_X = -1.3, IL_Z = -1.55;
-  const KVP = [['idx', KV1Z, -9.45, -7.95], ['slot', KV2Z, -9.45, -7.95]];
-  // 后右：Context
-  const CN_X = 4.525, CV_X = 7.85, ctxZ = [-6.85, -6.05, -5.25, -4.45, -3.65], BTZ = [-2.85, -2.15, -1.45], BTX = (j) => 6.7 + 0.8 * j;
+  const KV1Z = -2.4, KV2Z = -1.45, IL_X = -5.0, IL_Z = -7.25, JB_X = -1.3, JB_Z = -1.55;
+  const KVP = [['idx', KV1Z, -9.55, -7.92], ['slot', KV2Z, -9.55, -7.92]];
+  // 后右：Context（只摆用到的字段，往上挤紧）
+  const CN_X = 4.525, CV_X = 7.85, CZ = (k) => -6.85 + 0.8 * k, BZ = (nf, r) => -6.8 + 0.8 * nf + 0.7 * r, BTX = (j) => 6.7 + 0.8 * j;
   // 前右：注意力台
   const MN_X = 3.9, MV_X = 7.1, MQZ = 0.25, MKZ = 1.15, MZ = 2.6, MX = 6.6, OZ = 3.95, IRZ = 5.5, FNZ = 7.3, FN_X = 5.7, MAN_X = 8.9;
 
@@ -403,7 +409,7 @@ export function deep(K, opts) {
   // ── 数据（故事第 7 节）
   const RANGE = (a, b) => (b - a > 1 ? `槽 ${a}–${b - 1}` : `槽 ${a}`);
   const S01 = [[0, 256, 's0…s255'], [256, 512, 's256…s511']];
-  // 缓存里有什么：[起, 止, 谁的 token, 'ghost'?, 标签起点 x]
+  // 缓存里有什么：[起, 止, 谁的 token, 画法, 整句标签（可省）]；画法 'ghost' = 假设里还没写（虚线），'old' = 换了主人留下的旧数据，'bare' = 不印字
   const CONT = {
     e: [],
     1: S01,
@@ -412,26 +418,28 @@ export function deep(K, opts) {
     2: [...S01, [512, 767, 'a0…a254'], [768, 786, 'b0…b17'], [1024, 1034, 'c0…c9']],
     h: [...S01, [512, 767, '还没写', 'ghost'], [768, 786, '还没写', 'ghost'], [1024, 1034, '还没写', 'ghost']],
     3: [...S01, [512, 768, 'a0…a254, A#1'], [768, 787, 'b0…b17, B#1'], [1024, 1035, 'c0…c9, C#1']],
-    '4a': [...S01, [512, 768, 'a0…a254, A#1'], [768, 787, 'b0…b17, B#1'], [1024, 1035, 'C 的旧 K/V', 'ghost']],
-    4: [...S01, [512, 768, 'a0…a254, A#1'], [768, 788, 'b0…b17, B#1, B#2'], [1024, 1025, 'A#2', 'bare'], [1025, 1035, 'C 的旧 K/V', 'ghost']],
+    '4a': [...S01, [512, 768, 'a0…a254, A#1'], [768, 787, 'b0…b17, B#1'], [1024, 1035, '旧数据：C 的 c0…c9, C#1', 'old']],
+    4: [...S01, [512, 768, 'a0…a254, A#1'], [768, 788, 'b0…b17, B#1, B#2'], [1024, 1025, 'A#2', 'bare'], [1025, 1035, '', 'old', '槽 1024 = A#2 · 1025–1034 = C 的旧数据']],
   };
   const SHAPES = { 1: ['(512, 8, 128)', '(512, 4, 128)'], 2: ['(283, 8, 128)', '(283, 4, 128)'], 3: ['(3, 8, 128)', '(3, 4, 128)'], '3p': ['(4, 8, 128)', '(4, 4, 128)'], 4: ['(2, 8, 128)', '(2, 4, 128)'] };
   const BT3 = [['A', [0, 1, 2]], ['B', [0, 1, 3]], ['C', [4, -1, -1]]];
   const CTX = {
-    1: { is_prefill: 'True', cu_q: '[0, 512]', cu_k: '[0, 512]', max: 'q 512 · k 512', lens: null, bt: null },
-    2: { is_prefill: 'True', cu_q: '[0, 255, 273, 283]', cu_k: '[0, 767, 1297, 1307]', max: 'q 255 · k 767', lens: null, bt: BT3 },
-    3: { is_prefill: 'False', cu_q: null, cu_k: null, max: '0（decode 不用）', lens: '[768, 531, 11]', bt: BT3 },
-    '3p': { is_prefill: 'False', cu_q: null, cu_k: null, max: '0（decode 不用）', lens: '[768, 531, 11, 0]', bt: BT3 },
-    4: { is_prefill: 'False', cu_q: null, cu_k: null, max: '0（decode 不用）', lens: '[769, 532]', bt: [['A', [0, 1, 2, 4]], ['B', [0, 1, 3, -1]]] },
+    1: { is_prefill: 'True', cu_q: '[0, 512]', cu_k: '[0, 512]', lens: null, bt: null },
+    2: { is_prefill: 'True', cu_q: '[0, 255, 273, 283]', cu_k: '[0, 767, 1297, 1307]', lens: null, bt: BT3 },
+    3: { is_prefill: 'False', cu_q: null, cu_k: null, lens: '[768, 531, 11]', bt: BT3 },
+    '3p': { is_prefill: 'False', cu_q: null, cu_k: null, lens: '[768, 531, 11, 0]', bt: BT3 },
+    4: { is_prefill: 'False', cu_q: null, cu_k: null, lens: '[769, 532]', bt: [['A', [0, 1, 2, 4]], ['B', [0, 1, 3, -1]]] },
   };
-  const CF = [['is_prefill', 'is_prefill'], ['cu_q', 'cu_seqlens_q'], ['cu_k', 'cu_seqlens_k'], ['max', 'max_seqlen'], ['lens', 'context_lens']];
+  const CFN = { is_prefill: 'is_prefill', cu_q: 'cu_seqlens_q', cu_k: 'cu_seqlens_k', lens: 'context_lens' };
+  // prefill 摆 is_prefill、cu_seqlens_q / k；decode 摆 is_prefill、context_lens。块表在它们下面
+  const ctxF = (c) => (c.lens ? ['is_prefill', 'lens'] : ['is_prefill', 'cu_q', 'cu_k']);
   // 对照表：[组, 程序号, 第 idx 行是谁, 槽号]；只有组号的是省略号
   const TBL = {
     1: { g: ['A 的前 512 行：s0…s511（位置 0…511）'], c: [[0, 0, 's0', 0], [0, 1, 's1', 1], [0], [0, 255, 's255', 255], [0, 256, 's256', 256], [0], [0, 511, 's511', 511]] },
     2: { g: ['A 的 255 行', 'B 的 18 行', 'C 的 10 行'],
       c: [[0, 0, 'a0', 512], [0, 1, 'a1', 513], [0], [0, 254, 'a254', 766], [1, 255, 'b0', 768], [1], [1, 272, 'b17', 785], [2, 273, 'c0', 1024], [2], [2, 282, 'c9', 1033]] },
     3: { g: ['A', 'B', 'C'], c: [[0, 0, 'A#1', 767], [1, 1, 'B#1', 786], [2, 2, 'C#1', 1034]] },
-    '3p': { g: ['A', 'B', 'C', '补的'], c: [[0, 0, 'A#1', 767], [1, 1, 'B#1', 786], [2, 2, 'C#1', 1034], [3, 3, '空行', -1]] },
+    '3p': { g: ['A', 'B', 'C', '补的一行'], c: [[0, 0, 'A#1', 767], [1, 1, 'B#1', 786], [2, 2, 'C#1', 1034], [3, 3, '空行', -1]] },
     4: { g: ['A', 'B'], c: [[0, 0, 'A#2', 1024], [1, 1, 'B#2', 787]] },
   };
   const NUMW = 0.95, ELLW = 0.45, CG = 0.08, GG = 0.22;
@@ -464,48 +472,59 @@ export function deep(K, opts) {
   // ── 状态 → 画面。所有会变的东西都是条目：按名字建一次，之后只改显隐和位置（和套环颜色）
   // 状态字段（都可省）：
   //   fn [函数, 小字]   函数牌 + 小人      banner 'hypo' | 'jump'
-  //   cache 'e' | 1 | 2 | 'h' | 3 | '4a' | 4   缓存里有什么      now [[起, 止]…] 这一步写的槽      read [[起, 止]…] 这一步读的范围
+  //   cache 'e' | 1 | 2 | 'h' | 3 | '4a' | 4   缓存里有什么      now [[起, 止]…] 这一步写的槽      read [[起, 止]…] 这一步读的范围（读到的块，块号牌变橙）
   //   shapes 1 | 2 | 3 | '3p' | 4   q、k、v 的形状     shapeHot  形状牌亮
-  //   ctx 1 | 2 | 3 | '3p' | 4      Context 板        ctxHot [字段…]（'bt' = 块表）   btHot 行号
+  //   ctx 1 | 2 | 3 | '3p' | 4      Context 板        ctxHot [字段…]（'bt' = 块表）   btHot 行号   btLater 块表先只写"有"，不展开
   //   tbl 1 | 2 | 3 | '3p' | 4      对照表            ring [[起列, 止列, 橙]…]   wr [[列, 槽]…] 写入箭头   slotHot [列…]
-  //   kvars { idx, slot, hot: [名…] }   内核的局部变量（N、D 写在结果牌上）      inkL / inkR [两行]  左 / 右的结果牌
+  //   kvars { idx, slot, hot: [名…] }   内核的局部变量（N、D 写在结果牌上）      inkL / inkR [两行]  左上 / 右的结果牌
   //   mach { kind: 'varlen' | 'kvcache', q, kv, kvHot, qHot }   注意力台      o 输出形状      gqa  查询头 → KV 头
   function build(s, want) {
-    // 缓存：块号牌、空槽条常驻（从第 1 步就要讲）
+    // 缓存：表头、块号牌、空槽条常驻（从第 1 步就要讲）
     if (s.cache != null) {
       want('chead', () => {
         const g = new THREE.Group();
         g.add(K.at(tag('k_cache', 1.7, 0.7), -9.1, 0, 0.15));
-        g.add(K.at(cell('上宽条 · (5, 256, 4, 128)', 4.8, '#fffaf0', 0.7), -5.75, 0, 0.15));
-        g.add(K.at(tag('v_cache', 1.7, 0.7), -2.35, 0, 0.15));
-        g.add(K.at(cell('下窄条 · 同形状', 4.3, '#fffaf0', 0.7), 0.75, 0, 0.15));
-        g.add(K.at(K.silk('块内第几格 →', BL_W, 0.45, { ink: DGREY }), BL_X, 0.012, 0.85));
-        for (const off of [0, 64, 128, 192, 255]) g.add(K.at(K.silk(String(off), 0.7, 0.45, { ink: DGREY }), LX0 + (off + 0.5) * SW, 0.012, 0.85));
+        g.add(K.at(cell('每块上面的宽条 = K', 3.9, '#fffaf0', 0.7), -6.25, 0, 0.15));
+        g.add(K.at(tag('v_cache', 1.7, 0.7), -3.25, 0, 0.15));
+        g.add(K.at(cell('下面的窄条 = V（形状相同）', 4.85, '#fffaf0', 0.7), 0.4, 0, 0.15));
+        g.add(K.at(K.silk('块内第几格（从 0 数）→', BL_W, 0.5, { ink: NAME }), BL_X, 0.012, 0.85));
+        for (const off of [0, 64, 128, 192, 255]) g.add(K.at(K.silk(String(off), 0.8, 0.5, { ink: NAME }), LX0 + (off + 0.5) * SW, 0.012, 0.85));
         for (let b = 0; b < 5; b++) {
-          g.add(K.at(plate(['块 ' + b, `槽 ${b * 256}–${b * 256 + 255}`], BL_W, 1.2, LGREY, { h: 0.1, ink: INK }), BL_X, 0, rowZ(b) - 0.02));
-          g.add(K.at(K.silk('k', 0.3, 0.5, { ink: DGREY }), -6.82, 0.012, KZ(b)));
-          g.add(K.at(K.silk('v', 0.3, 0.32, { ink: DGREY }), -6.82, 0.012, VZ(b)));
+          g.add(K.at(K.silk('k', 0.3, 0.5, { ink: DGREY }), LX0 - 0.2, 0.012, KZ(b)));
+          g.add(K.at(K.silk('v', 0.3, 0.32, { ink: DGREY }), LX0 - 0.2, 0.012, VZ(b)));
           g.add(K.at(K.box(LX1 - LX0, LH, KD, '#fffaf0', 0.03), (LX0 + LX1) / 2, 0, KZ(b)));
           g.add(K.at(K.box(LX1 - LX0, LH, VD, LANEV, 0.03), (LX0 + LX1) / 2, 0, VZ(b)));
         }
         return noShadow(g);
       }, [0, PT, 0]);
-      for (const [a, b, who, kind, tagX] of CONT[s.cache]) {
-        const gh = kind === 'ghost', label = who + ' · ' + RANGE(a, b);
+      const readBlk = new Set();
+      for (const [a, b] of s.read || []) for (const [blk] of pieces(a, b)) readBlk.add(blk);
+      for (let b = 0; b < 5; b++) {
+        const hot = readBlk.has(b);
+        want(`blk|${b}|${hot ? 1 : 0}`, () => {   // 块号和槽号放一行；两段字各给定宽，五块的字一样大
+          const g = plate([], BL_W, 1.2, hot ? CALL : LGREY, { h: 0.1 }), ink = hot ? '#ffffff' : INK;
+          g.add(K.at(K.silk('块 ' + b, 0.95, 0.72, { ink }), -BL_W / 2 + 0.55, 0.112, 0));
+          g.add(K.at(K.silk(`槽 ${b * 256}–${b * 256 + 255}`, 2.65, 0.72, { ink }), BL_W / 2 - 1.42, 0.112, 0));
+          return g;
+        }, [BL_X, PT, rowZ(b) - 0.02]);
+      }
+      for (const [a, b, who, kind, lab] of CONT[s.cache]) {
+        const gh = kind === 'ghost', old = kind === 'old', label = lab || who + ' · ' + RANGE(a, b);
+        const ck = gh ? LGREY : old ? OLDK : SEGK, cv = gh ? LGREY : old ? OLDV : SEGV, op = gh ? { opacity: 0.45 } : undefined;
         for (const [blk, x0, x1] of pieces(a, b)) {
           const w = x1 - x0, cx = (x0 + x1) / 2;
           want(`seg|${a}|${b}|${who}`, () => {
             const g = new THREE.Group();
-            g.add(K.at(K.box(w, 0.09, KD - 0.06, gh ? LGREY : SEGK, 0.02, gh ? { opacity: 0.45 } : undefined), 0, 0, KZ(blk)));
-            g.add(K.at(K.box(w, 0.09, VD - 0.06, gh ? LGREY : SEGV, 0.02, gh ? { opacity: 0.45 } : undefined), 0, 0, VZ(blk)));
+            g.add(K.at(K.box(w, 0.09, KD - 0.06, ck, 0.02, op), 0, 0, KZ(blk)));
+            g.add(K.at(K.box(w, 0.09, VD - 0.06, cv, 0.02, op), 0, 0, VZ(blk)));
             if (gh) g.add(K.at(dashRect(w + 0.02, VZ(blk) - KZ(blk) + VD / 2 + KD / 2, INK, 0.045), 0, 0.1, (KZ(blk) - KD / 2 + VZ(blk) + VD / 2) / 2));
             return noShadow(g);
           }, [cx, LT, 0]);
           if (kind === 'bare') continue;
           if (w > textW(label) * 1.3 + 0.3) want(`seglab|${a}|${b}|${who}`, () => K.silk(label, w - 0.2, 0.7, { ink: INK }), [cx, LT + 0.15, KZ(blk)]);
           else {   // 太窄：字印在它右边的空槽上，前面一个箭头指回去
-            const t = '← ' + label, tw = Math.min(textW(t) * 1.3, LX1 - x1 - 0.2), t0 = tagX ?? x1 + 0.1;
-            want(`segtag|${a}|${b}|${who}`, () => K.silk(t, tw, 0.7, { ink: gh ? '#495057' : INK }), [t0 + tw / 2, LT + 0.012, KZ(blk)]);
+            const t = '← ' + label, tw = Math.min(textW(t) * 1.3, LX1 - x1 - 0.2);
+            want(`segtag|${a}|${b}|${who}`, () => K.silk(t, tw, 0.7, { ink: gh || old ? NAME : INK }), [x1 + 0.1 + tw / 2, LT + 0.012, KZ(blk)]);
           }
         }
       }
@@ -515,7 +534,7 @@ export function deep(K, opts) {
           g.add(K.at(K.box(w, 0.13, KD - 0.04, CALL, 0.02), 0, 0, KZ(blk)));
           g.add(K.at(K.box(w, 0.13, VD - 0.04, CALL, 0.02), 0, 0, VZ(blk)));
           if (b - a === 1) {   // 单个槽太细：竖一面小旗，印上槽号
-            const fx = Math.min(0.55, LX1 - (x0 + x1) / 2 - 0.55) + 0.0;
+            const fx = Math.min(1.0, LX1 - (x0 + x1) / 2 - 0.55);
             g.add(K.at(K.cyl(0.035, 0.75, CALL, { seg: 8, edges: false }), 0, 0, KZ(blk)));
             g.add(K.at(plate(String(a), 1.1, 0.62, CALL, { h: 0.06 }), fx, 0.75, KZ(blk) - 0.1));
           }
@@ -566,27 +585,33 @@ export function deep(K, opts) {
       const v = s.kvars, hot = new Set(v.hot || []);
       KVP.forEach(([n, z, nx, vx]) => {
         if (v[n] == null) return;
-        want('kn' + n, () => tag(n, 0.95, 0.8), [nx, PT, z]);
-        want(`kv${n}|${v[n]}|${hot.has(n) ? 1 : 0}`, () => cell(v[n], 1.95, hot.has(n) ? CALL : '#fffaf0', 0.8), [vx, PT, z]);
+        want('kn' + n, () => tag(n, 0.8, 0.8), [nx, PT, z]);
+        want(`kv${n}|${v[n]}|${hot.has(n) ? 1 : 0}`, () => cell(v[n], 2.3, hot.has(n) ? CALL : '#fffaf0', 0.8), [vx, PT, z]);
       });
     }
-    if (s.inkL) want('inkL|' + s.inkL.join('|'), () => plate(s.inkL, 8.2, 1.6, INK), [IL_X, PT, IL_Z]);
-    // Context
+    if (s.inkL) want('inkL|' + s.inkL.join('|'), () => plate(s.inkL, 8.6, 1.3, INK), [IL_X, PT, IL_Z]);
+    // Context：只摆这一步用到的字段
     if (s.ctx != null) {
-      const c = CTX[s.ctx], hot = new Set(s.ctxHot || []);
+      const c = CTX[s.ctx], hot = new Set(s.ctxHot || []), F = ctxF(c), nf = F.length;
       want('ctxhead', () => tag('context = get_context()', 6.5, 0.65), [6.6, PT, -7.7]);
-      CF.forEach(([f, n], k) => {
-        want('cn' + f, () => tag(n, 2.35, 0.72), [CN_X, PT, ctxZ[k]]);
-        if (c[f] == null) want('cv' + f + '|none', () => ghost('None', 4.0, 0.72), [CV_X, PT, ctxZ[k]]);
-        else want(`cv${f}|${c[f]}|${hot.has(f) ? 1 : 0}`, () => cell(c[f], 4.0, hot.has(f) ? CALL : '#fffaf0', 0.72), [CV_X, PT, ctxZ[k]]);
+      F.forEach((f, k) => {
+        want('cn' + f, () => tag(CFN[f], 2.35, 0.72), [CN_X, PT, CZ(k)]);
+        want(`cv${f}|${c[f]}|${hot.has(f) ? 1 : 0}`, () => cell(c[f], 4.0, hot.has(f) ? CALL : '#fffaf0', 0.72), [CV_X, PT, CZ(k)]);
       });
-      want('cnbt', () => tag('block_tables', 2.35, 0.72), [CN_X, PT, BTZ[1]]);
-      if (!c.bt) want('cvbt|none', () => ghost('None：不带块表', 4.0, 0.72), [CV_X, PT, BTZ[1]]);
-      else c.bt.forEach(([who, row], r) => {
-        const rh = s.btHot === r || hot.has('bt');
-        want(`btl|${who}|${r}`, () => K.silk(who, 0.5, 0.55, { ink: INK }), [6.08, PT + 0.012, BTZ[r]]);
-        row.forEach((b, j) => want(`bt|${r}|${j}|${b}|${rh ? 1 : 0}`, () => (b < 0 ? ghost('-1', 0.74, 0.62) : cell(String(b), 0.74, rh ? CALL : '#fffaf0', 0.62)), [BTX(j), PT, BTZ[r]]));
-      });
+      if (!c.bt) {
+        want('cnbt', () => tag('block_tables', 2.35, 0.72), [CN_X, PT, BZ(nf, 0)]);
+        want('cvbt|none', () => ghost('None：不带块表', 4.0, 0.72), [CV_X, PT, BZ(nf, 0)]);
+      } else if (s.btLater) {
+        want('cnbt', () => tag('block_tables', 2.35, 0.72), [CN_X, PT, BZ(nf, 0)]);
+        want('cvbt|later', () => cell('有（读缓存时再展开）', 4.0, '#fffaf0', 0.72), [CV_X, PT, BZ(nf, 0)]);
+      } else {
+        want('cnbt', () => tag('block_tables', 2.35, 0.72), [CN_X, PT, BZ(nf, 1)]);
+        c.bt.forEach(([who, row], r) => {
+          const rh = s.btHot === r || hot.has('bt');
+          want(`btl|${who}|${r}`, () => K.silk(who, 0.5, 0.55, { ink: INK }), [6.08, PT + 0.012, BZ(nf, r)]);
+          row.forEach((b, j) => want(`bt|${r}|${j}|${b}|${rh ? 1 : 0}`, () => (b < 0 ? ghost('-1', 0.74, 0.62) : cell(String(b), 0.74, rh ? CALL : '#fffaf0', 0.62)), [BTX(j), PT, BZ(nf, r)]));
+        });
+      }
     }
     // 注意力台
     if (s.mach) {
@@ -625,11 +650,11 @@ export function deep(K, opts) {
       want('man', person, [MAN_X, PT, FNZ]);
     }
     if (s.banner === 'hypo') {
-      want('hypoB', () => { const g = new THREE.Group(); g.add(K.box(6.5, 0.06, 1.55, INK, 0.08)); g.add(K.at(plate(['假设：先算注意力、后写缓存', '源码是先写（第 63 行在前）'], 6.35, 1.4, '#fffaf0', { h: 0.06, dash: INK, ink: INK }), 0, 0.06, 0)); return noShadow(g); }, [MX, PT, FNZ]);
+      want('hypoB', () => { const g = new THREE.Group(); g.add(K.box(6.5, 0.06, 1.55, INK, 0.08)); g.add(K.at(plate(['假设：如果先算注意力、后写缓存', '真实源码是先写（第 63 行在前）'], 6.35, 1.4, '#fffaf0', { h: 0.06, dash: INK, ink: INK }), 0, 0.06, 0)); return noShadow(g); }, [MX, PT, FNZ]);
       want('hypoF', () => dashRect(W - 0.25, D - 0.25, INK, 0.1), [0, PT + 0.01, 0]);
     }
     if (s.banner === 'jump') {
-      want('jumpB', () => { const g = new THREE.Group(); g.add(K.box(5.9, 0.06, 1.75, INK, 0.08)); g.add(K.at(plate(['跳时间：到引擎第 4 步', 'C 被抢占，块 4 给了 A'], 5.75, 1.6, '#fffaf0', { h: 0.06, ink: INK }), 0, 0.06, 0)); return noShadow(g); }, [IL_X, PT, IL_Z]);
+      want('jumpB', () => { const g = new THREE.Group(); g.add(K.box(5.9, 0.06, 1.75, INK, 0.08)); g.add(K.at(plate(['跳时间：到第 4 轮', 'C 被抢占，块 4 给了 A'], 5.75, 1.6, '#fffaf0', { h: 0.06, ink: INK }), 0, 0.06, 0)); return noShadow(g); }, [JB_X, PT, JB_Z]);
     }
   }
   function arr(want, key, a, b, col = INK, r = 0.075) {
@@ -676,50 +701,52 @@ export function deep(K, opts) {
   const top = (x, z, dy = 0.12) => [x, PT + dy, z];
   const slotAt = (s) => { const [b, x0, x1] = pieces(s, s + 1)[0]; return top((x0 + x1) / 2, KZ(b), 0.2); };
   const midAt = (a, b) => { const [blk, x0, x1] = pieces(a, b)[0]; return top((x0 + x1) / 2, KZ(blk), 0.2); };
-  const blkAt = (b) => top(BL_X, rowZ(b)), ctxAt = (k) => top(CV_X, ctxZ[k]), btAt = (r, j = 1) => top(BTX(j), BTZ[r]);
+  const blkAt = (b) => top(BL_X, rowZ(b));
+  const ctxAt = (k) => top(CV_X, CZ(k)), btAt = (r, j = 1, nf = 3) => top(BTX(j), BZ(nf, r));
   const colAt = (tbl, i, z = SLZ) => top(colLayout(TBL[tbl]).xs[i], z), shapeAt = (i) => top([-7.55, -3.55, 0.45][i], SHZ);
   const kvAt = (n) => { const r = KVP.find((e) => e[0] === n); return top(r[3], r[1]); };
-  const ilAt = top(IL_X, IL_Z), irAt = top(MX, IRZ), mqAt = top(MV_X, MQZ), mkAt = top(MV_X, MKZ), machAt = top(MX, MZ, 0.34), oAt = top(MV_X, OZ), fnAt = top(FN_X, FNZ);
+  const ilAt = top(IL_X, IL_Z), irAt = top(MX, IRZ), mqAt = top(MV_X, MQZ), mkAt = top(MV_X, MKZ), oAt = top(MV_X, OZ);
 
   // ── 每一步
-  const fwd = (n) => ['Attention.forward', `engine 第 ${n} 步 · ${n <= 2 ? 'prefill' : 'decode'}`];
-  const kern = (n, N) => ['store_kvcache_kernel', `engine 第 ${n} 步 · GPU 上 ${N} 个程序`];
+  // 小人 = rank 0 主线程，站在发起这次前向的函数牌旁：prefill 是 run_model 逐个发起 GPU 算子，decode 是回放录好的 graph
+  const RUN = (n) => ['run_model()', `第 ${n} 轮 · prefill`];
+  const REPLAY = (n) => ['graph.replay()', `第 ${n} 轮 · decode 回放`];
   const VIEW_FRONT = [-10.1, -0.5, 10.1, 8.2], VIEW_BACK = [-10.1, -8.2, 10.1, -0.5];
   const P1V = [-10.1, -8.2, 3.1, -0.5], P4V = [3.1, -0.5, 10.1, 8.2];
-  const KC = (b) => [-10.1, -6.7, 3.1, rowZ(b) + 0.7];                                  // 对照表 + 缓存的前几块
+  const KC = (b) => [-10.1, -8.1, 3.1, rowZ(b) + 0.7];                                  // 结果牌 + 对照表 + 缓存的前几块
   const RD = (b0, b1) => [-10.1, rowZ(b0) - 0.95, 10.1, Math.max(rowZ(b1) + 0.7, IRZ + 0.95)];   // 缓存的几块 + 注意力台
-  const ST1 = { shapes: 1, ctx: 1 }, ST2 = { shapes: 2, ctx: 2 }, ST3 = { shapes: '3p', ctx: '3p' };
   const M2 = (kv, q = '(283, 8, 128)', o = {}) => ({ kind: 'varlen', q, kv, ...o });
   const MD = { kind: 'kvcache', q: '(4, 1, 8, 128) · 每条 1 个查询', kv: '直接读 k_cache、v_cache' };
+  const MD2 = { kind: 'kvcache', q: '(2, 1, 8, 128) · 每条 1 个查询', kv: '直接读 k_cache、v_cache' };
 
   const steps = [
     { title: '这一层的两片缓存',
-      text: 'KV 缓存存的是模型给每个 token 算出的 K、V 两组向量：后面的 token 做注意力时要回头读它们。开机时 allocate_kv_cache 一次申请一整块 kv_cache，每卡形状 (2, 28 层, 5 块, 256, 4 头, 128)，再逐层发下去：第 n 层的 Attention 拿到 kv_cache[0, n] 当 k_cache、kv_cache[1, n] 当 v_cache。所以每层各有一份 K、一份 V，28 层互不相干；两卡时每卡只存自己那 4 个 KV 头，另外 4 个在 rank 1 的卡上。本例假设只有 5 块（真实是几百到几千块）。',
+      text: 'KV 缓存存的是模型给每个 token 算出的 K、V 两组向量：后面的 token 做注意力时要回头读它们。开机时 allocate_kv_cache 一次申请一整块 kv_cache，每卡形状 (2, 28 层, 5 块, 256, 4 头, 128)，再逐层发下去：第 n 层拿 kv_cache[0, n] 当 k_cache、kv_cache[1, n] 当 v_cache。画面上每块占一行：上面的宽条是这一块的 K，下面的窄条是同一块的 V，两者形状一样，宽窄只为区分；顶上 0、64…255 是块内第几格。本例假设只有 5 块【假设】；真实块数由空闲显存算出，常见显卡上大约几百到几千块【推断】。',
       code: ['nanovllm/engine/model_runner.py', 115, 121],
       view: VIEW_FRONT,
       state: { fn: ['allocate_kv_cache()', '开机时 · 每层发两片'], cache: 'e', inkR: ['kv_cache (2, 28, 5, 256, 4, 128)', '第 n 层：[0, n] 是 K，[1, n] 是 V'] },
       notes: [
-        { at: blkAt(2), title: '槽号', text: '槽号 = 块号 × 256 + 块内第几格。一个槽放一个 token 的 K（4 头 × 128 个数），v_cache 同一槽放它的 V。' },
-        { at: top(-5.75, 0.15), title: '每层一份', text: '这两片只属于这一层；28 层各有自己的两片，都是同一块 kv_cache 的切片。' },
-        { at: irAt, title: '一次申请，逐层切', text: '块数由空闲显存算出来（model_runner.py:113）；本例假设是 5。' },
+        { at: blkAt(2), title: '槽号', text: '槽号 = 块号 × 256 + 块内第几格（都从 0 数）。一个槽放一个 token 的 K（4 头 × 128 个数），v_cache 同一槽放它的 V。' },
+        { at: top(-6.25, 0.15), title: '上 K 下 V', text: '每一行上面的宽条是 k_cache 里这一块，下面的窄条是 v_cache 里同一块；两片都是 (5, 256, 4, 128)。' },
+        { at: irAt, title: '每层一份', text: '28 层各有自己的两片，都是同一块 kv_cache 的切片（model_runner.py:119-120）。' },
       ] },
-    { title: '引擎第 1 步：512 个',
-      text: '引擎第 1 步是 prefill（把提示词整段算一遍）。A 有 767 个 token，本例一步最多算 512 个（演示参数，默认 16384），所以这一步只算 s0…s511。这一层的 qkv_proj 已把它们投影成 q、k、v（再做过归一化和旋转位置编码，qwen3.py:77-85）：每个 token 8 个查询头、k 和 v 各 4 个头，每头 128 个数（rank 0 这张卡的一半）。forward 先用 get_context() 取出全局 Context：跑模型前 prepare_prefill 填好的，告诉注意力往哪写、从哪读。键数和查询数都是 512，没有块表（model_runner.py:162）。',
+    { title: '第 1 轮：A 的前 512 个',
+      text: '引擎主循环调一次 step() 叫一轮。第 1 轮是 prefill（把提示词送进模型算；一条长提示词可以分几轮算完）。A 有 767 个 token，本例一轮最多算 512 个【演示参数，默认 16384】，所以 A 分两轮算，这一轮只算 s0…s511。这一层的 qkv_proj 已把它们投影成 q、k、v（q、k 还做过归一化和旋转位置编码，v 没有，qwen3.py:77-85）。forward 先用 get_context() 取出跑模型前 prepare_prefill 填好的 Context：键数和查询数都是 512，没有块表（model_runner.py:162）。',
       code: ['nanovllm/layers/attention.py', 59, 61],
       view: VIEW_BACK,
-      state: { fn: fwd(1), cache: 'e', ...ST1, tbl: 1, shapeHot: 1 },
+      state: { fn: RUN(1), cache: 'e', shapes: 1, ctx: 1, shapeHot: 1 },
       notes: [
-        { at: shapeAt(0), title: 'q：512 行', text: '512 个 token × 8 个查询头 × 128。' },
-        { at: ctxAt(2), title: 'cu_seqlens', text: '每条序列在这一批里从第几行到第几行：只有 A 一条，0 到 512。键也是 512 个。' },
-        { at: top(CV_X, BTZ[1]), title: '没有块表', text: '要读的键不比这一步新算的多，就不建块表（model_runner.py:162）。' },
+        { at: shapeAt(0), title: 'q：512 行', text: '512 个 token × 8 个查询头 × 128。k、v 各 4 个头（rank 0 这张卡的一半）。' },
+        { at: ctxAt(1), title: 'cu_seqlens', text: '每条序列在这一批里从第几行到第几行：只有 A 一条，0 到 512。键也是 512 个。' },
+        { at: top(CV_X, BZ(3, 0)), title: '没有块表', text: '要读的键不比这一轮新算的多，就不建块表（model_runner.py:162）。' },
       ] },
     { title: '先写：512 个槽',
-      text: 'k_cache 不是空的（开机预热那一次还没分缓存，会跳过这里），于是先调 store_kvcache。它在 GPU 上一次启动 512 个 Triton 小程序，每行一个：程序号 idx 就是行号，它读 slot_mapping[idx]，把第 idx 行的 k、v 写进 k_cache、v_cache 的那一槽。slot_mapping 由 prepare_prefill 按块表算好：A 的块表 [0, 1, 2]，前 256 行落块 0（槽 0…255），后 256 行落块 1（槽 256…511）。这一步的注意力其实用不到缓存，写进去是给后面的步骤读的。',
+      text: 'k_cache 不是空的（开机预热那一次还没分缓存，会跳过这里），于是先调 store_kvcache。它在 GPU 上一次启动 512 个 Triton 小程序，每行一个：程序号 idx 就是行号，它读 slot_mapping[idx]，把第 idx 行的 k、v 写进 k_cache、v_cache 的那一槽。slot_mapping 由 prepare_prefill 按块表算好：A 的块表 [0, 1, 2]，前 256 行落块 0（槽 0…255），后 256 行落块 1（槽 256…511）。这一轮的注意力其实用不到缓存，写进去是给后面几轮读的。',
       code: ['nanovllm/layers/attention.py', 62, 63],
       view: KC(1),
-      state: { fn: kern(1, 512), cache: 1, now: [[0, 512]], ...ST1, tbl: 1, wr: [[0, 0], [6, 511]], inkL: ['N = 512 行 → 启动 512 个程序', 'D = 4 × 128 = 512：一行正好一个槽'] },
+      state: { fn: RUN(1), cache: 1, now: [[0, 512]], ctx: 1, tbl: 1, wr: [[0, 0], [6, 511]], inkL: ['N = 512 行 → 启动 512 个程序', 'D = 4 × 128 = 512：一行正好一个槽'] },
       notes: [
-        { at: colAt(1, 3), title: 'slot_mapping', text: '第 idx 行要去的槽号。这一步正好是 0…511。' },
+        { at: colAt(1, 3), title: 'slot_mapping', text: '第 idx 行要去的槽号。这一轮正好是 0…511。' },
         { at: midAt(0, 256), title: '块 0、1 写满', text: '橙色 = 这一步写进的槽：s0…s511 的 K、V。' },
         { at: ilAt, title: '一行 512 个数', text: '4 个 KV 头 × 128，正好是一个槽的大小。' },
       ] },
@@ -727,7 +754,7 @@ export function deep(K, opts) {
       text: 'context.is_prefill 为真，block_tables 是 None，于是 k、v 不换，直接把刚算的 512 行交给 flash_attn_varlen_func（flash-attn 库里的注意力内核）。causal=True：每个查询只看它自己和它前面的键，s0 只看 1 个，s511 看 512 个。cu_seqlens_q / _k 告诉它每条序列在这 512 行里从哪到哪（这里只有 A 一条）。',
       code: ['nanovllm/layers/attention.py', 64, 70],
       view: P4V,
-      state: { fn: fwd(1), cache: 1, ...ST1, mach: M2('刚算的 k、v · (512, 4, 128)', '(512, 8, 128)', { kvHot: 1 }), inkR: ['block_tables 是 None → 不读缓存', 's0 看 1 个键 … s511 看 512 个'] },
+      state: { fn: RUN(1), cache: 1, ctx: 1, mach: M2('刚算的 k、v · (512, 4, 128)', '(512, 8, 128)', { kvHot: 1 }), inkR: ['block_tables 是 None → 不读缓存', 's0 看 1 个键 … s511 看 512 个'] },
       notes: [
         { at: mkAt, title: '刚算的 k、v', text: '不经缓存：就是 forward 收到的那两个张量。' },
         { at: irAt, title: '因果', text: '第 i 个查询看第 0…i 个键。' },
@@ -736,194 +763,204 @@ export function deep(K, opts) {
       text: 'q 有 8 个头，k、v 只有 4 个（Qwen3-0.6B 共 16 个查询头、8 个 KV 头，来自模型的 config.json【外部】；两卡各一半）。两个查询头共用一个 KV 头，叫分组查询注意力，KV 缓存因此只用存一半。配对由 flash-attn 按头数自动完成，本仓库里没有这段代码【外部】：查询头 0、1 用 KV 头 0，2、3 用 1，以此类推。',
       code: ['nanovllm/models/qwen3.py', 79, 81],
       view: P4V,
-      state: { fn: fwd(1), cache: 1, ...ST1, mach: M2('刚算的 k、v · (512, 4, 128)', '(512, 8, 128)'), gqa: 1 },
+      state: { fn: RUN(1), cache: 1, ctx: 1, mach: M2('刚算的 k、v · (512, 4, 128)', '(512, 8, 128)'), gqa: 1 },
       notes: [
         { at: top(5.28, 4.0), title: '查询头 0、1', text: '这两个头的查询，都和 KV 头 0 的键、值算注意力。' },
         { at: top(9.24, 5.55), title: 'KV 头 3', text: '缓存里每个槽只存 4 个 KV 头。' },
       ] },
-    { title: '第 2 步：三条共 283 个',
-      text: '换例子：引擎第 2 步，还是 prefill，这一批三条序列共 283 行：A 剩下的 255 个（a0…a254，位置 512…766）；B 的 18 个（b0…b17，位置 512…529，B 开头 512 个和 A 一样，前缀缓存命中，不用再算）；C 的 10 个（位置 0…9）。cu_seqlens_q 是这三段在 283 行里的分界；cu_seqlens_k 是每条要读的键数累加：A 767、B 530、C 10。键比查询多，prepare_prefill 就建了块表，短的用 -1 补齐（model_runner.py:162-163）。',
+    { title: '第 2 轮：三条共 283 个',
+      text: '换例子：第 2 轮，还是 prefill，这一批三条序列共 283 行：A 剩下的 255 个（a0…a254，位置 512…766）；B 的 18 个（b0…b17，位置 512…529；B 开头 512 个和 A 一样，前缀缓存命中，不用再算）；C 的 10 个（位置 0…9）。cu_seqlens_q 是这三段在 283 行里的分界，cu_seqlens_k 是每条要读的键数累加：A 767、B 530、C 10。键比查询多，所以这一批带块表（model_runner.py:162-163），等读缓存时再展开看。',
       code: ['nanovllm/layers/attention.py', 59, 61],
       view: VIEW_BACK,
-      state: { fn: fwd(2), cache: 1, ...ST2, tbl: 2, shapeHot: 1 },
+      state: { fn: RUN(2), cache: 1, shapes: 2, ctx: 2, btLater: 1, shapeHot: 1 },
       notes: [
         { at: ctxAt(2), title: '要读的键', text: '0 → 767（A）→ 1297（+530，B）→ 1307（+10，C）。' },
-        { at: btAt(1), title: 'block_tables', text: '每条序列一行：第 i 段 256 个 token 存在哪一块。B 的前两块就是 A 的块 0、1。' },
+        { at: ctxAt(1), title: '283 行的分界', text: 'A 占第 0…254 行，B 占 255…272，C 占 273…282。' },
         { at: shapeAt(0), title: 'q：283 行', text: 'A、B、C 三段首尾相接，靠 cu_seqlens_q 分开。' },
       ] },
     { title: '283 个程序，各写一行',
-      text: 'store_kvcache 先算 N = 283 行、D = 4 × 128 = 512，再核对形状：k_cache 每个槽正好 512 个数（第 38 行），所以第 slot 槽从 slot × 512 开始。然后启动 283 个程序。下面这张表把三条序列的行和槽号对齐摆着：程序号 = 行号，slot_mapping 的第几个数就是第几行要去的槽。',
+      text: 'store_kvcache 先算 N = 283 行、D = 4 × 128 = 512，再核对形状：k_cache 里相邻两个槽正好隔 512 个数（第 38 行）；kv_cache 是一整块连续张量，块与块首尾相接（model_runner.py:115），所以第 slot 槽从 slot × 512 开始。然后启动 283 个程序。下面这张表把三条序列的行和槽号对齐摆着：程序号 = 行号，slot_mapping 的第几个数就是第几行要去的槽。',
       code: ['nanovllm/layers/attention.py', 33, 40],
       view: P1V,
-      state: { fn: kern(2, 283), cache: 1, ...ST2, tbl: 2, inkL: ['N = 283 行 → 启动 283 个程序', 'D = 4 × 128 = 512：一行正好一个槽'] },
+      state: { fn: RUN(2), cache: 1, ctx: 2, btLater: 1, tbl: 2, inkL: ['N = 283 行 → 启动 283 个程序', 'D = 512：第 slot 槽从 slot × 512 开始'] },
       notes: [
         { at: ilAt, title: 'N = 283', text: 'key 的行数，也是程序的个数。' },
         { at: colAt(2, 4), title: 'B 从 768 起', text: 'B 的第一行不接着 A 的 766，而是跳到 768。下面一步步看。' },
       ] },
     { title: '程序 0 → 槽 512',
-      text: '第 0 号程序：idx = 0，从 slot_mapping 读出 slot = 512，不是 -1，于是读 k 的第 0 行（a0 的 K，4 头 × 128 个数），写到 k_cache 第 512 槽，也就是块 2 的第 0 格；v 的第 0 行同样写进 v_cache 的第 512 槽。块 2 是 A 块表 [0, 1, 2] 的第 2 项，它的第 0 格对应 A 的位置 512。',
+      text: '第 0 号程序：idx = 0，从 slot_mapping 读出 slot = 512，不是 -1，于是读 k 的第 0 行（a0 的 K，4 头 × 128 个数），写到 k_cache 第 512 槽，也就是块 2 的第 0 格；v 的第 0 行同样写进 v_cache 的第 512 槽。块 2 是 A 块表 [0, 1, 2] 的第 2 项（项号从 0 数），它的第 0 格对应 A 的位置 512。',
       code: ['nanovllm/layers/attention.py', 21, 30],
       view: KC(2),
-      state: { fn: kern(2, 283), cache: 1, now: [[512, 513]], ...ST2, tbl: 2, ring: [[0, 0, 1]], wr: [[0, 512]], kvars: { idx: '0', slot: '512', hot: ['idx', 'slot'] }, inkL: ['slot = 512，不是 -1', '→ 写进第 512 槽（块 2 第 0 格）'] },
+      state: { fn: RUN(2), cache: 1, now: [[512, 513]], ctx: 2, btLater: 1, tbl: 2, ring: [[0, 0, 1]], wr: [[0, 512]], kvars: { idx: '0', slot: '512', hot: ['idx', 'slot'] }, inkL: ['slot = 512，不是 -1', '→ 块 2 第 0 格（A 块表 [0, 1, 2] 的第 2 项）'] },
       notes: [
         { at: kvAt('idx'), title: 'idx = 0', text: 'tl.program_id(0)：第几号程序，就处理第几行。' },
         { at: slotAt(512), title: '槽 512', text: '2 × 256 + 0。橙色 = 这一步写的那一格。' },
       ] },
     { title: '照此类推：A 写到 766',
-      text: '程序之间互不相干，在 GPU 上同时跑；这里按顺序看。程序 1…254 照此类推：A 的 255 行（程序 0…254）落在槽 512…766。槽 767（块 2 的最后一格）这一步没人写：它留给 A 的第 768 个 token（A#1），这一步结束才采出来，下一步 decode 才写。',
+      text: '程序之间互不相干，在 GPU 上同时跑；这里按顺序看。程序 1…254 照此类推：A 的 255 行（程序 0…254）落在槽 512…766。槽 767（块 2 的最后一格）这一轮没人写：它留给 A 的第 768 个 token（A#1），这一轮结束才采出来，下一轮 decode 才写。',
       code: ['nanovllm/layers/attention.py', 24, 30],
       view: KC(2),
-      state: { fn: kern(2, 283), cache: '2a', now: [[512, 767]], ...ST2, tbl: 2, ring: [[0, 3, 1]], wr: [[3, 766]], kvars: { idx: '0…254', slot: '512…766', hot: ['idx', 'slot'] } },
+      state: { fn: RUN(2), cache: '2a', now: [[512, 767]], ctx: 2, btLater: 1, tbl: 2, ring: [[0, 3, 1]], wr: [[3, 766]], kvars: { idx: '0…254', slot: '512…766', hot: ['idx', 'slot'] } },
       notes: [
         { at: midAt(512, 767), title: 'a0…a254', text: '槽 512…766：块 2 的前 255 格。' },
-        { at: slotAt(767), title: '767 还空着', text: '块表第 2 项还有 1 格没用。' },
+        { at: slotAt(767), title: '767 还空着', text: 'A 块表的第 2 项（块 2）还有 1 格没用。' },
       ] },
     { title: '程序 255 → 槽 768',
       text: '程序 255 是 B 的第一行（b0），slot_mapping 给的是 768，不是 767：B 的块表是 [0, 1, 3]，它的位置 512 落在第 2 项块 3 的第 0 格，3 × 256 = 768。块 0、1 是和 A 共用的前缀块，b0…b17 一行都不往那里写。B 的 18 行（程序 255…272）落在槽 768…785。',
       code: ['nanovllm/layers/attention.py', 21, 30],
       view: KC(3),
-      state: { fn: kern(2, 283), cache: '2b', now: [[768, 786]], ...ST2, tbl: 2, ring: [[4, 6, 1]], wr: [[4, 768]], kvars: { idx: '255…272', slot: '768…785', hot: ['idx', 'slot'] } },
+      state: { fn: RUN(2), cache: '2b', now: [[768, 786]], ctx: 2, btLater: 1, tbl: 2, ring: [[4, 6, 1]], wr: [[4, 768]], kvars: { idx: '255…272', slot: '768…785', hot: ['idx', 'slot'] } },
       notes: [
         { at: slotAt(768), title: '块 3 第 0 格', text: '槽 768…785。B 的前 512 个 K/V 已经在块 0、1 里，不重写。' },
         { at: colAt(2, 4), title: 'slot = 768', text: '槽号由块表翻译而来（model_runner.py:154-161）。' },
       ] },
     { title: 'C 的 10 行写进块 4',
-      text: 'C 的块表只有 [4]：程序 273…282 把 c0…c9 写进块 4 的前 10 格，槽 1024…1033。283 个程序都写完了：三条序列这一步的新 K/V 都已经在缓存里。',
+      text: 'C 的块表只有 [4]：程序 273…282 把 c0…c9 写进块 4 的前 10 格，槽 1024…1033。283 个程序都写完了：三条序列这一轮的新 K/V 都已经在缓存里。',
       code: ['nanovllm/layers/attention.py', 21, 30],
       view: KC(4),
-      state: { fn: kern(2, 283), cache: 2, now: [[1024, 1034]], ...ST2, tbl: 2, ring: [[7, 9, 1]], wr: [[7, 1024]], kvars: { idx: '273…282', slot: '1024…1033', hot: ['idx', 'slot'] } },
+      state: { fn: RUN(2), cache: 2, now: [[1024, 1034]], ctx: 2, btLater: 1, tbl: 2, ring: [[7, 9, 1]], wr: [[7, 1024]], kvars: { idx: '273…282', slot: '1024…1033', hot: ['idx', 'slot'] } },
       notes: [
         { at: slotAt(1029), title: '块 4', text: '4 × 256 = 1024 起。' },
-        { at: midAt(0, 256), title: '块 0、1 没动', text: '它们装的还是第 1 步写下的 s0…s511。' },
+        { at: midAt(0, 256), title: '块 0、1 没动', text: '它们装的还是第 1 轮写下的 s0…s511。' },
       ] },
-    { title: '有块表：读整张缓存',
-      text: '再看 Context：is_prefill 为真，block_tables 不是 None，于是第 66 行把 k、v 换成 k_cache、v_cache：注意力不再用刚算的 283 行，而是经块表到缓存里读。这就是为什么必须先写：A、B 要读的位置 512 以后的 K/V，只有刚才写进缓存之后才在那里；位置 0…511 是第 1 步写下的。',
+    { title: '有块表：整批读缓存',
+      text: '再看 Context：is_prefill 为真，block_tables 不是 None，于是第 66 行把 k、v 换成 k_cache、v_cache：注意力不再用刚算的 283 行，而是经块表到缓存里读。为什么 A、C 没命中前缀也跟着换？开关是整批一个：建块表时比的是整批的总键数和总查询数（model_runner.py:162），这里第 65 行只看 block_tables 是不是 None，一次 flash_attn_varlen_func 只接一份 k、v。源码没说为什么这样设计；A、C 的新 K/V 第 63 行已经写进缓存，从缓存读到的和刚算的是同一份，结果不变【推断】。',
       code: ['nanovllm/layers/attention.py', 64, 66],
-      view: [3.1, -7.2, 10.1, 6.2],
-      state: { fn: fwd(2), cache: 2, ...ST2, ctxHot: ['is_prefill', 'bt'], mach: M2('k_cache、v_cache（整张缓存）', '(283, 8, 128)', { kvHot: 1 }), inkR: ['block_tables 不是 None', '→ k、v = k_cache、v_cache'] },
+      view: [3.1, -8.1, 10.1, 6.4],
+      state: { fn: RUN(2), cache: 2, ctx: 2, ctxHot: ['is_prefill', 'bt'], mach: M2('k_cache、v_cache（整张缓存）', '(283, 8, 128)', { kvHot: 1 }), inkR: ['block_tables 不是 None', '→ k、v = k_cache、v_cache'] },
       notes: [
-        { at: btAt(0), title: '块表不是 None', text: '这就是"前缀缓存"那条路（第 65 行的注释）。' },
-        { at: mkAt, title: 'k、v 换掉了', text: '刚算的那 283 行不再直接用：它们已经写进缓存，会经块表被读到。' },
+        { at: btAt(1, 1), title: '块表三行', text: '每条序列一行：第 i 段 256 个 token 存在哪一块（i 从 0 数）。B 的第 0、1 项就是 A 的块 0、1。' },
+        { at: ctxAt(0), title: '整批一个开关', text: 'model_runner.py:162 建块表、这里第 65 行换 k、v，都是对整批，不分哪条序列命中了前缀。' },
       ] },
     { title: 'A 的 255 个查询',
-      text: 'flash_attn_varlen_func 按 cu_seqlens 把 283 个查询分成三段。A 那段 255 个，按块表第 0 行 [0, 1, 2] 找到块 0、1、2。键比查询多时，因果遮挡对齐到末尾【外部：flash-attn 的约定】：a0 在位置 512，看位置 0…512 共 513 个键；a254 在位置 766，看 0…766 共 767 个。其中 512 个在块 0、1，是第 1 步写的。',
+      text: 'flash_attn_varlen_func 按 cu_seqlens 把 283 个查询分成三段。A 那段 255 个，按块表第 0 行 [0, 1, 2] 找到块 0、1、2。键比查询多时，因果遮挡对齐到末尾【外部：flash-attn 的约定】：a0 在位置 512，看位置 0…512 共 513 个键；a254 在位置 766，看 0…766 共 767 个。其中 512 个在块 0、1，是第 1 轮写的。',
       code: ['nanovllm/layers/attention.py', 67, 70],
       view: RD(0, 2),
-      state: { fn: fwd(2), cache: 2, read: [[0, 767]], ...ST2, btHot: 0, mach: M2('经块表 A 行 [0, 1, 2] 读缓存', 'A 段：第 0…254 行', { kvHot: 1, qHot: 1 }), inkR: ['a0（位置 512）看 0…512：513 个', 'a254（位置 766）看 0…766：767 个'] },
+      state: { fn: RUN(2), cache: 2, read: [[0, 767]], ctx: 2, btHot: 0, mach: M2('经块表 A 行 [0, 1, 2] 读缓存', 'A 段：第 0…254 行', { kvHot: 1, qHot: 1 }), inkR: ['a0（位置 512）看 0…512：513 个', 'a254（位置 766）看 0…766：767 个'] },
       notes: [
-        { at: midAt(256, 512), title: '读的范围', text: '橙框 = A 的查询这一步读的槽：0…766。' },
+        { at: midAt(256, 512), title: '读的范围', text: '橙框 = A 的查询这一步读的槽：0…766。块号牌变橙的块 0、1、2 就是它读的块。' },
         { at: irAt, title: '最多 767 个键', text: '= cu_seqlens_k 里 A 那段的长度。' },
       ] },
     { title: 'B 的 18 个查询',
-      text: 'B 那段 18 个查询，块表第 1 行 [0, 1, 3]：它的第 0、1 块是物理块 0、1，第 2 块是物理块 3。b17 在位置 529，最多看 530 个键：位置 0…511 在块 0、1，是第 1 步替 A 写下的，B 一个都没算；位置 512…529 在块 3 的槽 768…785，是刚才写进去的。',
+      text: 'B 那段 18 个查询，块表第 1 行 [0, 1, 3]：它的第 0、1 项是物理块 0、1，第 2 项是物理块 3。b17 在位置 529，最多看 530 个键：位置 0…511 在块 0、1，是第 1 轮替 A 写下的，B 一个都没算；位置 512…529 在块 3 的槽 768…785，是刚才写进去的。块 2（A 自己的 a0…a254）不在 B 的块表里，B 不读。',
       code: ['nanovllm/layers/attention.py', 67, 70],
       view: RD(0, 3),
-      state: { fn: fwd(2), cache: 2, read: [[0, 512], [768, 786]], ...ST2, btHot: 1, mach: M2('经块表 B 行 [0, 1, 3] 读缓存', 'B 段：第 255…272 行', { kvHot: 1, qHot: 1 }), inkR: ['b0（位置 512）看 513 个键', 'b17 看 530 个：512 个在块 0、1'] },
+      state: { fn: RUN(2), cache: 2, read: [[0, 512], [768, 786]], ctx: 2, btHot: 1, mach: M2('经块表 B 行 [0, 1, 3] 读缓存', 'B 段：第 255…272 行', { kvHot: 1, qHot: 1 }), inkR: ['b0（位置 512）看 513 个键', 'b17 看 530 个：512 个在块 0、1'] },
       notes: [
-        { at: midAt(0, 256), title: 'A 写下的', text: '第 1 步写进的 s0…s511。B 的提示词前 512 个和它一样。' },
-        { at: slotAt(777), title: '块 3', text: 'B 自己的 18 个，刚才写的。' },
+        { at: midAt(0, 256), title: 'A 写下的', text: '第 1 轮写进的 s0…s511。B 的提示词前 512 个和它一样。' },
+        { at: slotAt(777), title: '块 3 只读 18 格', text: '槽 768…785：B 自己的 18 个，刚才写的。块 3 后面的格子是空的，不读。' },
+        { at: blkAt(2), title: '块 2 不读', text: '块号牌没变橙：B 的块表里没有块 2。' },
       ] },
     { title: 'C 的 10 个查询',
       text: 'C 那段 10 个查询，块表第 2 行 [4, -1, -1]：只有一块，-1 是补齐用的空位，用不到【外部：flash-attn 只按长度去查块表】。c0 只看自己，c9 看 c0…c9 共 10 个，全在槽 1024…1033。三条序列共用同一张缓存，每条只经自己那行块表、只读到自己的长度：B 读块 0、1 是它的块表让它读的（共享前缀），C 的块表里没有它们，就读不到。',
       code: ['nanovllm/layers/attention.py', 67, 70],
       view: RD(3, 4),
-      state: { fn: fwd(2), cache: 2, read: [[1024, 1034]], ...ST2, btHot: 2, mach: M2('经块表 C 行 [4, -1, -1] 读缓存', 'C 段：第 273…282 行', { kvHot: 1, qHot: 1 }), inkR: ['c0 看 1 个键', 'c9 看 c0…c9：10 个'] },
+      state: { fn: RUN(2), cache: 2, read: [[1024, 1034]], ctx: 2, btHot: 2, mach: M2('经块表 C 行 [4, -1, -1] 读缓存', 'C 段：第 273…282 行', { kvHot: 1, qHot: 1 }), inkR: ['c0 看 1 个键', 'c9 看 c0…c9：10 个'] },
       notes: [
         { at: slotAt(1029), title: '只在块 4', text: '槽 1024…1033。' },
-        { at: mkAt, title: '-1 不读', text: 'C 只有 10 个键，用不到块表的第 2、3 项。' },
+        { at: mkAt, title: '-1 不读', text: 'C 只有 10 个键，用不到块表里那两个 -1（第 1、2 项，从 0 数）。' },
       ] },
-    { title: '假设：先算、后写',
-      text: '假设把第 63 行挪到注意力之后（源码不是这样）。B 的 b0 在位置 512，要读块 3 第 0 格（槽 768）的 K，可这时那里还没写：块 3 这一步才第一次用，里面是 torch.empty 申请显存时留下的未初始化的值（model_runner.py:115）。A 的 a0 要读槽 512，也一样。注意力会把这些垃圾值当成自己的 K、V 算进去。所以只要从缓存读（带块表的 prefill、所有 decode），新 token 自己的 K/V 必须先写进去。',
+    { title: '假设：如果先算、后写',
+      text: '假设：如果把第 63 行挪到注意力之后（源码不是这样）。B 的 b0 在位置 512，要读块 3 第 0 格（槽 768）的 K，可这时那里还没写：块 3 这一轮才第一次用，里面是 torch.empty 申请显存时留下的未初始化的值（model_runner.py:115）。A 的 a0 要读槽 512，也一样。注意力会把这些垃圾值当成自己的 K、V 算进去。所以只要从缓存读（带块表的 prefill、所有 decode），新 token 自己的 K/V 必须先写进去。',
       code: ['nanovllm/layers/attention.py', 62, 66],
       view: VIEW_FRONT,
-      state: { banner: 'hypo', cache: 'h', read: [[0, 512], [768, 786]], ...ST2, mach: M2('经块表 B 行 [0, 1, 3] 读缓存', 'B 段：第 255…272 行'), inkR: ['b0 要读槽 768 的 K', '→ 那里还没写：未初始化的值'] },
+      state: { banner: 'hypo', cache: 'h', read: [[0, 512], [768, 786]], ctx: 2, mach: M2('经块表 B 行 [0, 1, 3] 读缓存', 'B 段：第 255…272 行'), inkR: ['如果先算：b0 要读槽 768 的 K', '→ 那里还没写：未初始化的值'] },
       notes: [
         { at: midAt(768, 786), title: '还没写', text: '虚线框 = 假设里此刻还不存在的 K/V。' },
-        { at: top(MX, FNZ), title: '这是假设', text: '虚线框住的整个画面都是假设。真实顺序是先写（第 63 行）再算（第 64-74 行）。' },
-        { at: irAt, title: '读到的是旧值', text: '算出来的注意力是错的，而且不会报错。' },
+        { at: top(MX, FNZ), title: '这是假设', text: '虚线框住的整个画面都是假设。真实顺序是先写（第 63 行）再算（第 64-74 行），下一步回到真实。' },
+        { at: irAt, title: '读到的是垃圾值', text: '算出来的注意力是错的；源码里没有检查能发现这一点【推断】。' },
       ] },
-    { title: '第 3 步：decode',
-      text: '换例子：引擎第 3 步是 decode，三条序列各算 1 个新 token：上一步采出的 A#1、B#1、C#1，位置 767、530、10。is_prefill 为假，没有 cu_seqlens；context_lens 是三条序列现在的长度 [768, 531, 11]；块表不变。每条只有一个槽号：块表最后一块 × 256 + 最后一块里的 token 数 − 1，A 是 2 × 256 + 256 − 1 = 767（model_runner.py:181）。',
+    { title: '回到真实：decode',
+      text: '回到真实的顺序（先写后算）。换例子：第 3 轮是 decode，三条序列各算 1 个新 token：上一轮采出的 A#1、B#1、C#1，位置 767、530、10。is_prefill 为假，没有 cu_seqlens；context_lens 是三条序列现在的长度 [768, 531, 11]（含这一轮的新 token）；块表每轮由 prepare_decode 重建，内容和上一轮一样。每条只有一个槽号：块表最后一块 × 256 + 最后一块里的 token 数 − 1，A 是 2 × 256 + 256 − 1 = 767（model_runner.py:181）。',
       code: ['nanovllm/layers/attention.py', 59, 61],
       view: VIEW_BACK,
-      state: { fn: fwd(3), cache: 2, shapes: 3, ctx: 3, tbl: 3, shapeHot: 1 },
+      state: { fn: ['run_model()', '第 3 轮 · decode'], cache: 2, shapes: 3, ctx: 3, tbl: 3, shapeHot: 1 },
       notes: [
-        { at: ctxAt(4), title: 'context_lens', text: '每条序列连同这个新 token 一共多长：decode 要读这么多个键。' },
+        { at: ctxAt(1), title: 'context_lens', text: '每条序列连同这个新 token 一共多长：decode 要读这么多个键。' },
         { at: colAt(3, 1), title: '786', text: 'B：3 × 256 + 19 − 1。C：4 × 256 + 11 − 1 = 1034。' },
-        { at: ctxAt(0), title: 'decode 分支', text: '这一步走 decode 那条分支（第 71 行）。' },
+        { at: ctxAt(0), title: 'decode 分支', text: '这一轮走 decode 那条分支（第 71 行）。' },
       ] },
     { title: '补成批 4：多一行 -1',
-      text: 'decode 走 CUDA graph：开机时按批大小 1、2、4、8… 各录了一遍前向，这一步主线程不逐行执行 forward，而是回放录好的那串 GPU 操作。批 3 没录过，用能装下它的最小的批 4（第 202 行），于是 q、k、v 都多出一行。回放前把 slot_mapping 整条先填 -1、context_lens 先清零，再抄进前 3 行：第 4 行的槽号是 -1，长度是 0。',
-      code: ['nanovllm/engine/model_runner.py', 200, 210],
+      text: '本例的 decode 走 CUDA graph：没开 enforce_eager（默认 False；example.py 传了 True 就不走）、批也不超过 512 时才这样（第 197 行）。开机时按批大小 1、2、4、8… 各录了一遍前向，这一轮主线程不逐行执行 forward，而是回放录好的那串 GPU 操作。批 3 没录过，用能装下它的最小的批 4（第 202 行），于是 q、k、v 都多出一行。回放前把 slot_mapping 整条先填 -1、context_lens 先清零，再抄进前 3 行：补出来的第 3 行（从 0 数）槽号 -1，长度 0。',
+      code: ['nanovllm/engine/model_runner.py', 197, 210],
       view: VIEW_BACK,
-      state: { fn: ['graph.replay()', 'engine 第 3 步 · 回放 decode'], cache: 2, ...ST3, tbl: '3p', slotHot: [3], ctxHot: ['lens'], shapeHot: 1 },
+      state: { fn: REPLAY(3), cache: 2, shapes: '3p', ctx: '3p', tbl: '3p', slotHot: [3], ctxHot: ['lens'], shapeHot: 1 },
       notes: [
         { at: colAt('3p', 3), title: '补的一行：-1', text: 'fill_(-1) 之后只抄了前 3 个（第 206-207 行）。' },
-        { at: ctxAt(4), title: '长度 0', text: 'zero_() 之后只抄了前 3 个（第 208-209 行）。' },
+        { at: ctxAt(1), title: '长度 0', text: 'zero_() 之后只抄了前 3 个（第 208-209 行）。' },
       ] },
     { title: '程序 0–2 写三个槽',
       text: '4 个程序。前 3 个照常写：A#1 → 槽 767（块 2 的最后一格，块 2 写满了）；B#1 → 786（块 3 第 18 格）；C#1 → 1034（块 4 第 10 格）。decode 也是先写再算：注意力马上要从缓存里读这三个新 K/V。',
       code: ['nanovllm/layers/attention.py', 24, 30],
       view: KC(4),
-      state: { fn: ['graph.replay()', 'engine 第 3 步 · 回放 decode'], cache: 3, now: [[767, 768], [786, 787], [1034, 1035]], ...ST3, tbl: '3p', ring: [[0, 2, 1]], wr: [[0, 767], [1, 786], [2, 1034]], kvars: { idx: '0、1、2', slot: '767 / 786 / 1034', hot: ['idx', 'slot'] } },
+      state: { fn: REPLAY(3), cache: 3, now: [[767, 768], [786, 787], [1034, 1035]], ctx: '3p', tbl: '3p', ring: [[0, 2, 1]], wr: [[0, 767], [1, 786], [2, 1034]], kvars: { idx: '0、1、2', slot: '767、786、1034', hot: ['idx', 'slot'] } },
       notes: [
-        { at: slotAt(767), title: '块 2 满了', text: 'A#1 填上了第 2 步留空的那一格。' },
+        { at: slotAt(767), title: '块 2 满了', text: 'A#1 填上了第 2 轮留空的那一格。' },
         { at: slotAt(786), title: '槽 786', text: 'B#1 接在 b17 后面。' },
         { at: slotAt(1034), title: '槽 1034', text: 'C#1 接在 c9 后面。' },
       ] },
     { title: '程序 3：-1，直接返回',
-      text: '第 3 号程序读到 slot = -1，第 23 行直接 return：这一行是补出来的，k、v 里是没用的值，什么都不写。要是没有这一判断，-1 × 512 是个负的偏移，会写到这一片前面紧挨着的 512 个数里（第 n 层的 k_cache 前面是第 n − 1 层块 4 的最后一格）【推断：按 kv_cache 在显存里的排布算】，弄脏别人的 K/V。',
+      text: '第 3 号程序读到 slot = -1，第 23 行直接 return：这一行是补出来的，k、v 里是没用的值，什么都不写。要是没有这一判断，它会按负的偏移写到这一层缓存前面的显存里，弄脏别的数据【推断】。',
       code: ['nanovllm/layers/attention.py', 21, 23],
       view: P1V,
-      state: { fn: ['graph.replay()', 'engine 第 3 步 · 回放 decode'], cache: 3, ...ST3, tbl: '3p', ring: [[3, 3, 1]], slotHot: [3], kvars: { idx: '3', slot: '-1', hot: ['idx', 'slot'] }, inkL: ['slot = -1 → return', '补的这一行什么都不写'] },
+      state: { fn: REPLAY(3), cache: 3, ctx: '3p', tbl: '3p', ring: [[3, 3, 1]], slotHot: [3], kvars: { idx: '3', slot: '-1', hot: ['idx', 'slot'] }, inkL: ['slot = -1 → return', '补的这一行什么都不写'] },
       notes: [
         { at: kvAt('slot'), title: 'slot = -1', text: '第 22 行读出来的。' },
         { at: ilAt, title: '直接返回', text: '第 24-30 行都不执行。' },
       ] },
     { title: '按长度和块表读历史',
-      text: 'is_prefill 为假，走 decode 分支：q 加一维成 (4, 1, 8, 128)，每条序列 1 个查询。flash_attn_with_kvcache 直接读 k_cache、v_cache：读多少由 context_lens 定，去哪读由块表定。A 读 768 个（块 0、1、2 全部），B 读 531 个（块 0、1 加槽 768…786），C 读 11 个（槽 1024…1034）；补的第 4 行长度 0，什么都不读。只有 1 个查询时 causal 不挡任何键：它本来就该看全部历史【外部：flash-attn 的约定】。',
+      text: 'is_prefill 为假，走 decode 分支：q 加一维成 (4, 1, 8, 128)，每条序列 1 个查询。flash_attn_with_kvcache 直接读 k_cache、v_cache：读多少由 context_lens 定，去哪读由块表定。A 读 768 个（块 0、1、2 全部），B 读 531 个（块 0、1 加槽 768…786），C 读 11 个（槽 1024…1034）；补的第 3 行长度 0，什么都不读。只有 1 个查询时 causal 不挡任何键：它本来就该看全部历史【外部：flash-attn 的约定】。',
       code: ['nanovllm/layers/attention.py', 71, 74],
       view: VIEW_FRONT,
-      state: { fn: ['graph.replay()', 'engine 第 3 步 · 回放 decode'], cache: 3, read: [[0, 768], [768, 787], [1024, 1035]], ...ST3, ctxHot: ['lens', 'bt'], mach: { ...MD, kvHot: 1, qHot: 1 }, inkR: ['A 768 个 · B 531 个 · C 11 个', '第 4 行长度 0：不读'] },
+      state: { fn: REPLAY(3), cache: 3, read: [[0, 768], [768, 787], [1024, 1035]], ctx: '3p', ctxHot: ['lens', 'bt'], mach: { ...MD, kvHot: 1, qHot: 1 }, inkR: ['A 768 个 · B 531 个 · C 11 个', '补的第 3 行长度 0：不读'] },
       notes: [
         { at: midAt(512, 768), title: 'A 的历史', text: '经块表 [0, 1, 2]：块 2 刚被 A#1 写满。' },
         { at: slotAt(780), title: 'B 的历史', text: '块 0、1（和 A 共用）加块 3 的前 19 格。' },
         { at: mqAt, title: 'q.unsqueeze(1)', text: '第 72 行：每条序列一个查询。' },
       ] },
     { title: '返回 o',
-      text: 'flash-attn 给每个查询、每个头算出一个 128 维的结果，o 和 q 同形状：(4, 1, 8, 128)。forward 返回它；回到 Qwen3Attention，展平成每行 1024 个数交给 o_proj（qwen3.py:86-87）。补的第 4 行一路算到底，最后取 logits 前被切掉（model_runner.py:212）。prefill 时也一样，只是 o 是 (283, 8, 128) 这样的形状。',
+      text: 'flash-attn 给每个查询、每个头算出一个 128 维的结果，o 和 q 同形状：(4, 1, 8, 128)。forward 返回它；回到 Qwen3Attention，展平成每行 1024 个数交给 o_proj（qwen3.py:86-87）。补的第 3 行一路算到底，最后取 logits 前被切掉（model_runner.py:212）。prefill 时也一样，只是 o 是 (283, 8, 128) 这样的形状。',
       code: ['nanovllm/layers/attention.py', 75, 75],
       view: P4V,
-      state: { fn: ['graph.replay()', 'engine 第 3 步 · 回放 decode'], cache: 3, ...ST3, mach: MD, o: '(4, 1, 8, 128)', inkR: ['展平成 (4, 1024)', '交给 o_proj（两卡相加在那里）'] },
+      state: { fn: REPLAY(3), cache: 3, ctx: '3p', mach: MD, o: '(4, 1, 8, 128)', inkR: ['展平成 (4, 1024)', '交给 o_proj（两卡相加在那里）'] },
       notes: [
         { at: oAt, title: 'o', text: '每个 token、每个查询头一个 128 维的向量。' },
         { at: irAt, title: '回到上一层', text: 'o_proj 之后两卡的半成品做 all_reduce 相加（另一个零件讲）。' },
       ] },
     { title: '跳时间：块 4 换主人',
-      text: '跳到引擎第 4 步：A 要新块而空闲块用光，调度器抢占了 C，把块 4 还回来再分给 A，A 的块表变成 [0, 1, 2, 4]。块换主人时只重置 BlockManager 里的记账（引用计数、哈希、token 列表），显存里块 4 没人动：槽 1024…1034 还是 C 的旧 K/V。这一步 decode 批 2：A#2、B#2，槽号 1024、787。',
+      text: '跳到第 4 轮：A 要新块而空闲块用光，调度器抢占了 C，把块 4 还回来再分给 A，A 的块表变成 [0, 1, 2, 4]。块换主人时只重置 BlockManager 里的记账（引用计数、哈希、token 列表），显存里块 4 没人动：槽 1024…1034 还是 C 的旧 K/V（画成褪成灰粉的实心条，印着"旧数据"）。这一轮 decode 批 2：A#2、B#2，槽号 1024、787。',
       code: ['nanovllm/engine/block_manager.py', 20, 23],
       view: KC(4),
       state: { banner: 'jump', cache: '4a', shapes: 4, ctx: 4, tbl: 4 },
       notes: [
-        { at: midAt(1024, 1035), title: 'C 的旧值', text: '虚线 = 已经不属于任何序列，但显存里还在。' },
-        { at: colAt(4, 0), title: 'A#2 → 槽 1024', text: '块表 [0, 1, 2, 4] 的第 3 项是块 4，第 0 格。' },
+        { at: midAt(1024, 1035), title: '旧数据', text: '灰粉 + "旧数据" = C 留下的 K/V：已经不属于任何序列，但显存里还在。' },
+        { at: colAt(4, 0), title: 'A#2 → 槽 1024', text: '块表 [0, 1, 2, 4] 的第 3 项（从 0 数）是块 4，第 0 格。' },
       ] },
-    { title: '先写 1024，只读到这里',
-      text: '先写：A#2 → 槽 1024，盖掉 C 留下的 c0；B#2 → 787。再读：A 的长度是 769，经块表 [0, 1, 2, 4] 读位置 0…767（块 0、1、2）和位置 768，也就是块 4 第 0 格、槽 1024。槽 1025…1034 还是 C 的旧值，但 A 的长度只到这里，读不到【推断：读多少完全由 context_lens 决定】。所以块换主人不用清零。',
-      code: ['nanovllm/layers/attention.py', 62, 74],
+    { title: '先写：A#2 盖掉 c0',
+      text: '先写：程序 0 把 A#2 写进槽 1024，也就是块 4 的第 0 格，正好盖掉 C 留下的 c0；程序 1 把 B#2 写进槽 787。槽 1025…1034 没人写，还是 C 的旧数据。',
+      code: ['nanovllm/layers/attention.py', 62, 63],
       view: KC(4),
-      state: { fn: ['graph.replay()', 'engine 第 4 步 · 回放 decode'], cache: 4, now: [[1024, 1025], [787, 788]], read: [[0, 768], [1024, 1025]], shapes: 4, ctx: 4, tbl: 4, ring: [[0, 1, 1]], wr: [[0, 1024], [1, 787]], kvars: { idx: '0、1', slot: '1024 / 787', hot: ['idx', 'slot'] }, inkL: ['A 长度 769：读槽 0…767 和 1024', '1025…1034 是旧值，不读'] },
+      state: { fn: REPLAY(4), cache: 4, now: [[1024, 1025], [787, 788]], ctx: 4, tbl: 4, ring: [[0, 1, 1]], wr: [[0, 1024], [1, 787]], kvars: { idx: '0、1', slot: '1024、787', hot: ['idx', 'slot'] }, inkL: ['A#2 → 槽 1024：盖掉 c0 的旧 K/V', 'B#2 → 槽 787'] },
       notes: [
-        { at: slotAt(1024), title: '槽 1024', text: 'A#2 写进块 4 的第 0 格，A 这一步只读到这里。' },
-        { at: midAt(1025, 1035), title: '旧值读不到', text: '它们在 A 的长度之外。' },
+        { at: slotAt(1024), title: '槽 1024', text: 'A#2 写进块 4 的第 0 格。' },
+        { at: midAt(1025, 1035), title: '旧数据还在', text: 'c1…c9、C#1 的 K/V 没被清掉。' },
         { at: slotAt(787), title: 'B#2', text: '接在 B#1 后面，槽 787。' },
+      ] },
+    { title: '再读：A 只读到 1024',
+      text: '再读：A 的长度是 769，经块表 [0, 1, 2, 4] 读位置 0…767（块 0、1、2）和位置 768，也就是块 4 第 0 格、槽 1024。槽 1025…1034 还是 C 的旧数据，但 A 的长度只到这里，读不到【推断：读多少由 context_lens 决定】。所以块换主人不用清零。',
+      code: ['nanovllm/layers/attention.py', 71, 74],
+      view: RD(0, 4),
+      state: { fn: REPLAY(4), cache: 4, read: [[0, 768], [1024, 1025]], ctx: 4, ctxHot: ['lens'], btHot: 0, mach: { ...MD2, kvHot: 1, qHot: 1 }, inkR: ['A 长度 769：读槽 0…767 和 1024', '1025…1034 是旧数据，不读'] },
+      notes: [
+        { at: slotAt(1024), title: '只读到这里', text: 'A 的第 768 个位置在块 4 第 0 格。' },
+        { at: midAt(1025, 1035), title: '旧数据读不到', text: '它们在 A 的长度之外。' },
       ] },
   ];
 
   return {
     group, size: [W, D], height: 1.3,
     title: '先写 K/V 进槽，再算注意力',
-    intro: '这是 28 层里任意一层的注意力，rank 0 这张卡（rank 1 同时做一样的事，只是另外 4 个 KV 头）。它每次先把这一步新 token 的 K、V 按槽号写进这一层的缓存，再算注意力。数据是全局示例：本例假设只有 5 块、每块 256 个槽；A（767 个）、B（530 个）开头共用 512 个 token 的系统提示 s0…s511，C 只有 10 个。依次看引擎第 1 步（A 的前 512 个，不读缓存）、第 2 步（三条序列 283 个，经块表读缓存）、第 3 步（decode），最后跳到第 4 步看块换主人。本场景的约定：缓存里淡粉的格段 = 已经写进去的 K/V；套在缓存外面的橙框 = 这一步注意力读的范围。',
+    intro: '这是 28 层里任意一层的注意力，rank 0 这张卡（rank 1 同时做一样的事，只是另外 4 个 KV 头）。它每次先把这一轮新 token 的 K、V 按槽号写进这一层的缓存，再算注意力。数据是全局示例：5 块、每块 256 个槽【假设】；A（767 个）、B（530 个）开头共用 512 个 token 的系统提示 s0…s511，C 只有 10 个。引擎调一次 step() 叫一轮：依次看第 1 轮（A 的前 512 个，不读缓存）、第 2 轮（三条序列 283 个，经块表读缓存）、第 3 轮（decode），最后跳到第 4 轮看块换主人。本场景的约定：缓存每块一行，上面宽条是 K、下面窄条是 V；淡粉的格段 = 已经写进去的 K/V，褪成灰粉、印着"旧数据"的格段 = 块换了主人后显存里留下的旧 K/V（真实存在，所以不画虚线）；套在缓存外面的橙框 = 这一步注意力读的范围，读到的块号牌也变橙。',
     steps, set,
   };
 }

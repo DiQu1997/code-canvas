@@ -5,8 +5,9 @@ const { chromium } = require('playwright');
   const browser = await chromium.launch({ executablePath: process.env.CANVAS_TEST_CHROMIUM,
     args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const errs = [];
-  if (mode === 'deep') { // 零件内部：每一小步一张
-    const page = await browser.newPage({ viewport: { width: 1500, height: 780 }, deviceScaleFactor: 1 });
+  if (mode === 'deep') { // 零件内部：每一小步一张。画面尺寸和正式页面里的 3D 区一样大（1440×860 的桌面上右边是面板，3D 区约 1040×800），
+    // 自检时看到的取景和字号才是读者看到的
+    const page = await browser.newPage({ viewport: { width: 1040, height: 800 }, deviceScaleFactor: 1 });
     page.on('pageerror', (e) => errs.push('pageerror: ' + e.message));
     page.on('console', (m) => { if (m.type() === 'error') errs.push('console: ' + m.text()); });
     await page.goto('file://' + html);

@@ -19,13 +19,15 @@
 // 状态 { rank: 0|1, fill: [5 个 0..256], who: [5 个 null|'S'|'A'|'B'|'C'|'D'], write: [块号…] }
 //   fill  每块已写的槽数，夹板按比例从条头铺到这里，条尾印数字
 //   who   每块装着谁的 token，印在纸牌上；null 时是半透明的空牌
-//   write 这一步写入的块：墙顶压边和条头变成线程色（rank 0 橙、rank 1 蓝）；[] 时都不亮
+//   write 这一轮写入的地方：块号 = 整块（墙顶压边和条头变线程色）；[块号, 起, 止] = 只这几个槽（块内位置，从 0 数，止不含），
+//         在槽条顶上压一道线程色的短条、条头也亮；[] 时都不亮
 export const demo = [
   { rank: 0, fill: [0, 0, 0, 0, 0], who: [null, null, null, null, null], write: [] },
   { rank: 0, fill: [256, 256, 0, 0, 0], who: ['S', 'S', null, null, null], write: [0, 1] },
   { rank: 0, fill: [256, 256, 255, 18, 10], who: ['S', 'S', 'A', 'B', 'C'], write: [2, 3, 4] },
   { rank: 1, fill: [256, 256, 255, 18, 10], who: ['S', 'S', 'A', 'B', 'C'], write: [2, 3, 4] },
-  { rank: 0, fill: [256, 256, 256, 20, 1], who: ['S', 'S', 'A', 'B', 'A'], write: [4, 3] },
+  { rank: 0, fill: [256, 256, 256, 20, 1], who: ['S', 'S', 'A', 'B', 'A'], write: [[4, 0, 1], [3, 19, 20]] },
+  { rank: 1, fill: [256, 256, 256, 19, 11], who: ['S', 'S', 'A', 'B', 'C'], write: [[2, 255, 256], [3, 18, 19], [4, 10, 11]] },
 ];
 
 const N = 5, SLOTS = 256, PAPER = '#fffaf0', INK = '#1b1f27';
@@ -102,6 +104,9 @@ export default function kvcache(K, { w, d, color, label, threads }) {
     sg.setAttribute('position', new T.Float32BufferAttribute(pts, 3));
     fill.add(new T.LineSegments(sg, new T.LineBasicMaterial({ color: K.shade(color, 0.5) })));
     r.fill = fill;
+    // 只写了几个槽时：槽条顶上一道线程色短条，标出写进了哪几格
+    r.mark = add(K.box(1, 0.05, chD + 2 * wallT + 0.04, '#ffffff', 0.01), x0, y0 + stackH + 0.004, z);
+    r.mark.visible = false;
     r.nums = {};
     rows.push(r);
   }
@@ -118,7 +123,7 @@ export default function kvcache(K, { w, d, color, label, threads }) {
 
   // ── 状态 ──
   const cCap = new T.Color(capC), cHead = new T.Color(headC), tmp = new T.Color();
-  const cur = { fill: [0, 0, 0, 0, 0], lit: [0, 0, 0, 0, 0], rank: 0 };
+  const cur = { fill: [0, 0, 0, 0, 0], lit: [0, 0, 0, 0, 0], head: [0, 0, 0, 0, 0], rank: 0 };
   let gen = 0;
   function draw() {
     const cT = new T.Color(cur.rank === 1 ? threads.r1 : threads.caller);
@@ -126,18 +131,29 @@ export default function kvcache(K, { w, d, color, label, threads }) {
       const f = Math.max(0, Math.min(SLOTS, cur.fill[i])) / SLOTS, lit = cur.lit[i];
       // 只写了一两个槽时按比例几乎看不见：至少留一小截（数字照样印真值）
       r.fill.visible = f > 0.001; r.fill.scale.x = f > 0.001 ? Math.max(f, 0.012) : 0.001;
-      for (const [m, c] of [[r.caps[0], cCap], [r.caps[1], cCap], [r.head, cHead]]) {
-        K.paint(m, tmp.copy(c).lerp(cT, lit));
-        m.material.emissive.copy(cT).multiplyScalar(0.35 * lit);
+      for (const [m, c, k] of [[r.caps[0], cCap, lit], [r.caps[1], cCap, lit], [r.head, cHead, Math.max(lit, cur.head[i])]]) {
+        K.paint(m, tmp.copy(c).lerp(cT, k));
+        m.material.emissive.copy(cT).multiplyScalar(0.35 * k);
       }
+      if (r.mark.visible) K.paint(r.mark, cT);
     });
   }
   function set(state, animate) {
     state = state || {};
     const fill = state.fill || [], who = state.who || [], write = state.write || [];
     const to = rows.map((_, i) => Math.max(0, Math.min(SLOTS, fill[i] || 0)));
-    const toLit = rows.map((_, i) => (write.includes(i) ? 1 : 0));
-    const from = { fill: cur.fill.slice(), lit: cur.lit.slice() }, g = ++gen;
+    const whole = write.filter((w) => typeof w === 'number'), ranges = write.filter(Array.isArray);
+    // 整块写：压边和条头都亮；只写几个槽：条头亮、压边不亮，改由短条标出那几格
+    const toLit = rows.map((_, i) => (whole.includes(i) ? 1 : 0)), toHead = rows.map((_, i) => (ranges.some((w) => w[0] === i) ? 1 : 0));
+    rows.forEach((r, i) => {
+      const w = ranges.find((v) => v[0] === i);
+      r.mark.visible = !!w;
+      if (w) {
+        const a = Math.max(0, Math.min(SLOTS, w[1])), b = Math.max(a + 1, Math.min(SLOTS, w[2])), len = Math.max((b - a) / SLOTS * L, 0.12);
+        r.mark.scale.x = len; r.mark.position.x = x0 + (a / SLOTS) * L + len / 2;
+      }
+    });
+    const from = { fill: cur.fill.slice(), lit: cur.lit.slice(), head: cur.head.slice() }, g = ++gen;
     cur.rank = state.rank === 1 ? 1 : 0;
     rows.forEach((r, i) => {
       letter(r, who[i] ?? null);
@@ -151,6 +167,7 @@ export default function kvcache(K, { w, d, color, label, threads }) {
       for (let i = 0; i < N; i++) {
         cur.fill[i] = from.fill[i] + (to[i] - from.fill[i]) * k;
         cur.lit[i] = from.lit[i] + (toLit[i] - from.lit[i]) * k;
+        cur.head[i] = from.head[i] + (toHead[i] - from.head[i]) * k;
       }
       draw();
     };
@@ -174,7 +191,7 @@ export default function kvcache(K, { w, d, color, label, threads }) {
       ref: ['nanovllm/engine/block_manager.py', 20, 23] },
     { at: [x0 + L * 0.75, y0 + stackH, rowZ(4) + chD / 2 + wallT / 2],
       title: '写入只认槽号',
-      text: '每层注意力先按槽号写入新 K/V，有块表才从缓存读；亮起的是这一步写的块。',
+      text: '每层注意力先按槽号写入新 K/V，有块表才从缓存读；亮起的是这一轮写的块。',
       ref: ['nanovllm/layers/attention.py', 62, 74] },
   ];
 

@@ -225,8 +225,10 @@ export default function loader(K, opts) {
 //   前左  CPU 内存里的 loaded_weight：整份 → chunk / narrow 出本卡那一片   loader.py:23, 28；linear.py:127, 92, 149；embed_head.py:31
 //   前右  GPU 1 上的参数 param，以及被写的那一段 param_data           linear.py:114-128, 87-93, 142-150；embed_head.py:27-32
 // 矩阵按比例画：1024 行 = 1.4 个单位深，1024 列 = 2.2 个单位宽；词嵌入太长，不按比例（图上注明）。行沿 z 往前数，列沿 x 往右数。
+// 切输出维（weight 的第 0 维 = 行）时板上画横线；切输入维（第 1 维 = 列）时画竖线。行号 / 列号的范围直接印在切开的两半上。
 // 颜色按 model-spec 第十一节：橙 = 这一步读或写的；浅橙 = 前几步读过 / 试过的；金 = 已装进 GPU、之后不再变的权重；
-// 墨色牌 = 判断 / 计算结果，用完就收；深灰白字 = 变量名牌；半透明 + 虚线边 = 还空着（torch.empty）或假设里不存在的。
+// 墨色牌 = 判断 / 计算结果，用完就收；深灰白字 = 变量名牌；半透明 + 虚线边 = 还空着（torch.empty）或假设里不存在的；
+// 纸白实心 = 建层时就有初值（RMSNorm 的权重是 torch.ones，layernorm.py:14），还没装。
 // 数据：story.md 第 7.2 节（Qwen3-0.6B 的形状【外部】、两卡切分）；张量名是 HF 的命名惯例【外部】。
 export function deep(K, opts) {
   const T3 = K.THREE, group = new T3.Group();
@@ -244,7 +246,7 @@ export function deep(K, opts) {
   // 后中：拆装表 + for…else
   const FORZ = -4.4, rowZ = (i) => -3.55 + 0.8 * i, RD = 0.66;
   const LANE_X = -5.78, KEY_X = -4.3, V_X = -1.65, SH_X = 0.0, RES_X = 2.95, RES_W = 4.6, RING_X = -2.425;
-  const EXZ = 0.85, ELSE_X = -4.4, BRK_X = 1.85, BAR_X = -6.3;
+  const EXZ = 0.85, ELSE_X = -4.4, BRK_X = 1.85, BAR_X = -6.3, BAR_W = 0.3;
   // 后右：参数表
   const PN_X = 8.0, PN_W = 3.8, PL_X = 11.6, PL_W = 3.2, LINK_X = 5.85;
   // 中条：函数牌 + 小人
@@ -252,6 +254,8 @@ export function deep(K, opts) {
   // 前排：CPU（左）、GPU（右）
   const H1Z = 3.45, H2Z = 4.15, MZ = 4.65, CR = 0.4, GX0 = 1.2, GW = SC;
   const CLAB_X = -3.4, CLAB_W = 2.8, GLAB_X = 5.8, GLAB_W = 4.4;
+  // 切开的两半上印的范围牌：偏左放，右边留给标注锚点
+  const CHIP_W = 2.0, CHIP_X = CR - SC / 2 - 0.1, ANCH_X = CR - 0.08;
 
   const root = new T3.Group();
   root.position.set(XS, 0, ZS);
@@ -277,7 +281,7 @@ export function deep(K, opts) {
     lines = [].concat(lines);
     const n = lines.length;
     g.add(K.box(w, h, d, col, o.r ?? 0.05, o.opacity ? { opacity: o.opacity } : undefined));
-    if (o.dash) g.add(K.at(dashRect(w - 0.08, d - 0.08, o.dash), 0, h + 0.005, 0));
+    if (o.dash) g.add(K.at(dashRect(w - (o.ins ?? 0.08), d - (o.ins ?? 0.08), o.dash, o.dt ?? 0.06), 0, h + 0.005, 0));
     if (o.sub) g.add(K.at(K.silk(lines[0], w - 0.14, d - 0.06, { ink, sub: o.sub }), 0, h + 0.012, 0));
     else lines.forEach((t, i) => g.add(K.at(K.silk(t, w - 0.14, (d - 0.06) / n, { ink }), 0, h + 0.012, (i - (n - 1) / 2) * (d - 0.06) / n)));
     return noShadow(g);
@@ -315,14 +319,30 @@ export function deep(K, opts) {
     g.add(K.at(K.solid(new T3.SphereGeometry(0.22, 20, 14), col, { edges: false }), 0, 0.85, 0));
     return g;
   }
-  // 矩阵的一段：实心（颜色）或空着（半透明 + 虚线边）
-  // 实心的段上每隔约 0.35 画一道细线 = 一行一行的权重（示意，不是真实行数）
-  function segBox(w, d, col) {
-    if (col === 'ghost') return plate([], w - 0.03, d - 0.03, LGREY, { h: 0.06, opacity: 0.45, dash: DGREY, r: 0.02 });
-    const g = new T3.Group(), lc = K.shade(col, 0.72);
-    g.add(K.box(w - 0.03, 0.16, d - 0.03, col, 0.02));
-    const n = Math.max(1, Math.round(d / 0.35));
-    for (let i = 1; i < n; i++) g.add(K.at(K.box(w - 0.2, 0.012, 0.025, lc, 0.005, { edges: false }), 0, 0.16, -d / 2 + i * d / n));
+  // 矩阵的一段：实心（颜色）或空着（半透明 + 虚线边）。
+  // 实心的段上每隔约 0.35 画一道细线 = 一行一行（o.cols：竖线 = 一列一列）的权重（示意，不是真实行数）。
+  // o.letter：段名（q / k / v / gate / up），印在这一段的左边
+  function segBox(w, d, col, o = {}) {
+    const g = new T3.Group();
+    let top;
+    if (col === 'ghost') {
+      g.add(plate([], w - 0.03, d - 0.03, LGREY, { h: 0.06, opacity: 0.45, dash: DGREY, r: 0.02 }));
+      top = 0.07;
+    } else {
+      const lc = K.shade(col, 0.72);
+      g.add(K.box(w - 0.03, 0.16, d - 0.03, col, 0.02));
+      const n = Math.max(1, Math.round((o.cols ? w : d) / 0.35));
+      for (let i = 1; i < n; i++) {
+        g.add(o.cols ? K.at(K.box(0.025, 0.012, d - 0.2, lc, 0.005, { edges: false }), -w / 2 + i * w / n, 0.16, 0)
+          : K.at(K.box(w - 0.2, 0.012, 0.025, lc, 0.005, { edges: false }), 0, 0.16, -d / 2 + i * d / n));
+      }
+      top = 0.17;
+    }
+    if (o.letter) {
+      const lw = o.letter.length > 1 ? 0.95 : 0.55, ld = Math.min(0.62, d - 0.1);
+      g.add(K.at(noShadow(K.box(lw, 0.04, ld, PAP, 0.06, { edges: false })), -w / 2 + 0.12 + lw / 2, top, 0));
+      g.add(K.at(K.silk(o.letter, lw - 0.06, ld - 0.04, { ink: INKC }), -w / 2 + 0.12 + lw / 2, top + 0.052, 0));
+    }
     return noShadow(g);
   }
   const cutLine = (len, alongX) => noShadow(K.box(alongX ? len : 0.06, 0.22, alongX ? 0.06 : len, INKC, 0.01, { edges: false }));
@@ -373,44 +393,47 @@ export function deep(K, opts) {
   const RENAMED = { q: 'qkv_proj', k: 'qkv_proj', v: 'qkv_proj', gate: 'gate_up_proj', up: 'gate_up_proj' };
   // 拆装表（qwen3.py:187-193），按 dict 的顺序
   const MAP = [['q_proj', 'qkv_proj', '"q"'], ['k_proj', 'qkv_proj', '"k"'], ['v_proj', 'qkv_proj', '"v"'], ['gate_proj', 'gate_up_proj', '0'], ['up_proj', 'gate_up_proj', '1']];
-  // 模型的参数（rank 1 的形状），以及每个参数身上挂的装载函数；of = 装齐它要哪几段
+  // 模型的参数（rank 1 的形状），以及每个参数身上挂的装载函数；of = 装齐它要哪几段；ones = RMSNorm，建层时全 1
   const PL = [
     { t: 'h', nm: 'model.' },
-    { t: 'embed', nm: 'embed_tokens.weight', ld: 'VocabParallelEmbedding', of: ['embed'] },
+    { t: 'embed', nm: 'embed_tokens.weight', sh: '(75968, 1024) · 半张词表', ld: 'VocabParallelEmbedding', of: ['embed'] },
     { t: 'h', nm: '（最外层）' },
-    { t: 'lm', nm: 'lm_head.weight', ld: 'ParallelLMHead', of: ['embed'] },
+    { t: 'lm', nm: 'lm_head.weight', sh: '(75968, 1024)', ld: 'ParallelLMHead', of: ['embed'] },
     { t: 'h', nm: 'model.layers.0.self_attn.' },
-    { t: 'qkv', nm: 'qkv_proj.weight', ld: 'QKVParallelLinear', of: ['q', 'k', 'v'] },
-    { t: 'o', nm: 'o_proj.weight', ld: 'RowParallelLinear', of: ['o'] },
-    { t: 'qn', nm: 'q_norm.weight', ld: '（没挂）', of: ['qn'] },
+    { t: 'qkv', nm: 'qkv_proj.weight', sh: '(2048, 1024) · 每卡一半', ld: 'QKVParallelLinear', of: ['q', 'k', 'v'] },
+    { t: 'o', nm: 'o_proj.weight', sh: '(1024, 1024) · 每卡一半', ld: 'RowParallelLinear', of: ['o'] },
+    { t: 'qn', nm: 'q_norm.weight', sh: '(128,) · 整份', ld: '（没挂）', of: ['qn'], ones: 1 },
     { t: 'h', nm: 'model.layers.0.mlp.' },
-    { t: 'gu', nm: 'gate_up_proj.weight', ld: 'MergedColumnParallel…', of: ['gate', 'up'] },
-    { t: 'down', nm: 'down_proj.weight', ld: 'RowParallelLinear', of: ['down'] },
+    { t: 'gu', nm: 'gate_up_proj.weight', sh: '(3072, 1024) · 每卡一半', ld: 'MergedColumnParallel…', of: ['gate', 'up'] },
+    { t: 'down', nm: 'down_proj.weight', sh: '(1024, 1536) · 每卡一半', ld: 'RowParallelLinear', of: ['down'] },
     { t: 'h', nm: 'model.layers.0.' },
-    { t: 'iln', nm: 'input_layernorm.weight', ld: '（没挂）', of: ['iln'] },
+    { t: 'iln', nm: 'input_layernorm.weight', sh: '(1024,) · 整份', ld: '（没挂）', of: ['iln'], ones: 1 },
   ];
   const plZ = {};
-  { let z = -7.05; for (const r of PL) { r.d = r.t === 'h' ? 0.45 : 0.6; r.z = z + r.d / 2; z += r.d + 0.09; if (r.t !== 'h') plZ[r.t] = r.z; } }
+  { let z = -7.1; for (const r of PL) { r.d = r.t === 'h' ? 0.4 : 0.68; r.z = z + r.d / 2; z += r.d + 0.07; if (r.t !== 'h') plZ[r.t] = r.z; } }
   for (const r of PL) {
     if (r.t === 'h') put(root, K.silk(r.nm, PN_W + PL_W, r.d, { ink: DGREY }), 9.5, PT + 0.012, r.z);
     else put(root, cell(r.ld, PL_W, LGREY, r.d), PL_X, PT, r.z);
   }
-  // CPU 上整份读出来的张量：dir 'z' 按行切（行沿 z），dir 'x' 按列切（列沿 x）；len = 被切那一维（单位）
+  // CPU 上整份读出来的张量：dir 'z' 切输出维（第 0 维，行沿 z）；dir 'x' 切输入维（第 1 维，列沿 x）；len = 被切那一维（单位）
+  // lab = 切开后两半上印的范围
   const CPUD = {
     q: { nm: 'q_proj.weight', sh: '(2048, 1024)', dir: 'z', len: 2 * S, lab: [['行 0–1023', 'rank 0 的'], ['行 1024–2047', 'rank 1 的']], calcZ: 8.15 },
-    k: { nm: 'k_proj.weight', sh: '(1024, 1024)', dir: 'z', len: S, lab: [['行 0–511 · 归 0'], ['行 512–1023 · 归 1']], calcZ: 7.0 },
+    k: { nm: 'k_proj.weight', sh: '(1024, 1024)', dir: 'z', len: S, lab: [['行 0–511'], ['行 512–1023']], calcZ: 7.0 },
+    v: { nm: 'v_proj.weight', sh: '(1024, 1024)', dir: 'z', len: S, lab: [['行 0–511'], ['行 512–1023']], calcZ: 7.0 },
     gate: { nm: 'gate_proj.weight', sh: '(3072, 1024)', dir: 'z', len: 3 * S, lab: [['行 0–1535', 'rank 0 的'], ['行 1536–3071', 'rank 1 的']], calcZ: 9.25 },
-    o: { nm: 'o_proj.weight', sh: '(1024, 2048)', dir: 'x', len: 2 * SC, lab: [['左半 · 列 0–1023', 'rank 0 的'], ['右半 · 列 1024–2047', 'rank 1 的']], calcZ: 8.3 },
+    up: { nm: 'up_proj.weight', sh: '(3072, 1024)', dir: 'z', len: 3 * S, lab: [['行 0–1535', 'rank 0 的'], ['行 1536–3071', 'rank 1 的']], calcZ: 9.25 },
+    o: { nm: 'o_proj.weight', sh: '(1024, 2048)', dir: 'x', len: 2 * SC, lab: [['列 0–1023', 'rank 0 的'], ['列 1024–2047', 'rank 1 的']], calcZ: 7.0 },
     embed: { nm: 'embed_tokens.weight', sh: '(151936, 1024)', dir: 'z', len: 3 * S, lab: [['行 0–75967', 'rank 0 的'], ['行 75968–151935', 'rank 1 的']], far: 1, calcZ: 9.25 },
     iln: { nm: 'input_layernorm.weight', sh: '(1024,)', dir: 'z', len: 0.4, whole: 1, lab: [['整份：1024 个数']], calcZ: 6.0 },
   };
   // GPU 1 上的参数（每卡一半的形状），segs = [段名, 长度（单位）, 标签]
   const GPUD = {
-    qkv: { nm: 'qkv_proj.weight', sh: '(2048, 1024)', segs: [['q', S, 'q · 行 [0, 1024)'], ['k', S / 2, 'k · 行 [1024, 1536)'], ['v', S / 2, 'v · 行 [1536, 2048)']], calcZ: 8.15 },
-    gu: { nm: 'gate_up_proj.weight', sh: '(3072, 1024)', segs: [['gate', 1.5 * S, 'gate · 行 [0, 1536)'], ['up', 1.5 * S, 'up · 行 [1536, 3072)']], calcZ: 6.05 },
-    o: { nm: 'o_proj.weight', sh: '(1024, 1024)', segs: [['o', S, '整块 ← 原第 1024–2047 列']] },
+    qkv: { nm: 'qkv_proj.weight', sh: '(2048, 1024)', segs: [['q', S, 'q 段 · 行 [0, 1024)'], ['k', S / 2, 'k 段 · 行 [1024, 1536)'], ['v', S / 2, 'v 段 · 行 [1536, 2048)']], calcZ: 8.15 },
+    gu: { nm: 'gate_up_proj.weight', sh: '(3072, 1024)', segs: [['gate', 1.5 * S, 'gate 段 · 行 [0, 1536)'], ['up', 1.5 * S, 'up 段 · 行 [1536, 3072)']], calcZ: 6.75 },
+    o: { nm: 'o_proj.weight', sh: '(1024, 1024)', cols: 1, segs: [['o', S, '整块 ← 原第 1024–2047 列']] },
     embed: { nm: 'embed_tokens.weight', sh: '(75968, 1024)', segs: [['embed', 1.5 * S, '整块 ← 原第 75968–151935 行']], far: 1 },
-    iln: { nm: 'input_layernorm.weight', sh: '(1024,)', segs: [['iln', 0.4, '整份 1024 个数']] },
+    iln: { nm: 'input_layernorm.weight', sh: '(1024,)', ones: 1, segs: [['iln', 0.4, '整份 1024 个数']] },
   };
   const segAt = (g, id) => { let off = 0; for (const [sid, len] of GPUD[g].segs) { if (sid === id) return [MZ + off, len]; off += len; } return [MZ, 0]; };
   const FN = {
@@ -424,6 +447,7 @@ export function deep(K, opts) {
 
   // ── 状态 → 画面。会变的东西都是"条目"：按名字建一次，之后只改显隐、位置和颜色
   // 状态字段（都可省）：
+  //   areas                  第 1 步的全貌：各区域的大字名
   //   fn [种类, 分片]        中条的函数牌和蓝色小人（'load' = 只在 load_model 里；其余 = 正在跑哪一个装载函数）
   //   disk / diskHot / diskDone / diskGone   磁盘：当前一行（套环，读它时变橙）/ 读过的（浅橙）/ 假设里没有的
   //   wn / wnHot / wnMid     weight_name 的值；wnHot = 这一步刚取到（整条橙）；wnMid = 中段这一步对上了
@@ -435,6 +459,15 @@ export function deep(K, opts) {
   //   cmp  两个进程对照      banner 'hypo'
   function build(s, want) {
     const got = new Set(s.got || []);
+    // 第 1 步：区域名（大字，全貌镜头里也读得清）
+    if (s.areas) {
+      const A = (key, t, w, d, x, z) => want('area' + key, () => plate(t, w, d, PAP, { h: 0.06, ink: NAME }), [x, PT, z]);
+      A('disk', '磁盘：模型文件', 5.0, 1.1, DX, 9.05);
+      A('loop', 'load_model 的变量和循环', 9.0, 1.3, -0.65, -3.4);
+      A('par', '↑ 模型的参数表', 4.9, 1.0, 10.85, 2.3);
+      A('cpu', 'CPU 内存：读出来的张量', 6.6, 1.3, -3.05, 6.4);
+      A('gpu', 'GPU 1 显存：本卡的参数', 6.6, 1.3, 4.5, 6.4);
+    }
     // 磁盘
     DISK.forEach((r) => {
       if (r.t === 'h' || r.t === 'm') return;
@@ -482,7 +515,7 @@ export function deep(K, opts) {
       want('forkw', () => cell('for k in', 1.5, LGREY), [-5.65, PT, FORZ]);
       want('forcol', () => K.silk(':', 0.3, 0.5, { ink: INKC }), [-0.25, PT + 0.012, FORZ]);
       const eh = s.exit === 'else' && s.exitHot, bh = s.exit === 'break' && s.exitHot;
-      want('forbar|' + (eh ? 1 : 0), () => noShadow(K.box(0.14, 0.1, 0.3 - (FORZ + 0.3), eh ? CALL : MGREY, 0.03)), [BAR_X, PT, (FORZ + 0.3 + 0.3) / 2]);
+      want('forbar|' + (eh ? 1 : 0), () => noShadow(K.box(BAR_W, 0.12, 0.3 - (FORZ + 0.3), eh ? CALL : MGREY, 0.05)), [BAR_X, PT, (FORZ + 0.3 + 0.3) / 2]);
       want('else|' + (eh ? 1 : 0), () => cell(['else：和 for 对齐，挂在 for 上', '循环没被 break 打断才走这里'], 4.0, eh ? CALL : LGREY, 1.1), [ELSE_X, PT, EXZ]);
       want('brk|' + (bh ? 1 : 0), () => cell(['break：跳出整个内层 for', '挂在 for 上的 else 也一起跳过'], 6.9, bh ? CALL : LGREY, 1.1), [BRK_X, PT, EXZ]);
       if (bh && s.hit != null) arr(want, 'brkarr', [0.85, Y, rowZ(s.hit)], [0.85, Y, EXZ - 0.6], CALL);
@@ -491,20 +524,25 @@ export function deep(K, opts) {
         want('ktag' + s.k, () => tag('k', 0.75, RD), [LANE_X, PT, rowZ(s.k)]);
       }
     }
-    // 参数表
+    // 参数表：金 = 装好了；纸白 = 装了一部分，或 RMSNorm 建层时的全 1；虚线 = torch.empty 还空着
     PL.forEach((r) => {
       if (r.t === 'h') return;
-      const gone = s.banner === 'hypo' && r.t === 'qn', n = gone ? 0 : r.of.filter((x) => got.has(x)).length;
-      const st = n === r.of.length ? 'g' : n > 0 ? 'p' : 'e';
-      want(`pl${r.t}|${st}`, () => (st === 'g' ? cell(r.nm, PN_W, GOLD, r.d) : st === 'p' ? cell(r.nm, PN_W, PAP, r.d) : ghost(r.nm, PN_W, r.d)), [PN_X, PT, r.z]);
+      const n = r.of.filter((x) => got.has(x)).length;
+      const st = n === r.of.length ? 'g' : n > 0 ? 'p' : r.ones ? 'o' : 'e';
+      const sub = r.sh + (st === 'o' ? ' · 初值全 1' : '');
+      want(`pl${r.t}|${st}`, () => (st === 'g' ? cell(r.nm, PN_W, GOLD, r.d, { sub }) : st === 'e' ? ghost(r.nm, PN_W, r.d, { sub, ins: 0.2, dt: 0.035 }) : cell(r.nm, PN_W, PAP, r.d, { sub })), [PN_X, PT, r.z]);
     });
     if (s.param) {
-      want('pring', () => ring(PN_W + 0.25, 0.8), [PN_X, PT, plZ[s.param]], s.pHot ? CALL : GREY);
-      if (s.ldHot) want('lring', () => ring(PL_W + 0.25, 0.8), [PL_X, PT, plZ[s.param]], CALL);
+      want('pring', () => ring(PN_W + 0.25, 0.88), [PN_X, PT, plZ[s.param]], s.pHot ? CALL : GREY);
+      if (s.ldHot) want('lring', () => ring(PL_W + 0.25, 0.88), [PL_X, PT, plZ[s.param]], CALL);
     }
+    // lm_head 和 embed_tokens 指向同一块：左边一道橙色的括号把两行连起来
     if (s.lmLink) {
-      want('lmring', () => ring(PN_W + 0.25, 0.8), [PN_X, PT, plZ.lm], CALL);
-      arr(want, 'lmarr', [LINK_X, Y, plZ.lm + 0.2], [LINK_X, Y, plZ.embed - 0.1], CALL);
+      const z0 = plZ.embed, z1 = plZ.lm, bx = 5.78;
+      want('lmring', () => ring(PN_W + 0.25, 0.88), [PN_X, PT, z1], CALL);
+      want('lmbrv', () => noShadow(K.box(0.14, 0.14, z1 - z0 + 0.14, CALL, 0.03, { edges: false })), [bx, PT, (z0 + z1) / 2]);
+      want('lmbr0', () => noShadow(K.box(0.36, 0.14, 0.14, CALL, 0.03, { edges: false })), [bx + 0.18, PT, z0]);
+      want('lmbr1', () => noShadow(K.box(0.36, 0.14, 0.14, CALL, 0.03, { edges: false })), [bx + 0.18, PT, z1]);
     }
     // 中条：函数牌 + 蓝色小人
     if (s.fn) {
@@ -527,30 +565,30 @@ export function deep(K, opts) {
       want('ccap|' + c.nm, () => K.silk('CPU 内存 · 读自 ' + c.nm, 5.2, 0.5, { ink: DGREY }), [-2.15, PT + 0.012, H2Z]);
       const hc = s.cpuHalfHot ? CALL : PAP;
       if (c.dir === 'z') {
-        const x = CR - SC / 2;
+        const x = CR - SC / 2, hl = c.len / 2;
         if (!two) want(`cm|${s.cpu}|${s.cpuHot ? 1 : 0}`, () => segBox(SC, c.len, s.cpuHot ? CALL : PAP), [x, PT, MZ + c.len / 2]);
         else {
-          want(`cm0|${s.cpu}`, () => segBox(SC, c.len / 2, GREY), [x, PT, MZ + c.len / 4]);
-          want(`cm1|${s.cpu}|${hc}`, () => segBox(SC, c.len / 2, hc), [x, PT, MZ + c.len * 3 / 4]);
-          want('ccut|' + s.cpu, () => cutLine(SC + 0.3, true), [x, PT, MZ + c.len / 2]);
+          want(`cm0|${s.cpu}`, () => segBox(SC, hl, GREY), [x, PT, MZ + hl / 2]);
+          want(`cm1|${s.cpu}|${hc}`, () => segBox(SC, hl, hc), [x, PT, MZ + hl * 3 / 2]);
+          want('ccut|' + s.cpu, () => cutLine(SC + 0.3, true), [x, PT, MZ + hl]);
+          c.lab.forEach((t, i) => {
+            const d = Math.min(hl - 0.16, 0.55 * t.length + 0.08);
+            want(`cchip${i}|${s.cpu}`, () => cell(t, CHIP_W, PAP, d), [CHIP_X, PT + 0.17, MZ + (i + 0.5) * hl]);
+          });
         }
-        c.lab.forEach((t, i) => {
-          const hl = c.whole ? c.len : c.len / 2, ld = t.length > 1 ? 1.3 : Math.min(0.66, hl - 0.04);
-          const z = c.whole ? MZ + c.len / 2 : MZ + i * hl + Math.min(ld, hl) / 2;
-          want(`clab${i}|${t.join('|')}`, () => cell(t, CLAB_W, LGREY, Math.max(ld, 0.5)), [CLAB_X, PT, z]);
-        });
+        if (c.whole) want('clab|' + s.cpu, () => cell(c.lab[0], CLAB_W, LGREY, 0.55), [CLAB_X, PT, MZ + c.len / 2]);
         if (c.far) want('cfar', () => K.silk('长度不按比例', 1.4, 0.4, { ink: DGREY }), [CR - 0.7, PT + 0.012, MZ + c.len + 0.3]);
       } else {
-        const z = MZ + S / 2;
-        if (!two) want(`cmx|${s.cpuHot ? 1 : 0}`, () => segBox(c.len, S, s.cpuHot ? CALL : PAP), [CR - c.len / 2, PT, z]);
+        const z = MZ + S / 2, hw = c.len / 2;
+        if (!two) want(`cmx|${s.cpuHot ? 1 : 0}`, () => segBox(c.len, S, s.cpuHot ? CALL : PAP, { cols: 1 }), [CR - c.len / 2, PT, z]);
         else {
-          want('cmx0', () => segBox(c.len / 2, S, GREY), [CR - c.len * 3 / 4, PT, z]);
-          want('cmx1|' + hc, () => segBox(c.len / 2, S, hc), [CR - c.len / 4, PT, z]);
-          want('ccutx', () => cutLine(S + 0.3, false), [CR - c.len / 2, PT, z]);
+          want('cmx0', () => segBox(hw, S, GREY, { cols: 1 }), [CR - hw * 3 / 2, PT, z]);
+          want('cmx1|' + hc, () => segBox(hw, S, hc, { cols: 1 }), [CR - hw / 2, PT, z]);
+          want('ccutx', () => cutLine(S + 0.3, false), [CR - hw, PT, z]);
+          c.lab.forEach((t, i) => want(`cchipx${i}`, () => cell(t, hw - 0.4, PAP, 0.85), [CR - c.len + (i + 0.5) * hw, PT + 0.17, MZ + 0.55]));
         }
-        c.lab.forEach((t, i) => want(`clabx${i}`, () => cell(t, c.len / 2 - 0.1, LGREY, 1.2), [CR - c.len + (i + 0.5) * c.len / 2, PT, MZ + S + 0.75]));
       }
-      if (s.calcC) want('calcC|' + s.calcC.join('|'), () => ink(s.calcC, 4.2, 1.15), [-3.6, PT, c.calcZ]);
+      if (s.calcC) want('calcC|' + s.calcC.join('|'), () => ink(s.calcC, 4.4, 1.15), [-3.6, PT, c.calcZ]);
     }
     // 前右：GPU 1 上的参数
     if (s.gpu) {
@@ -558,11 +596,12 @@ export function deep(K, opts) {
       want('gtag', () => tag('param', 1.1), [GX0 + 0.35, PT, H1Z]);
       want('gval|' + g.nm, () => cell('GPU 1 · ' + g.nm + ' ' + g.sh, 5.85, PAP), [5.075, PT, H1Z]);
       let off = 0;
-      g.segs.forEach(([id, len, lab]) => {
-        const col = s.gHot === id ? CALL : got.has(id) ? GOLD : 'ghost';
-        want(`gs${id}|${col}`, () => segBox(GW, len, col), [GX0 + GW / 2, PT, MZ + off + len / 2]);
-        const ld = Math.max(0.5, Math.min(0.66, len - 0.04)), lz = len < 0.6 ? MZ + off + len / 2 : MZ + off + ld / 2;
-        want(`glab${id}`, () => cell(lab, GLAB_W, LGREY, ld), [GLAB_X, PT, lz]);
+      g.segs.forEach(([id, len, lab], i) => {
+        const col = s.gHot === id ? CALL : got.has(id) ? GOLD : g.ones ? PAP : 'ghost';
+        want(`gs${id}|${col}`, () => segBox(GW, len, col, { cols: g.cols, letter: g.segs.length > 1 ? id : null }), [GX0 + GW / 2, PT, MZ + off + len / 2]);
+        if (i > 0) want('gdiv' + id, () => noShadow(K.box(GW + 0.1, 0.2, 0.04, DGREY, 0.01, { edges: false })), [GX0 + GW / 2, PT, MZ + off]);
+        const ld = Math.max(0.4, Math.min(0.66, len - 0.08));
+        want(`glab${id}`, () => cell(lab, GLAB_W, LGREY, ld), [GLAB_X, PT, MZ + off + len / 2]);
         off += len;
       });
       if (g.far) want('gfar', () => K.silk('长度不按比例', 1.6, 0.4, { ink: DGREY }), [GX0 + GW / 2, PT + 0.012, MZ + off + 0.3]);
@@ -572,37 +611,38 @@ export function deep(K, opts) {
         want('gdtag', () => tag('param_data', 1.8), [GX0 + 0.7, PT, H2Z]);
         want('gdval|' + s.pdata, () => cell(s.pdata, 5.15, CALL), [5.425, PT, H2Z]);
       }
-      if (s.calcG) want('calcG|' + s.calcG.join('|'), () => ink(s.calcG, GLAB_W, 1.15), [GLAB_X, PT, g.calcZ]);
+      if (s.calcG) want('calcG|' + s.calcG.join('|'), () => ink(s.calcG, 4.6, 1.15), [5.85, PT, g.calcZ]);
       if (s.copy) {
         const c = CPUD[s.cpu], tz = segAt(s.gpu, s.gHot);
-        const fz = c.dir === 'x' ? MZ + S / 2 : c.whole ? MZ + c.len / 2 : MZ + c.len * 3 / 4;
-        arr(want, 'copy', [CR - 0.6, Y + 0.25, fz], [GX0 + 0.5, Y + 0.25, tz[0] + tz[1] / 2], CALL);
+        const fz = c.dir === 'x' ? MZ + S * 0.8 : c.whole ? MZ + c.len / 2 : MZ + c.len * 3 / 4;
+        arr(want, 'copy', [CR + 0.05, Y + 0.25, fz], [GX0 + 0.05, Y + 0.25, tz[0] + tz[1] / 2], CALL);
       }
     }
     // 假设：横幅 + 结果牌 + 全场虚线框
     if (s.banner === 'hypo') {
-      want('hypoPad', () => noShadow(K.box(5.0, PT - FT, 8.2, PADC, 0.12)), [10.9, FT, 5.7]);
-      want('hypoB', () => { const g = new T3.Group(); g.add(K.box(4.7, 0.06, 2.4, INKC, 0.08)); g.add(K.at(plate(['假设：', '文件里没有 q_norm.weight'], 4.55, 2.25, PAP, { h: 0.06, dash: INKC }), 0, 0.06, 0)); return noShadow(g); }, [10.9, PT, 3.3]);
-      want('hypoR', () => ink(['load_model 照常返回', '不报错', 'q_norm 仍是', 'torch.empty 的残值'], 4.55, 3.0), [10.9, PT, 6.3]);
+      want('hypoPad', () => noShadow(K.box(5.0, PT - FT, 5.0, PADC, 0.12)), [10.9, FT, 4.1]);
+      want('hypoB', () => { const g = new T3.Group(); g.add(K.box(4.7, 0.06, 1.8, INKC, 0.08)); g.add(K.at(plate(['假设：', '文件里没有 q_norm.weight'], 4.55, 1.65, PAP, { h: 0.06, dash: INKC }), 0, 0.06, 0)); return noShadow(g); }, [10.9, PT, 2.55]);
+      want('hypoR', () => ink(['load_model 照常返回', '不报错', 'q_norm 仍是', '建层时的全 1'], 4.55, 2.6), [10.9, PT, 4.9]);
       want('hypoF', () => dashRect(W - 0.25, D - 0.25, INKC, 0.1), [-XS, PT + 0.01, -ZS]);
     }
   }
-  // 两个进程对照：CPU、GPU 两块台面各分上下两行，上 = rank 0（橙色小人），下 = rank 1（蓝色小人）
-  const CMPZ = [5.0, 8.15];
+  // 两个进程对照：CPU、GPU 两块台面各分上下两行，上 = rank 0（橙色小人），下 = rank 1（蓝色小人）。
+  // 两边都已装好，所以这一步没有"正在写"的橙色：取走的那一半纸白、没取的灰，装好的 q 段金色
+  const CMPZ = [4.95, 8.15];
   function buildCmp(s, want) {
     [0, 1].forEach((r) => {
-      const zc = CMPZ[r], col = r === 0 ? CALL : R1, mine = r === 0 ? CALL : GOLD;
+      const zc = CMPZ[r], col = r === 0 ? CALL : R1, pz = zc + (r ? S / 2 : -S / 2);
       want('cmpman' + r, () => person(col), [-6.15, PT, zc]);
-      want('cmpcap' + r, () => plate(['rank ' + r + '：整份读进来', 'chunk(2, 0)[' + r + ']', '→ ' + (r ? '后' : '前') + '一半'], 3.6, 1.9, LGREY, { h: 0.1 }), [-3.8, PT, zc]);
+      want('cmpcap' + r, () => plate(['rank ' + r + ' · tp_rank = ' + r, 'chunk(2, 0)[' + r + ']'], 3.4, 1.2, LGREY, { h: 0.1 }), [-3.85, PT, zc]);
       const x = CR - SC / 2;
-      want('cmpc0' + r, () => segBox(SC, S, r === 0 ? mine : GREY), [x, PT, zc - S / 2]);
+      want('cmpc0' + r, () => segBox(SC, S, r === 0 ? PAP : GREY), [x, PT, zc - S / 2]);
       want('cmpc1' + r, () => segBox(SC, S, r === 1 ? PAP : GREY), [x, PT, zc + S / 2]);
+      want('cmpch0' + r, () => cell('行 0–1023', CHIP_W, PAP, 0.5), [CHIP_X, PT + 0.17, zc - S / 2]);
+      want('cmpch1' + r, () => cell('行 1024–2047', CHIP_W, PAP, 0.5), [CHIP_X, PT + 0.17, zc + S / 2]);
       want('cmpcut' + r, () => cutLine(SC + 0.3, true), [x, PT, zc]);
-      want('cmpgq' + r, () => segBox(GW, S, mine), [GX0 + GW / 2, PT, zc - S / 2]);
-      want('cmpgk' + r, () => segBox(GW, S / 2, r === 0 ? 'ghost' : GOLD), [GX0 + GW / 2, PT, zc + S / 4]);
-      want('cmpgv' + r, () => segBox(GW, S / 2, r === 0 ? 'ghost' : GOLD), [GX0 + GW / 2, PT, zc + S * 3 / 4]);
-      want('cmplab' + r, () => plate(['GPU ' + r + ' · qkv_proj 的 [0, 1024)', '← 原 q_proj 第 ' + (r ? '1024–2047' : '0–1023') + ' 行'], GLAB_W, 1.3, LGREY, { h: 0.1 }), [GLAB_X, PT, zc - S / 2]);
-      arr(want, 'cmparr' + r, [CR + 0.05, Y, zc + (r ? S / 2 : -S / 2)], [GX0 - 0.03, Y, zc - S / 2], r === 0 ? CALL : DGREY);
+      want('cmpgq' + r, () => segBox(GW, S, GOLD, { letter: 'q' }), [GX0 + GW / 2, PT, pz]);
+      want('cmplab' + r, () => plate(['GPU ' + r + ' · qkv_proj 的 q 段', '← 原 q_proj 行 ' + (r ? '1024–2047' : '0–1023')], GLAB_W, 1.2, LGREY, { h: 0.1 }), [GLAB_X, PT, pz]);
+      arr(want, 'cmparr' + r, [CR + 0.05, Y, pz], [GX0 + 0.05, Y, pz], DGREY);
     });
   }
   function arr(want, key, a, b, col = INKC) {
@@ -641,15 +681,19 @@ export function deep(K, opts) {
   // ── 标注锚点、视野（布局坐标 → 场景坐标）
   const top = (x, z, dy = 0.14) => [x + XS, PT + dy, z + ZS];
   const V = (x0, z0, x1, z1) => [x0 + XS, z0 + ZS, x1 + XS, z1 + ZS];
-  const diskAt = (t) => top(DX, diskZ[t]), plAt = (t) => top(PN_X, plZ[t]), ldAt = (t) => top(PL_X, plZ[t]);
-  const rowAt = (i, x = KEY_X) => top(x, rowZ(i)), resAt = (i) => top(RES_X, rowZ(i), 0.16);
-  const preAt = (z) => top(PRE_X0 + PRE_W / 2, z), midAt = (z) => top(PRE_X0 + 0.8, z), varAt = (z) => top(VX1 - 1.4, z);
-  const cHalfAt = (len) => top(CR - SC / 2, MZ + len * 3 / 4, 0.18), cLabAt = (z) => top(CLAB_X, z);
-  const gSegAt = (g, id) => { const [z0, len] = segAt(g, id); return top(GX0 + GW / 2, z0 + len / 2, 0.16); };
-  const calcGAt = (g) => top(GLAB_X, GPUD[g].calcZ, 0.16), calcCAt = (c) => top(-3.6, CPUD[c].calcZ, 0.16);
-  const manAt = (x) => top(x, SZ, 0.9), elseAt = top(ELSE_X, EXZ), brkAt = top(BRK_X, EXZ);
+  // 参数表的锚点放在名字牌的右端，别压住名字
+  const diskAt = (t) => top(DX + 1.9, diskZ[t]), plAt = (t) => top(PN_X + 1.55, plZ[t]), ldAt = (t) => top(PL_X + PL_W / 2 + 0.02, plZ[t]);
+  const rowAt = (i, x = KEY_X) => top(x, rowZ(i)), resAt = (i) => top(RES_X + RES_W / 2 - 0.2, rowZ(i), 0.16);
+  // 中段格的锚点放在格子右端（格宽随字数变，见 composite）；变量值格的锚点也放右端
+  const preAt = (z) => top(PRE_X0 + PRE_W - 0.25, z), midAt = (z, n) => top(PRE_X0 + Math.max(1.5, 0.19 * n + 0.5) - 0.1, z), varAt = (z) => top(VX1 - 0.3, z);
+  const kAt = (i) => top(LANE_X - 0.27, rowZ(i));
+  // CPU 矩阵两半的锚点：在范围牌右边
+  const cHalfAt = (len) => top(ANCH_X, MZ + len * 3 / 4, 0.18), cTopHalfAt = (len) => top(ANCH_X, MZ + len / 4, 0.18);
+  const gSegAt = (g, id) => { const [z0, len] = segAt(g, id); return top(GX0 + GW * 0.74, z0 + len / 2, 0.18); };
+  const calcGAt = (g) => top(5.85 + 2.1, GPUD[g].calcZ, 0.16), calcCAt = (c) => top(-3.6 - 2.0, CPUD[c].calcZ, 0.16);
+  const manAt = (x) => top(x, SZ, 0.9), elseAt = top(ELSE_X - 1.85, EXZ), brkAt = top(BRK_X + 3.3, EXZ);
   const V_LOOPTOP = V(-6.7, -8.0, 5.4, -2.9), V_LOOPROWS = V(-6.7, -8.0, 5.4, -1.6);
-  const V_FRONT = V(-5.8, 3.0, 8.2, 9.8), V_FRONT_Q = V(-5.8, 3.0, 8.2, 8.8);
+  const V_FRONT = V(-5.8, 3.0, 8.2, 9.8), V_FRONT_Q = V(-5.8, 3.0, 8.2, 8.8), V_FRONT_KV = V(-2.6, 2.9, 8.2, 8.8);
 
   // ── 每一步的底子
   const GOT1 = ['q'], GOT3 = ['q', 'k', 'v'], GOT5 = ['q', 'k', 'v', 'gate', 'up'];
@@ -659,14 +703,24 @@ export function deep(K, opts) {
   const Q_PD = '第 [0, 1024) 行 · (1024, 1024)', Q_HALF = '(1024, 1024) 后一半';
 
   const steps = [
-    { title: '开机：空模型已在 GPU 1',
-      text: '蓝色小人是 rank 1 进程（开机时 spawn 出来的第二个进程）的主线程。ModelRunner 先把默认设备设成 GPU，再建 Qwen3：每个参数一出生就在 GPU 1 上，而且已经是每卡一半的形状——比如 qkv_proj 是 (2048, 1024)，不是两卡合起来的 (4096, 1024)。但里面还是空的（torch.empty 只占位，内容是残值）。接着调 load_model，把磁盘上的数填进去。',
-      code: ['nanovllm/engine/model_runner.py', 30, 32],
+    { title: '开机：rank 1 建好空模型',
+      text: '蓝色小人是 rank 1 进程（开机时 spawn 出来的第二个进程）的主线程。torch.cuda.set_device(1) 让它用 GPU 1；默认设备设成 cuda 之后再建 Qwen3，所以每个参数一出生就在 GPU 1 上。接着调 load_model，把磁盘上的权重装进去。这一步先认画面：左边是磁盘上的模型文件，后中是 load_model 的变量和循环，右上是模型的参数表，前面左右是 CPU 内存和 GPU 1。',
+      code: ['nanovllm/engine/model_runner.py', 27, 32],
+      state: { fn: ['load'], areas: 1 },
+      notes: [
+        { at: manAt(MAN_LOAD), title: 'rank 1 的主线程', text: '它在自己的进程里跑 load_model；rank 0 同时在做同样的事（第 25 步对照）。' },
+        { at: top(DX, 9.05 + 0.5), title: '磁盘上是整份', text: '文件里每个张量都是完整大小。两个进程读的是同一个文件。' },
+        { at: top(10.85, 2.3 + 0.45), title: '参数已经在 GPU 1 上', text: '下一步推近看它们的形状。' },
+      ] },
+    { title: '空模型：每卡一半',
+      text: '建层时，线性层和词表层只建本卡那一份：weight 的形状是 (输出, 输入)，比如 qkv_proj 每卡是 (2048, 1024)，不是两卡合起来的 (4096, 1024)。它们用 torch.empty 建，只占位、内容是残值（虚线边）；同时把自己的 weight_loader 方法挂到参数上（右列），装载时就按它切。RMSNorm（q_norm、input_layernorm 这类）不一样：整份不切，建的时候就是全 1（layernorm.py:14，纸白实心），也没挂 weight_loader。',
+      code: ['nanovllm/layers/linear.py', 21, 26],
+      view: V(5.4, -4.6, 13.4, -1.9),
       state: { fn: ['load'] },
       notes: [
-        { at: plAt('qkv'), title: '每卡一半的形状', text: '每卡 8 个注意力头、4 个 KV 头：q 1024 行 + k、v 各 512 行 = 2048 行。虚线边 = 还空着。' },
-        { at: diskAt('q'), title: '磁盘上是整份', text: '文件里每个张量都是完整大小。两个进程读的是同一个文件。' },
-        { at: manAt(MAN_LOAD), title: 'rank 1 的主线程', text: '它在自己的进程里跑 load_model；rank 0 同时在做同样的事（倒数第二步对照）。' },
+        { at: plAt('qkv'), title: '每卡一半、还空着', text: '两卡时【演示参数】每卡 8 个注意力头、4 个 KV 头【外部：模型配置】：q 1024 行 + k、v 各 512 行 = 2048 行。' },
+        { at: plAt('qn'), title: '整份、初值全 1', text: 'RMSNorm 的权重是 torch.ones(128)，不是空的，也不切。' },
+        { at: ldAt('qkv'), title: '装载函数挂在参数上', text: 'linear.py:26：self.weight.weight_loader = self.weight_loader。词表层同样挂了（embed_head.py:25）。' },
       ] },
     { title: '拿到拆装表',
       text: 'load_model 先向模型要拆装表 packed_modules_mapping（模型没有就用空表）。为什么要它：文件里 q、k、v 是三个分开的张量，nano-vllm 却把三者拼成一个 qkv_proj 参数，一次矩阵乘就算出 q、k、v；gate、up 拼成 gate_up_proj 也是这个道理。表的每一行说：名字里有左边这一段，就换成中间那段，再告诉装载函数这是哪一片。',
@@ -674,8 +728,8 @@ export function deep(K, opts) {
       view: V(-6.7, -4.9, 5.4, 0.2),
       state: { fn: ['load'], tab: 1 },
       notes: [
-        { at: rowAt(0, V_X), title: '三片拼成一个', text: 'q_proj、k_proj、v_proj 都换成 qkv_proj；"q"/"k"/"v" 说明放进哪一段。表写在 qwen3.py:187-193。' },
-        { at: rowAt(3, SH_X), title: '分片号也可以是数', text: 'gate 是第 0 片，up 是第 1 片。' },
+        { at: rowAt(0, V_X + 0.95), title: '三片拼成一个', text: 'q_proj、k_proj、v_proj 都换成 qkv_proj；"q"/"k"/"v" 说明放进哪一段。表写在 qwen3.py:187-193。' },
+        { at: rowAt(3, SH_X + 0.3), title: '分片号也可以是数', text: 'gate 是分片 0，up 是分片 1。' },
       ] },
     { title: '打开文件，取第一个名字',
       text: 'glob 找出目录里所有 *.safetensors——Qwen3-0.6B 只有一个 model.safetensors【外部】。safe_open 以 CPU 方式打开：先只读文件头里的目录（张量名、形状、位置），数据等 get_tensor 时才读【外部：safetensors 的行为】。外层 for 逐个取名字。本场景按讲解顺序挑张量，先看 q_proj；文件里的实际顺序不影响结果，因为每个张量写进的是互不重叠的一段。',
@@ -684,16 +738,16 @@ export function deep(K, opts) {
       state: { fn: ['load'], tab: 1, disk: 'q', diskHot: 1, wn: 'q', wnHot: 1 },
       notes: [
         { at: diskAt('q'), title: '当前这一个', text: 'for weight_name in f.keys()：文件里有的名字逐个过一遍。' },
-        { at: preAt(WZ1), title: 'weight_name', text: '完整的名字：model.layers.0.self_attn.q_proj.weight，折成两行印。' },
+        { at: preAt(WZ1), title: 'weight_name', text: '完整的名字 model.layers.0.self_attn.q_proj.weight，拆成三格印：前缀、中段、.weight。中段单独一格，因为拆装表要比对、替换的就是这一段。' },
       ] },
-    { title: '第 1 个键：q_proj 在名字里',
-      text: '进内层 for：k 依次取拆装表的键，先取 "q_proj"。if k in weight_name 判断的是"k 是不是名字里的一段"（字符串的子串判断），不是"相等"。名字中间正好有 q_proj，条件成立。',
+    { title: '先试 q_proj：在名字里',
+      text: '进内层 for：k 按拆装表的顺序取键，先取 "q_proj"。if k in weight_name 判断的是"k 是不是名字里的一段"（字符串的子串判断），不是"相等"。名字中间正好有 q_proj，条件成立。',
       code: ['nanovllm/utils/loader.py', 17, 18],
       view: V_LOOPTOP,
       state: { fn: ['load'], tab: 1, forOn: 1, disk: 'q', wn: 'q', wnMid: 'hot', k: 0, kHot: 1, res: { 0: '在名字里 → 进 if' } },
       notes: [
-        { at: top(LANE_X, rowZ(0)), title: 'k = "q_proj"', text: '内层循环变量：这一轮拿来比的键。' },
-        { at: midAt(WZ2), title: '对上的一段', text: '名字里有 q_proj 这一段。' },
+        { at: kAt(0), title: 'k = "q_proj"', text: '内层循环变量：这一次拿来比的键。' },
+        { at: midAt(WZ2, 6), title: '对上的一段', text: '名字里有 q_proj 这一段。' },
         { at: resAt(0), title: '判断结果', text: '成立，进 if。' },
       ] },
     { title: '取出 v、shard_id，改名',
@@ -704,26 +758,26 @@ export function deep(K, opts) {
       notes: [
         { at: varAt(WZ1), title: 'v = "qkv_proj"', text: '要换成的那一段。' },
         { at: varAt(WZ2), title: 'shard_id = "q"', text: '告诉装载函数：这是 qkv 里的 q 那一片。' },
-        { at: midAt(PZ2), title: '只换这一段', text: '前缀和 .weight 原样留着。' },
+        { at: midAt(PZ2, 8), title: '只换这一段', text: '前缀和 .weight 原样留着。' },
       ] },
     { title: '按名字找到参数和装载函数',
-      text: 'model.get_parameter(param_name) 按名字在模型里找到这个参数：GPU 1 上的 qkv_proj.weight，(2048, 1024)，还空着。再取它身上挂的 weight_loader：建层时 QKVParallelLinear 把自己的 weight_loader 方法挂到了参数上（linear.py:26）。所以每个参数自带"该怎么切"的函数，load_model 不用管层是哪一种。',
+      text: 'model.get_parameter(param_name) 按名字在模型里找到这个参数：GPU 1 上的 qkv_proj.weight，(2048, 1024)，还空着。再取它身上挂的 weight_loader：就是第 2 步里 QKVParallelLinear 建层时挂上去的那个方法（linear.py:26）。线性层和词表层的参数都自带"该怎么切"的函数，所以 load_model 不用管层是哪一种。',
       code: ['nanovllm/utils/loader.py', 21, 22],
       view: V(-0.2, -8.0, 13.4, -3.2),
       state: { ...Q_LOOP, param: 'qkv', pHot: 1, wl: 'QKVParallelLinear', ldHot: 1 },
       notes: [
         { at: plAt('qkv'), title: 'param 指着它', text: '按全名找到的参数对象，在 GPU 1 上，还空着。' },
-        { at: ldAt('qkv'), title: '参数自带装载函数', text: 'QKVParallelLinear 建层时挂上的；weight_loader 拿到的就是它。' },
+        { at: ldAt('qkv'), title: '参数自带装载函数', text: 'weight_loader 这个变量拿到的就是它。' },
       ] },
     { title: '整份读进 CPU',
-      text: 'f.get_tensor(weight_name) 把 q_proj 整份读进 CPU 内存，就是变量 loaded_weight：(2048, 1024)，16 个头的 q 全在里面，bf16 下 4 MiB。rank 1 只要其中一半，但读的是整份。然后连同 param 和分片号 "q" 一起交给 weight_loader：小人走进装载函数。',
+      text: 'f.get_tensor(weight_name) 把 q_proj 整份读进 CPU 内存，就是变量 loaded_weight：(2048, 1024)，16 个头的 q 全在里面，bf16【外部】下 4 MiB。rank 1 只要其中一半，但读的是整份。然后连同 param 和分片号 "q" 一起交给 weight_loader：小人走进装载函数。',
       code: ['nanovllm/utils/loader.py', 23, 23],
       view: V(-5.8, 1.6, 8.2, 7.8),
       state: { ...Q_LOAD, diskHot: 1, cpuHot: 1 },
       notes: [
-        { at: top(CR - SC / 2, MZ + S, 0.18), title: '整份', text: 'loaded_weight：16 个头 × 128 = 2048 行，每行 1024 个数。' },
+        { at: top(ANCH_X, MZ + S, 0.18), title: '整份', text: 'loaded_weight：16 个头 × 128 = 2048 行，每行 1024 个数。' },
         { at: manAt(MAN_FN), title: '进到装载函数', text: '左边 load_model 还没返回，正等着它。' },
-        { at: gSegAt('qkv', 'k'), title: 'param 还空着', text: '三段都是虚线边。' },
+        { at: gSegAt('qkv', 'k'), title: 'param 还空着', text: 'q、k、v 三段都是虚线边，右边的牌子写着各段占哪几行。' },
       ] },
     { title: '定目的地：q 段 [0, 1024)',
       text: '装载函数先算 param 里哪一段归 q：本卡 8 个头 × 每头 128 = 1024 行，从第 0 行起。param_data = param.data.narrow(0, 0, 1024)，就是 qkv 的第 [0, 1024) 行；k、v 两个分支这次不走。narrow 只是"指着这一段"，不复制。',
@@ -735,13 +789,13 @@ export function deep(K, opts) {
         { at: gSegAt('qkv', 'q'), title: 'param_data', text: '指着这 1024 行的视图，写它就是写 param。' },
       ] },
     { title: 'chunk：rank 1 取后一半',
-      text: 'loaded_weight.chunk(2, 0) 把整份 q_proj 按行切成两半，[self.tp_rank] 选第几半。rank 1 的 tp_rank 是 1，取后一半：原第 1024–2047 行，也就是第 8–15 个头的 q。前一半归 rank 0，这里不用。变量 loaded_weight 从此指着这一半 (1024, 1024)；chunk 也只是视图，不复制。',
+      text: 'loaded_weight.chunk(2, 0) 沿第 0 维（输出维，也就是 weight 的行）把整份 q_proj 切成两半，[self.tp_rank] 选第几半。rank 1 的 tp_rank 是 1，取后一半：第 1024–2047 行（从 0 数），也就是第 8–15 个头的 q。前一半归 rank 0，这里不用。变量 loaded_weight 从此指着这一半 (1024, 1024)；chunk 也只是视图，不复制。',
       code: ['nanovllm/layers/linear.py', 127, 127],
       view: V(-5.8, 3.0, 2.8, 8.8),
-      state: { ...Q_LOAD, cut: 1, cpuHalfHot: 1, cpuVal: Q_HALF, gWin: 'q', pdata: Q_PD, calcC: ['chunk(2, 0)：按行切成两半', '[tp_rank] = [1] → 后一半'] },
+      state: { ...Q_LOAD, cut: 1, cpuHalfHot: 1, cpuVal: Q_HALF, gWin: 'q', pdata: Q_PD, calcC: ['chunk(2, 0)：沿第 0 维切两半', '[tp_rank] = [1] → 后一半'] },
       notes: [
-        { at: cHalfAt(2 * S), title: '后一半归 rank 1', text: '原第 1024–2047 行 = 第 8–15 个头。' },
-        { at: top(CR - SC / 2, MZ + S / 2, 0.18), title: '前一半归 rank 0', text: '读进来了，但 rank 1 不拷它。' },
+        { at: cHalfAt(2 * S), title: '后一半归 rank 1', text: '行 1024–2047 = 第 8–15 个头（从 0 数）。' },
+        { at: cTopHalfAt(2 * S), title: '前一半归 rank 0', text: '读进来了，但 rank 1 不拷它。' },
         { at: calcCAt('q'), title: '切法', text: 'tp_rank 是建层时记下的：本进程是第几卡（linear.py:23）。' },
       ] },
     { title: 'copy_：写进 GPU 1',
@@ -763,52 +817,70 @@ export function deep(K, opts) {
         { at: elseAt, title: '这次不走 else', text: 'else 和 for 同一缩进，左边的竖条把它连在 for 上。' },
         { at: manAt(MAN_LOAD), title: '回到 load_model', text: '装载函数已经返回。' },
       ] },
-    { title: 'k_proj：第 1 个键不在',
-      text: '下一个名字 model.layers.0.self_attn.k_proj.weight。内层 for 从头来：k = "q_proj"，名字里没有这一段，条件不成立，这一轮什么都不做，接着取下一个 k。',
+    { title: 'k_proj：q_proj 不在名字里',
+      text: '下一个名字 model.layers.0.self_attn.k_proj.weight。内层 for 从头来：k = "q_proj"，名字里没有这一段，条件不成立，这一次什么都不做，接着取下一个 k。',
       code: ['nanovllm/utils/loader.py', 17, 18],
       view: V_LOOPROWS,
       state: { fn: ['load'], tab: 1, forOn: 1, disk: 'k', diskDone: ['q'], wn: 'k', wnHot: 1, k: 0, kHot: 1, res: { 0: '不在 → 试下一个 k' }, got: GOT1 },
       notes: [
-        { at: midAt(WZ2), title: '新的名字', text: '中段是 k_proj。' },
+        { at: midAt(WZ2, 6), title: '新的名字', text: '中段是 k_proj。' },
         { at: resAt(0), title: '判断结果', text: '"q_proj" 不是它的一段。' },
       ] },
-    { title: '第 2 个键：k_proj 对上',
+    { title: '再试 k_proj：对上',
       text: 'k = "k_proj"：在名字里，进 if。取出 v = "qkv_proj"、shard_id = "k"，改名后还是 qkv_proj.weight——三个文件张量装进同一个参数。找到的 param 和 weight_loader 也都和 q 那次一样。',
       code: ['nanovllm/utils/loader.py', 17, 22],
       view: V_LOOPROWS,
       state: { fn: ['load'], tab: 1, forOn: 1, disk: 'k', diskDone: ['q'], wn: 'k', wnMid: 'hot', k: 1, kHot: 1, tried: [0], hit: 1, vs: ['qkv_proj', '"k"'], vsHot: 1, pn: 'k', pnHot: 1, res: { 1: '在名字里 → 进 if' }, got: GOT1 },
       notes: [
-        { at: top(LANE_X, rowZ(1)), title: 'k = "k_proj"', text: '浅橙那一行是上一轮试过的。' },
+        { at: kAt(1), title: 'k = "k_proj"', text: '浅橙那一行是上一次试过的。' },
         { at: varAt(WZ2), title: 'shard_id = "k"', text: '这次写 qkv 里的 k 那一段。' },
       ] },
     { title: 'k 段：[1024, 1536)',
-      text: '照 q 的样子：get_tensor 读出整份 k_proj (1024, 1024)。装载函数走 k 分支：本卡 4 个 KV 头 × 128 = 512 行，从第 1024 行起（紧跟 q 段）。chunk(2, 0)[1] 取后一半——原第 512–1023 行——拷进 [1024, 1536)。k 只有 q 的一半，因为 KV 头只有 8 个（注意力头 16 个）。v_proj 同理：第 3 个键对上，装进 [1536, 2048)。',
+      text: '照 q 的样子：get_tensor 读出整份 k_proj (1024, 1024)。装载函数走 k 分支：本卡 4 个 KV 头 × 128 = 512 行，从第 1024 行起（紧跟 q 段）。chunk(2, 0)[1] 取后一半——第 512–1023 行——拷进 [1024, 1536)。k 只有 q 的一半，因为这个模型 KV 头只有 8 个、注意力头 16 个【外部】。',
       code: ['nanovllm/layers/linear.py', 120, 128],
-      view: V_FRONT_Q,
+      view: V_FRONT_KV,
       state: { ...Q_LOAD, disk: 'k', diskHot: 1, diskDone: ['q'], wn: 'k', k: 1, hit: 1, vs: ['qkv_proj', '"k"'], pn: 'k', fn: ['qkv', '"k"'], cpu: 'k', cut: 1, cpuHalfHot: 1, cpuVal: '(512, 1024) 后一半', gHot: 'k', gWin: 'k', pdata: '第 [1024, 1536) 行 · (512, 1024)', copy: 1, got: GOT1, calcG: ['shard_size = 4 头 × 128 = 512', 'shard_offset = 8 × 128 = 1024'] },
       notes: [
         { at: calcGAt('qkv'), title: '目的地', text: 'k 段在 q 段之后，只有 512 行。' },
-        { at: cHalfAt(S), title: '后一半', text: '原第 512–1023 行 = 第 4–7 个 KV 头。' },
+        { at: cHalfAt(S), title: '后一半', text: '行 512–1023 = 第 4–7 个 KV 头（从 0 数）。' },
       ] },
-    { title: 'gate_proj：第 4 个键',
-      text: 'v_proj 已照 k 的样子装好，qkv_proj 齐了（参数表里变金）。下一个 mlp.gate_proj.weight：内层 for 试过 q_proj、k_proj、v_proj 都不在，第 4 个键 gate_proj 对上 → gate_up_proj，分片 0。MergedColumnParallelLinear 的装载：shard_offset = 0，shard_size = 3072 // 2 = 1536；整份 gate (3072, 1024) 取后一半，拷进 [0, 1536)。下一个 up_proj 同理：第 5 个键、分片 1，装进 [1536, 3072)。',
+    { title: 'v 段：[1536, 2048)',
+      text: '下一个名字 v_proj：内层 for 试过 q_proj、k_proj 都不在，v_proj 对上 → qkv_proj、分片 "v"。装载函数走最后那个分支：shard_size 还是 4 × 128 = 512，shard_offset = 1024 + 512 = 1536，紧跟 k 段。整份 v_proj (1024, 1024) 取后一半，拷进 [1536, 2048)。q、k、v 三段齐了，下一步起参数表里 qkv_proj 变金。',
+      code: ['nanovllm/layers/linear.py', 123, 128],
+      view: V_FRONT_KV,
+      state: { ...Q_LOAD, disk: 'v', diskHot: 1, diskDone: ['q', 'k'], wn: 'v', k: 2, hit: 2, tried: [0, 1], vs: ['qkv_proj', '"v"'], pn: 'v', fn: ['qkv', '"v"'], cpu: 'v', cut: 1, cpuHalfHot: 1, cpuVal: '(512, 1024) 后一半', gHot: 'v', gWin: 'v', pdata: '第 [1536, 2048) 行 · (512, 1024)', copy: 1, got: ['q', 'k'], calcG: ['shard_size = 4 头 × 128 = 512', 'shard_offset = 1024 + 512 = 1536'] },
+      notes: [
+        { at: calcGAt('qkv'), title: '目的地', text: 'v 段在 k 段之后，也是 512 行。' },
+        { at: gSegAt('qkv', 'v'), title: '三段齐了', text: 'q、k 已是金色（装定）；v 这一步写。' },
+      ] },
+    { title: 'gate_proj：分片 0',
+      text: '下一个名字 mlp.gate_proj.weight：内层 for 试过 q_proj、k_proj、v_proj 都不在，gate_proj 对上 → gate_up_proj，分片号 0。这次是 MergedColumnParallelLinear 的装载函数：shard_offset = sum([]) // 2 = 0，shard_size = 3072 // 2 = 1536。整份 gate (3072, 1024) 沿第 0 维取后一半，拷进 [0, 1536)。',
       code: ['nanovllm/layers/linear.py', 87, 93],
       view: V_FRONT,
       state: { fn: ['merged', '0'], cpu: 'gate', cut: 1, cpuHalfHot: 1, cpuVal: '(1536, 1024) 后一半', gpu: 'gu', gHot: 'gate', gWin: 'gate', pdata: '第 [0, 1536) 行 · (1536, 1024)', copy: 1, got: GOT3, calcG: ['shard_offset = sum([]) // 2 = 0', 'shard_size = 3072 // 2 = 1536'] },
       notes: [
-        { at: calcGAt('gu'), title: '按分片号算位置', text: 'output_sizes = [3072, 3072]：分片 0 从 0 起，分片 1 从 3072 // 2 = 1536 起。' },
-        { at: cHalfAt(3 * S), title: '后一半', text: '原第 1536–3071 行。' },
-        { at: gSegAt('gu', 'up'), title: 'up 段', text: '下一个张量 up_proj 填这里。' },
+        { at: calcGAt('gu'), title: '按分片号算位置', text: 'output_sizes = [3072, 3072]：分片 0 前面没有别的分片，从 0 起。' },
+        { at: cHalfAt(3 * S), title: '后一半', text: '行 1536–3071（从 0 数）。' },
+        { at: gSegAt('gu', 'up'), title: 'up 段还空着', text: '下一个张量 up_proj 填这里。' },
+      ] },
+    { title: 'up_proj：分片 1',
+      text: '下一个名字 mlp.up_proj.weight：q_proj、k_proj、v_proj、gate_proj 都不在，up_proj 对上 → 还是 gate_up_proj，分片号 1。shard_offset = sum([3072]) // 2 = 1536：前面那片 gate 在本卡占 1536 行，up 接在它后面；shard_size 也是 1536。整份 up (3072, 1024) 取后一半，拷进 [1536, 3072)，gate_up_proj 齐了。',
+      code: ['nanovllm/layers/linear.py', 89, 93],
+      view: V_FRONT,
+      state: { fn: ['merged', '1'], cpu: 'up', cut: 1, cpuHalfHot: 1, cpuVal: '(1536, 1024) 后一半', gpu: 'gu', gHot: 'up', gWin: 'up', pdata: '第 [1536, 3072) 行 · (1536, 1024)', copy: 1, got: [...GOT3, 'gate'], calcG: ['shard_offset = sum([3072]) // 2 = 1536', 'shard_size = 3072 // 2 = 1536'] },
+      notes: [
+        { at: calcGAt('gu'), title: '接在分片 0 后面', text: '前面各分片的总长 3072，每卡占一半 = 1536。' },
+        { at: gSegAt('gu', 'up'), title: 'up 段', text: 'gate 段已是金色；两段齐了。' },
       ] },
     { title: 'o_proj：5 个键都不在',
-      text: 'up_proj 也装好了，gate_up_proj 齐了。下一个 self_attn.o_proj.weight：内层 for 把 5 个键挨个试完，没有一个是它名字里的一段——o_proj 不用拼，模型里也叫这个名字。for 正常走完、一次 break 都没发生，于是进 else。这就是 for…else 的用处：不用另设一个"找到没有"的标记。',
+      text: '下一个名字 self_attn.o_proj.weight：内层 for 把 5 个键挨个试完，没有一个是它名字里的一段——o_proj 不用拼，模型里也叫这个名字。for 正常走完、一次 break 都没发生，于是进 else。这就是 for…else 的用处：不用另设一个"找到没有"的标记。',
       code: ['nanovllm/utils/loader.py', 17, 25],
       view: V(-6.7, -8.0, 5.4, 1.6),
       state: { fn: ['load'], tab: 1, forOn: 1, disk: 'o', diskDone: ['q', 'k', 'v', 'gate', 'up'], wn: 'o', wnHot: 1, k: 4, kHot: 1, tried: [0, 1, 2, 3], res: { 0: '不在', 1: '不在', 2: '不在', 3: '不在', 4: '不在 → 循环走完' }, exit: 'else', exitHot: 1, got: GOT5 },
       notes: [
         { at: resAt(4), title: '最后一个键也不在', text: 'k 停在 up_proj，循环自然结束。' },
         { at: elseAt, title: '进 else', text: '没被 break 打断过，else 才执行。' },
-        { at: top(BAR_X, -1.5), title: 'else 挂在 for 上', text: 'loader.py 第 25 行的 else 和第 17 行的 for 同一缩进。' },
+        { at: top(BAR_X, -1.9), title: 'else 挂在 for 上', text: '这根竖条连着 for 和 else：loader.py 第 25 行的 else 和第 17 行的 for 同一缩进。' },
       ] },
     { title: 'else：按原名找参数',
       text: 'else 里不改名，直接 get_parameter(weight_name)：模型里就有 o_proj.weight，(1024, 1024)。getattr 的第三个参数是默认值——参数上挂了 weight_loader 就用它，没挂就用 default_weight_loader。o_proj 是 RowParallelLinear，挂了自己的。这里调用时只传两个参数，没有分片号。',
@@ -819,26 +891,26 @@ export function deep(K, opts) {
         { at: plAt('o'), title: '原名就找得到', text: 'param 指着 o_proj.weight，还空着。' },
         { at: ldAt('o'), title: '它自己的装载函数', text: 'RowParallelLinear 建层时挂上的。' },
       ] },
-    { title: 'o_proj：取后一半的列',
-      text: 'RowParallelLinear 沿第 1 维（列）切：shard_size = 1024，start = tp_rank × 1024 = 1024，narrow(1, 1024, 1024) 取原第 1024–2047 列，整块拷进本卡的 o_proj。为什么切列：o_proj 的输入是 16 个头的输出首尾拼成的 2048 维，rank 1 只算第 8–15 个头，用得上的只有和它们相乘的那 1024 列。down_proj 同理，取第 1536–3071 列。',
+    { title: 'o_proj：切输入维',
+      text: 'RowParallelLinear 切输入维：weight 的形状是 (输出, 输入) = (1024, 2048)，输入维是第 1 维，也就是 weight 的列（板上画成竖线）。tp_dim = 1，shard_size = 1024，start = tp_rank × 1024 = 1024，narrow(1, 1024, 1024) 取第 1024–2047 列，整块拷进本卡的 o_proj。为什么切输入维：o_proj 的输入是 16 个头的输出首尾拼成的 2048 维，rank 1 只算第 8–15 个头，用得上的只有和它们相乘的那 1024 列。类名里的 Row 是按 y = x·Wᵀ 的说法（切 Wᵀ 的行），这里只当名字用。down_proj 同理，取第 1536–3071 列。',
       code: ['nanovllm/layers/linear.py', 142, 150],
-      view: V(-5.8, 3.0, 8.2, 9.0),
-      state: { fn: ['row'], cpu: 'o', cut: 1, cpuHalfHot: 1, cpuVal: '(1024, 1024) 右半', gpu: 'o', gHot: 'o', copy: 1, got: GOT5, calcC: ['tp_dim = 1：按列切', 'start = 1 × 1024'] },
+      view: V(-5.8, 3.0, 8.2, 7.9),
+      state: { fn: ['row'], cpu: 'o', cut: 1, cpuHalfHot: 1, cpuVal: '(1024, 1024) 右半', gpu: 'o', gHot: 'o', copy: 1, got: GOT5, calcC: ['tp_dim = 1：切输入维', 'start = 1 × 1024 = 1024'] },
       notes: [
-        { at: top(CR - SC / 2, MZ + S / 2, 0.18), title: '右半的列', text: '和第 8–15 个头的输出相乘的那些列。' },
+        { at: top(CR - 0.15, MZ + S - 0.14, 0.18), title: '右半的列', text: '列 1024–2047：和第 8–15 个头的输出相乘的那些列。' },
         { at: gSegAt('o', 'o'), title: '整块都是', text: '本卡的 o_proj 是 (1024, 1024)，一次写满，不用 narrow 目的地。' },
       ] },
     { title: '词嵌入：后半张词表',
-      text: 'model.embed_tokens.weight (151936, 1024) 也走 else。VocabParallelEmbedding 的装载按行切：shard_size = 75968，start = 1 × 75968，取第 75968–151935 行——词表后一半的词向量，正好是本卡查表时负责的那些 token。参数表里的 lm_head 会一起变金，原因后面单独讲。',
+      text: 'model.embed_tokens.weight (151936, 1024) 也走 else。VocabParallelEmbedding 的装载沿第 0 维切：shard_size = 75968，start = 1 × 75968，取第 75968–151935 行——词表后一半的词向量。查表时两卡各管半本：查得到的查，本卡查不到的 token 那一行清零，两卡的结果再 all_reduce 相加（embed_head.py:36-41，详见 vocab 零件）。参数表里的 lm_head 会一起变金，原因后面单独讲。',
       code: ['nanovllm/layers/embed_head.py', 27, 32],
       view: V_FRONT,
       state: { fn: ['vocab'], cpu: 'embed', cut: 1, cpuHalfHot: 1, cpuVal: '(75968, 1024) 后一半', gpu: 'embed', gHot: 'embed', copy: 1, got: GOT7, calcC: ['shard_size = 75968', 'start = 1 × 75968'] },
       notes: [
         { at: cHalfAt(3 * S), title: '后半张词表', text: 'token 号 75968–151935 的词向量。' },
-        { at: gSegAt('embed', 'embed'), title: '本卡的词嵌入', text: '(75968, 1024)。号不在这段的 token，查表时由 rank 0 那边给出。' },
+        { at: gSegAt('embed', 'embed'), title: '本卡的词嵌入', text: '(75968, 1024)。号小于 75968 的 token 本卡查不到，那一行清零，靠两卡相加补齐。' },
       ] },
     { title: 'norm：整份照抄',
-      text: 'model.layers.0.input_layernorm.weight 只有 1024 个数。走 else 后，getattr 在参数上找不到 weight_loader（RMSNorm 的参数是普通的 nn.Parameter），就用默认值 default_weight_loader：不切，整份 copy_，两张卡各存一份一样的。q_norm、k_norm、post_attention_layernorm、model.norm 都是这样。',
+      text: 'model.layers.0.input_layernorm.weight 只有 1024 个数。走 else 后，getattr 在参数上找不到 weight_loader（RMSNorm 的参数是普通的 nn.Parameter，建层时是全 1），就用默认值 default_weight_loader：不切，整份 copy_ 盖掉那些 1，两张卡各存一份一样的。q_norm、k_norm、post_attention_layernorm、model.norm 都是这样。',
       code: ['nanovllm/utils/loader.py', 8, 9],
       view: V(-5.0, 1.6, 8.2, 6.6),
       state: { fn: ['default'], cpu: 'iln', cpuHot: 1, gpu: 'iln', gHot: 'iln', copy: 1, got: GOT8 },
@@ -847,39 +919,39 @@ export function deep(K, opts) {
         { at: manAt(MAN_FN), title: '默认的装载函数', text: 'getattr(param, "weight_loader", default_weight_loader) 的第三个参数（loader.py:27）。' },
       ] },
     { title: 'lm_head：和词嵌入同一块',
-      text: 'lm_head 没有单独装：建模型时（装载之前）就执行了 lm_head.weight.data = embed_tokens.weight.data，两个参数共用同一块显存，前提是 config 的 tie_word_embeddings 为真（0.6B 是真【外部】）。所以装好词嵌入，lm_head 也就有了。文件里有没有单独的 lm_head.weight，源码没说；有的话会走 else 按原名装，写的还是这同一块【推断】。',
+      text: 'lm_head 没有单独装：建模型时（装载之前）就执行了 lm_head.weight.data = embed_tokens.weight.data，两个参数共用同一块显存（左边的橙色括号），前提是 config 的 tie_word_embeddings 为真（0.6B 是真【外部】）。所以装好词嵌入，lm_head 也就有了。文件里有没有单独的 lm_head.weight，源码没说；有的话会走 else 按原名装，写的还是这同一块【推断】。',
       code: ['nanovllm/models/qwen3.py', 201, 203],
-      view: V(5.6, -8.0, 13.4, -2.6),
+      view: V(5.3, -8.0, 13.4, -2.6),
       state: { fn: ['load'], got: GOT10, lmLink: 1 },
       notes: [
         { at: plAt('lm'), title: '指向同一块数据', text: '不是复制：改其中一个，另一个也变。' },
-        { at: plAt('embed'), title: '只装了这一个', text: '上一步拷进来的后半张词表。' },
+        { at: plAt('embed'), title: '只装了这一个', text: '第 22 步拷进来的后半张词表。' },
       ] },
     { title: '对照 rank 0：留前一半',
-      text: '同一时刻，rank 0 进程（你的进程）的主线程跑的是同一份 load_model，逐行一样，只差 tp_rank = 0：chunk 取 [0]，前一半；narrow 的起点是 0。所以 rank 0 拿 q_proj 的第 0–1023 行、o_proj 的第 0–1023 列、词表的 [0, 75968)；norm 一样整份。两个进程各自把整份张量读进自己的内存再切，所以文件被读了两遍【推断】。',
+      text: '同一时刻，rank 0 进程的主线程（橙色小人）跑的是同一份 load_model，逐行一样，只差 tp_rank = 0：chunk 取 [0]，前一半；narrow 的起点是 0。所以 rank 0 拿 q_proj 的第 0–1023 行、o_proj 的第 0–1023 列、词表的 [0, 75968)；norm 一样整份。两个进程都是先 get_tensor 把整份读进 CPU（loader.py:23, 28），进了装载函数才切——为什么不只读自己那一半，源码没说；safetensors 有只读一部分的接口 get_slice【外部】，这里没用。每次只读一个张量，用完就不再引用，所以 CPU 内存里同时只多一个整张量【推断】。',
       code: ['nanovllm/layers/linear.py', 126, 128],
       view: V(-6.7, 3.0, 8.2, 9.8),
       state: { cmp: 1, got: GOT10 },
       notes: [
-        { at: top(CR - SC / 2, CMPZ[0] - S / 2, 0.18), title: 'rank 0：前一半', text: '橙色 = 它这一步在读、在写的。' },
-        { at: top(GX0 + GW / 2, CMPZ[1] - S / 2, 0.18), title: 'rank 1：后一半', text: '金色 = 前面已经装好的。' },
-        { at: top(-3.8, CMPZ[1]), title: '各读一遍整份', text: '两边都是 get_tensor 读整份再切；源码没用只读一部分的办法。' },
+        { at: top(ANCH_X, CMPZ[0] - S / 2, 0.18), title: 'rank 0：前一半', text: '橙色小人是 rank 0 的主线程。纸白 = 被取走的那一半，灰 = 不要的。' },
+        { at: top(GX0 + GW * 0.74, CMPZ[1] + S / 2, 0.18), title: 'rank 1：后一半', text: '两边的 q 段都已装好（金色）。' },
+        { at: top(-3.85 - 1.55, CMPZ[1] + 0.4), title: '各读一遍整份', text: '两边都是 get_tensor 读整份再切；文件被两个进程各读一遍【推断：操作系统可能有缓存】。' },
       ] },
     { title: '假设：文件里少了一个',
-      text: '假设（本例没有这件事）：文件里没有 q_norm.weight。load_model 只遍历文件里有的名字（第 16 行），从不反过来核对模型的参数是不是都装到了：q_norm 就一直留着 torch.empty 时的残值，函数照常返回、不报错。源码里没有这一步检查。',
+      text: '假设（本例没有这件事）：文件里没有 q_norm.weight。load_model 只遍历文件里有的名字（第 16 行），从不反过来核对模型的参数是不是都装到了：q_norm 就一直是建层时的初始值——RMSNorm 的权重建的时候是全 1（layernorm.py:14）——函数照常返回、不报错。源码里没有这一步检查。',
       code: ['nanovllm/utils/loader.py', 14, 16],
-      view: V(5.6, -5.0, 13.4, 9.8),
-      state: { banner: 'hypo', got: GOT10, diskGone: 'qn' },
+      view: V(5.4, -3.2, 13.4, 6.6),
+      state: { banner: 'hypo', got: GOT10.filter((x) => x !== 'qn'), diskGone: 'qn' },
       notes: [
-        { at: plAt('qn'), title: '一直空着', text: '虚线边 = 没装上。没有任何地方报错。' },
-        { at: top(10.9, 3.3), title: '这是假设', text: '虚线框 = 假设。真实的 Qwen3-0.6B 文件里有 q_norm。' },
+        { at: plAt('qn'), title: '没装上，仍是全 1', text: '纸白 = 建层时的初值，不是装进来的权重（金色）。没有任何地方报错。' },
+        { at: top(10.9 + 2.15, 2.55), title: '这是假设', text: '虚线框 = 假设。真实的 Qwen3-0.6B 文件里有 q_norm。' },
       ] },
   ];
 
   return {
     group, size: [W, D], height: 1.2,
     title: 'rank 1 只装自己那一半',
-    intro: '开机时两个进程各建一份"半宽"的 Qwen3，再从磁盘装权重；装完回到 ModelRunner，接着预热、切 KV 块。这里跟着 rank 1（第二个进程）的主线程走一遍 load_model：磁盘上每个张量都是整份，它要按名字找到模型里对应的参数，只把属于本卡的那一半拷上 GPU 1。数据是 Qwen3-0.6B 真实的张量名和形状（来自模型文件，不在本仓库）、两卡切分。本场景约定：矩阵的行数、列数都按比例画（词表太长，不按比例），上面的细横线示意一行一行；金色 = 已经装进 GPU、之后不再变的权重。',
+    intro: '本例用两卡【演示参数，默认 1 卡】。开机时 rank 1 进程（第二个进程）先建一份空的 Qwen3，再调 load_model 从磁盘装权重：磁盘上每个张量都是整份，它按名字找到模型里对应的参数，只把属于本卡的那一半拷上 GPU 1。张量名和形状是 Qwen3-0.6B 的【外部：来自模型文件，不在本仓库】。本场景另有约定：蓝色小人 = rank 1 的主线程；淡色长牌 = 正在执行的函数；矩阵按比例画（词表除外），板上的细线只示意"一行一行 / 一列一列"，不是真实行数。',
     steps, set,
   };
 }
