@@ -67,7 +67,7 @@ export default function (K, opts) {
 ## 六、自检（必须做）
 
 ```bash
-/private/tmp/claude-501/-Users-qudi-code-code-canvas/082fcca6-efb9-434d-b899-691897c5ae89/scratchpad/try3d.sh <项目> <模型名>
+<引擎目录>/tools/try.sh <项目> <模型名>
 ```
 
 它会把 `demo` 里的每个状态各摆一份，截两张图到 `projects/<项目>/.try/<模型名>.near.png` 和 `.try/<模型名>.far.png`，并报告运行错误。
@@ -148,7 +148,7 @@ export function deep(K, opts) {      // opts { color, label, sub, threads }
 - `text` 讲事实和原因，尤其是"为什么这么做"（比如为什么先接新节点再改前驱）。
 - 风格、取色、不许编造的规矩和外面的造型一样。
 
-自检：`try3d.sh <项目> <模型名> --deep` 会给每一小步截一张 `projects/<项目>/.try/<模型名>.deep-<步号>.png`（图下方印着这一步的标题、代码出处、
+自检：`tools/try.sh <项目> <模型名> --deep` 会给每一小步截一张 `projects/<项目>/.try/<模型名>.deep-<步号>.png`（图下方印着这一步的标题、代码出处、
 标注标题；洋红小球是标注的锚点）。**每一张都要看**，至少两轮。检查：这一步和上一步相比，画面上变了什么？变的东西
 是不是正好对应那几行代码？没读过源码的人只看画面和文字，跟得上吗？
 

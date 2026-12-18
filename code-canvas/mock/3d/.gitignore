@@ -1,3 +1,4 @@
 .try/
 projects/*/.try/
 projects/*/models/_index.js
+projects/*/.review/

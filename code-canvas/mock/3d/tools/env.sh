@@ -1,0 +1,5 @@
+# 本机依赖的位置（已设置的环境变量优先）。换机器时改这里。
+export CANVAS_THREE="${CANVAS_THREE:-/Users/qudi/Library/CloudStorage/GoogleDrive-diqu97@gmail.com/My Drive/AI-Brain/code/AI Agent Devlopment/node_modules/three}"
+export CANVAS_ESBUILD="${CANVAS_ESBUILD:-/Users/qudi/Desktop/workspace/Random/lines_of_battle_bot/node_modules/.bin/esbuild}"
+export NODE_PATH="${NODE_PATH:-/Users/qudi/Desktop/workspace/Random/lines_of_battle_bot/node_modules}"
+export CANVAS_TEST_CHROMIUM="${CANVAS_TEST_CHROMIUM:-$HOME/Library/Caches/ms-playwright/chromium-1217/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing}"
