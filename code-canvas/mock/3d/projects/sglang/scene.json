@@ -6,10 +6,34 @@
  "howto": [
   [
    "板子",
-   "一块板 = 一个进程。"
+   "一块板 = 一个进程。这里有三块：你的进程、Scheduler 进程、Detokenizer 进程。"
+  ],
+  [
+   "垫高的区域",
+   "板上垫高的一块 = sglang 这个库。左边板上库外的那一小块是你自己的代码。"
+  ],
+  [
+   "零件",
+   "一个零件 = 一个模块，造型就是它内部的结构。大多数零件可以点进去看它一步步怎么算。"
+  ],
+  [
+   "小人",
+   "一个小人 = 一个 CPU 线程，共三个，各在自己的板上走。小人躺下 = 睡着等。"
+  ],
+  [
+   "板外",
+   "下方是 GPU 显存里的东西和三条 CUDA 流；右上是磁盘上的模型目录；板之间的粉色小块是三根管道。"
+  ],
+  [
+   "方括号",
+   "【假设】= 为了演示设的数；【演示参数】= 合法的传参但不是默认值；【推断】= 源码没写明、读代码推出来的；【外部】= 不在这个仓库里的事实。"
+  ],
+  [
+   "轮和步",
+   "调度器的循环转一次叫\"一轮\"，编号 A1、A2…、B1、B2…。\"步\"只指这份讲解的一步。"
   ]
  ],
- "not_covered": "（待写）",
+ "not_covered": "这一版不讲：两张卡以上的并行（TP≥2）、长提示分块 prefill、显存不够时的退让、投机解码、PD 分离、HiCache、多模态、LoRA、约束解码、HTTP 服务器；前缀树线上默认用同算法的 Rust 实现，这里讲 Python 版；两个只负责盯梢的看门狗线程没有画。",
  "threads": {
   "caller": {
    "label": "你的线程（主进程）",
@@ -127,7 +151,11 @@
    "w": 3.2,
    "d": 4.8,
    "color": "#e9ecef",
-   "model": "app"
+   "model": "app",
+   "state": {
+    "call": "idle",
+    "ret": ""
+   }
   },
   {
    "id": "engine",
@@ -140,7 +168,12 @@
    "w": 7.0,
    "d": 4.2,
    "color": "#495057",
-   "model": "engine"
+   "model": "engine",
+   "state": {
+    "on": true,
+    "phase": "idle",
+    "kids": 2
+   }
   },
   {
    "id": "tok_mgr",
@@ -153,7 +186,14 @@
    "w": 7.0,
    "d": 5.8,
    "color": "#e8590c",
-   "model": "tok_mgr"
+   "model": "tok_mgr",
+   "state": {
+    "on": true,
+    "loop": false,
+    "tickets": [],
+    "rung": [],
+    "sock": 2
+   }
   },
   {
    "id": "loop",
@@ -166,7 +206,15 @@
    "w": 5.8,
    "d": 4.6,
    "color": "#f59f00",
-   "model": "loop"
+   "model": "loop",
+   "state": {
+    "on": true,
+    "round": "",
+    "phase": "idle",
+    "waiting": [],
+    "running": [],
+    "inflight": []
+   }
   },
   {
    "id": "admit",
@@ -179,7 +227,15 @@
    "w": 5.8,
    "d": 4.0,
    "color": "#e67700",
-   "model": "admit"
+   "model": "admit",
+   "state": {
+    "on": true,
+    "rows": [],
+    "offset": [
+     0,
+     0
+    ]
+   }
   },
   {
    "id": "result",
@@ -192,7 +248,12 @@
    "w": 5.8,
    "d": 3.6,
    "color": "#d9480f",
-   "model": "result"
+   "model": "result",
+   "state": {
+    "on": true,
+    "doing": "",
+    "outs": {}
+   }
   },
   {
    "id": "batch",
@@ -205,7 +266,14 @@
    "w": 4.6,
    "d": 6.0,
    "color": "#868e96",
-   "model": "batch"
+   "model": "batch",
+   "state": {
+    "on": true,
+    "mode": "",
+    "reqs": [],
+    "seq": [],
+    "ext": []
+   }
   },
   {
    "id": "radix",
@@ -218,7 +286,13 @@
    "w": 7.2,
    "d": 6.6,
    "color": "#2f9e44",
-   "model": "radix"
+   "model": "radix",
+   "state": {
+    "on": true,
+    "stage": "root",
+    "lockShared": 0,
+    "hit": ""
+   }
   },
   {
    "id": "lru",
@@ -231,7 +305,14 @@
    "w": 7.2,
    "d": 2.8,
    "color": "#5c940d",
-   "model": "lru"
+   "model": "lru",
+   "state": {
+    "on": true,
+    "evictable": 0,
+    "protected": 0,
+    "heap": [],
+    "pop": ""
+   }
   },
   {
    "id": "kv",
@@ -244,7 +325,51 @@
    "w": 7.2,
    "d": 3.0,
    "color": "#0c8599",
-   "model": "kv"
+   "model": "kv",
+   "state": {
+    "on": true,
+    "free": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17,
+     18,
+     19,
+     20,
+     21,
+     22,
+     23,
+     24,
+     25,
+     26,
+     27,
+     28,
+     29,
+     30,
+     31,
+     32
+    ],
+    "freeRows": [
+     1,
+     2,
+     3,
+     4
+    ],
+    "hot": []
+   }
   },
   {
    "id": "worker",
@@ -257,7 +382,13 @@
    "w": 5.0,
    "d": 5.0,
    "color": "#7048e8",
-   "model": "worker"
+   "model": "worker",
+   "state": {
+    "on": true,
+    "mode": "",
+    "bs": 0,
+    "bucket": 0
+   }
   },
   {
    "id": "sampler",
@@ -270,7 +401,11 @@
    "w": 5.0,
    "d": 2.6,
    "color": "#fab005",
-   "model": "sampler"
+   "model": "sampler",
+   "state": {
+    "on": true,
+    "out": []
+   }
   },
   {
    "id": "qwen3",
@@ -283,7 +418,13 @@
    "w": 4.6,
    "d": 8.4,
    "color": "#364fc7",
-   "model": "qwen3"
+   "model": "qwen3",
+   "state": {
+    "on": true,
+    "write": [],
+    "readRows": [],
+    "readLen": 0
+   }
   },
   {
    "id": "detok",
@@ -296,7 +437,13 @@
    "w": 7.0,
    "d": 6.8,
    "color": "#2b8a3e",
-   "model": "detok"
+   "model": "detok",
+   "state": {
+    "on": true,
+    "phase": "sleep",
+    "rows": [],
+    "text": ""
+   }
   },
   {
    "id": "pipe",
@@ -309,7 +456,10 @@
    "w": 3.4,
    "d": 2.2,
    "color": "#dee2e6",
-   "model": "pipe"
+   "model": "pipe",
+   "state": {
+    "msg": ""
+   }
   },
   {
    "id": "ipc_req",
@@ -322,7 +472,11 @@
    "w": 3.4,
    "d": 2.6,
    "color": "#ffa8a8",
-   "model": "ipc"
+   "model": "ipc",
+   "state": {
+    "ends": 2,
+    "pkt": ""
+   }
   },
   {
    "id": "ipc_tok",
@@ -335,7 +489,11 @@
    "w": 3.4,
    "d": 2.6,
    "color": "#ffa8a8",
-   "model": "ipc"
+   "model": "ipc",
+   "state": {
+    "ends": 2,
+    "pkt": ""
+   }
   },
   {
    "id": "ipc_str",
@@ -348,7 +506,11 @@
    "w": 3.4,
    "d": 2.6,
    "color": "#ffa8a8",
-   "model": "ipc"
+   "model": "ipc",
+   "state": {
+    "ends": 2,
+    "pkt": ""
+   }
   },
   {
    "id": "gpu",
@@ -374,7 +536,10 @@
    "w": 4.6,
    "d": 4.6,
    "color": "#d8b4a0",
-   "model": "weights"
+   "model": "weights",
+   "state": {
+    "loaded": true
+   }
   },
   {
    "id": "kvbuf",
@@ -387,7 +552,11 @@
    "w": 9.0,
    "d": 4.6,
    "color": "#66d9e8",
-   "model": "kvbuf"
+   "model": "kvbuf",
+   "state": {
+    "own": "................................",
+    "hot": []
+   }
   },
   {
    "id": "r2t",
@@ -400,7 +569,12 @@
    "w": 6.4,
    "d": 4.6,
    "color": "#99e9f2",
-   "model": "r2t"
+   "model": "r2t",
+   "state": {
+    "rows": {},
+    "who": {},
+    "hot": []
+   }
   },
   {
    "id": "fmap",
@@ -413,7 +587,17 @@
    "w": 3.4,
    "d": 4.6,
    "color": "#ffd43b",
-   "model": "fmap"
+   "model": "fmap",
+   "state": {
+    "buf": [
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "hot": []
+   }
   },
   {
    "id": "graphs",
@@ -426,7 +610,11 @@
    "w": 4.4,
    "d": 4.6,
    "color": "#b197fc",
-   "model": "graphs"
+   "model": "graphs",
+   "state": {
+    "on": true,
+    "play": ""
+   }
   },
   {
    "id": "rails",
@@ -439,7 +627,16 @@
    "w": 30.2,
    "d": 3.0,
    "color": "#8ce99a",
-   "model": "rails"
+   "model": "rails",
+   "state": {
+    "built": [
+     "forward",
+     "schedule",
+     "copy"
+    ],
+    "fwd": [],
+    "copy": []
+   }
   },
   {
    "id": "disk",
@@ -464,7 +661,10 @@
    "w": 3.2,
    "d": 2.6,
    "color": "#dee2e6",
-   "model": "cfgfile"
+   "model": "cfgfile",
+   "state": {
+    "read": false
+   }
   },
   {
    "id": "tok",
@@ -476,7 +676,10 @@
    "w": 3.6,
    "d": 2.6,
    "color": "#dee2e6",
-   "model": "tokfile"
+   "model": "tokfile",
+   "state": {
+    "read": false
+   }
   },
   {
    "id": "safet",
@@ -488,7 +691,10 @@
    "w": 11.4,
    "d": 3.4,
    "color": "#d8b4a0",
-   "model": "safetensors"
+   "model": "safetensors",
+   "state": {
+    "read": false
+   }
   }
  ],
  "links": [
@@ -556,15 +762,3938 @@
  "lessons": [
   {
    "title": "认识 SGLang",
-   "intro": "（待写）",
+   "intro": "SGLang 是一个大模型推理引擎。它把活拆给三个进程：你的进程负责把文字切成 token 并等结果；Scheduler 进程管调度、记忆和模型，一刻不停地一轮轮转；Detokenizer 进程只做一件事，把 token 变回文字。三块板用三根单向管道连成一个圈，板外下方是 GPU。演示用一张 H100、一个小模型 Qwen3-0.6B，其余全用默认配置。",
    "callouts": [
     {
-     "at": "app",
-     "title": "你的代码",
-     "text": "待写"
+     "at": "@caller",
+     "title": "橙色小人 · 你的线程",
+     "text": "你调 engine.generate()，它是同步函数：这个线程一直等到文字回来才返回。"
+    },
+    {
+     "at": "tok_mgr",
+     "title": "TokenizerManager",
+     "text": "把文字切成 token 发出去，并给每条请求留一张等待单，等结果回来。"
+    },
+    {
+     "at": "@sched",
+     "title": "蓝色小人 · Scheduler 主线程",
+     "text": "每一轮：收请求 → 排下一步 → 交给 GPU → 处理上一步的结果。没活时也在空转。"
+    },
+    {
+     "at": "radix",
+     "title": "前缀树",
+     "text": "记住哪段 token 的计算结果存在显存哪里。开头相同的新请求直接借用，不重算。"
+    },
+    {
+     "at": "rails",
+     "title": "GPU 上的三条流",
+     "text": "模型在 forward 流上算。调度器把活交上去就回头排下一步，不等它算完。"
+    },
+    {
+     "at": "fmap",
+     "title": "FutureMap",
+     "text": "GPU 上的 5 个格子：上一步算出的 token 放这里，下一步直接取，不回 CPU。"
+    },
+    {
+     "at": "@detok",
+     "title": "绿色小人 · Detokenizer",
+     "text": "收到一批 token 编号，变回文字，发回你的进程。没包时睡在管口。"
     }
    ],
    "steps": []
+  },
+  {
+   "title": "开机",
+   "intro": "从你写下 sglang.Engine(model_path=\"Qwen/Qwen3-0.6B\") 开始，到它返回为止。这期间你的进程起了另外两个进程，三根管道接通，模型权重读进 GPU，KV 池和前缀树建好。有两件事其实同时在发生：Scheduler 进程在读权重，你的进程在起 Detokenizer。这里先跟着橙色小人走到它开始等的地方，再去看蓝色小人做了什么。",
+   "absent": [
+    "@sched",
+    "@detok",
+    "pipe",
+    "ipc_req",
+    "ipc_tok",
+    "ipc_str",
+    "weights",
+    "kvbuf",
+    "r2t",
+    "fmap",
+    "graphs",
+    "rails"
+   ],
+   "state": {
+    "engine": {
+     "on": true,
+     "phase": "idle",
+     "kids": 0
+    },
+    "tok_mgr": {
+     "on": false,
+     "loop": false,
+     "tickets": [],
+     "rung": [],
+     "sock": 0
+    },
+    "loop": {
+     "on": false,
+     "round": "",
+     "phase": "idle",
+     "waiting": [],
+     "running": [],
+     "inflight": []
+    },
+    "admit": {
+     "on": false,
+     "rows": [],
+     "offset": [
+      0,
+      0
+     ]
+    },
+    "batch": {
+     "on": false,
+     "mode": "",
+     "reqs": [],
+     "seq": [],
+     "ext": []
+    },
+    "result": {
+     "on": false,
+     "doing": "",
+     "outs": {}
+    },
+    "radix": {
+     "on": false,
+     "stage": "none",
+     "lockShared": 0,
+     "hit": ""
+    },
+    "lru": {
+     "on": false,
+     "evictable": 0,
+     "protected": 0,
+     "heap": [],
+     "pop": ""
+    },
+    "kv": {
+     "on": false,
+     "free": [],
+     "freeRows": [],
+     "hot": []
+    },
+    "worker": {
+     "on": false,
+     "mode": "",
+     "bs": 0,
+     "bucket": 0
+    },
+    "qwen3": {
+     "on": false,
+     "write": [],
+     "readRows": [],
+     "readLen": 0
+    },
+    "sampler": {
+     "on": false,
+     "out": []
+    },
+    "detok": {
+     "on": false,
+     "phase": "sleep",
+     "rows": [],
+     "text": ""
+    },
+    "weights": {
+     "loaded": false
+    },
+    "graphs": {
+     "on": false,
+     "play": ""
+    },
+    "rails": {
+     "built": [],
+     "fwd": [],
+     "copy": []
+    },
+    "ipc_req": {
+     "ends": 0,
+     "pkt": ""
+    },
+    "ipc_tok": {
+     "ends": 0,
+     "pkt": ""
+    },
+    "ipc_str": {
+     "ends": 0,
+     "pkt": ""
+    }
+   },
+   "steps": [
+    {
+     "thread": "caller",
+     "at": [
+      "app",
+      "engine"
+     ],
+     "title": "建 Engine",
+     "text": "你写 Engine(model_path=...)。它先把你传的参数整理成一份 ServerArgs（全部配置），然后去起子进程。此刻只有你这一个进程。",
+     "code": [
+      "python/sglang/srt/entrypoints/engine.py",
+      319,
+      324
+     ],
+     "fx": [
+      [
+       "set",
+       "app",
+       {
+        "call": "engine"
+       }
+      ],
+      [
+       "set",
+       "engine",
+       {
+        "phase": "launch"
+       }
+      ]
+     ],
+     "cards": []
+    },
+    {
+     "thread": "caller",
+     "at": "engine",
+     "title": "定下三根管道的地址",
+     "text": "三个进程之间靠 ZMQ 管道传消息。Engine 先生成几个临时文件名当地址：请求管、出 token 管、回文本管。管道的接口出现了，但两头都还没人接。",
+     "code": [
+      "python/sglang/srt/server_args.py",
+      960,
+      971
+     ],
+     "fx": [
+      [
+       "show",
+       "ipc_req"
+      ],
+      [
+       "show",
+       "ipc_tok"
+      ],
+      [
+       "show",
+       "ipc_str"
+      ]
+     ],
+     "cards": []
+    },
+    {
+     "thread": "caller",
+     "at": "engine",
+     "title": "起 Scheduler 进程",
+     "text": "Engine 建一根只在开机用的 Pipe，起出第二个进程，再把配置从 Pipe 发过去。蓝色小人是这个新进程的主线程。",
+     "code": [
+      "python/sglang/srt/entrypoints/engine.py",
+      970,
+      981
+     ],
+     "fx": [
+      [
+       "show",
+       "pipe"
+      ],
+      [
+       "set",
+       "pipe",
+       {
+        "msg": "args"
+       }
+      ],
+      [
+       "set",
+       "engine",
+       {
+        "kids": 1
+       }
+      ]
+     ],
+     "cards": [],
+     "also": [
+      {
+       "thread": "sched",
+       "at": [
+        "loop"
+       ]
+      }
+     ]
+    },
+    {
+     "thread": "sched",
+     "at": "loop",
+     "title": "Scheduler 先接管道",
+     "text": "Scheduler 一起来，先把三根管道都接上：请求管的接收端（就在这段代码上面几行），再是回文本管和出 token 管的发送端。这发生在读权重之前。对端还没准备好也没关系，ZMQ 会自己等【外部】。",
+     "code": [
+      "python/sglang/srt/managers/scheduler_components/ipc_channels.py",
+      48,
+      61
+     ],
+     "fx": [
+      [
+       "set",
+       "pipe",
+       {
+        "msg": ""
+       }
+      ],
+      [
+       "set",
+       "loop",
+       {
+        "on": true,
+        "phase": "idle"
+       }
+      ],
+      [
+       "set",
+       "ipc_req",
+       {
+        "ends": 1
+       }
+      ],
+      [
+       "set",
+       "ipc_tok",
+       {
+        "ends": 1
+       }
+      ],
+      [
+       "set",
+       "ipc_str",
+       {
+        "ends": 1
+       }
+      ]
+     ],
+     "cards": []
+    },
+    {
+     "thread": "caller",
+     "at": "engine",
+     "title": "起 Detokenizer 进程",
+     "text": "你的进程不等 Scheduler 读完权重，接着起第三个进程。绿色小人是它的主线程。",
+     "code": [
+      "python/sglang/srt/entrypoints/engine.py",
+      1124,
+      1132
+     ],
+     "fx": [
+      [
+       "set",
+       "engine",
+       {
+        "kids": 2
+       }
+      ]
+     ],
+     "cards": [],
+     "also": [
+      {
+       "thread": "detok",
+       "at": [
+        "detok"
+       ]
+      }
+     ]
+    },
+    {
+     "thread": "detok",
+     "at": "detok",
+     "title": "Detokenizer 就位",
+     "text": "绿色小人接上出 token 管的接收端和回文本管的发送端，读入分词器，建一张空的状态表，然后睡在出 token 管口等第一个包。",
+     "code": [
+      "python/sglang/srt/managers/detokenizer_manager.py",
+      100,
+      111
+     ],
+     "fx": [
+      [
+       "set",
+       "detok",
+       {
+        "on": true,
+        "phase": "sleep"
+       }
+      ],
+      [
+       "set",
+       "ipc_tok",
+       {
+        "ends": 2
+       }
+      ],
+      [
+       "set",
+       "ipc_str",
+       {
+        "ends": 1
+       }
+      ],
+      [
+       "set",
+       "tok",
+       {
+        "read": true
+       }
+      ]
+     ],
+     "cards": []
+    },
+    {
+     "thread": "caller",
+     "at": "tok_mgr",
+     "title": "建 TokenizerManager",
+     "text": "回到你的进程：建 TokenizerManager，读入分词器，接上请求管的发送端和回文本管的接收端。三根管道两头都接好了。等待单的表还是空的。",
+     "code": [
+      "python/sglang/srt/managers/tokenizer_manager.py",
+      1019,
+      1027
+     ],
+     "fx": [
+      [
+       "set",
+       "tok_mgr",
+       {
+        "on": true,
+        "sock": 2
+       }
+      ],
+      [
+       "set",
+       "ipc_req",
+       {
+        "ends": 2
+       }
+      ],
+      [
+       "set",
+       "ipc_str",
+       {
+        "ends": 2
+       }
+      ]
+     ],
+     "cards": []
+    },
+    {
+     "thread": "caller",
+     "at": "engine",
+     "title": "等 Scheduler 就绪",
+     "text": "橙色小人在这里停下：每隔 5 秒看一眼 Pipe 里有没有\"就绪\"，顺便确认子进程还活着。下面去看这段时间蓝色小人在做什么。",
+     "code": [
+      "python/sglang/srt/entrypoints/engine.py",
+      2186,
+      2192
+     ],
+     "fx": [
+      [
+       "set",
+       "engine",
+       {
+        "phase": "waitready"
+       }
+      ]
+     ],
+     "cards": []
+    },
+    {
+     "thread": "sched",
+     "at": "worker",
+     "title": "读权重进 GPU",
+     "text": "蓝色小人先建 forward 流（GPU 上跑模型的那条指令队列），再把 Qwen3-0.6B 的权重从磁盘读进显存。",
+     "code": [
+      "python/sglang/srt/model_executor/model_runner.py",
+      869,
+      880
+     ],
+     "fx": [
+      [
+       "show",
+       "rails"
+      ],
+      [
+       "set",
+       "rails",
+       {
+        "built": [
+         "forward"
+        ]
+       }
+      ],
+      [
+       "set",
+       "safet",
+       {
+        "read": true
+       }
+      ],
+      [
+       "set",
+       "cfg",
+       {
+        "read": true
+       }
+      ],
+      [
+       "show",
+       "weights",
+       {
+        "from": "safet"
+       }
+      ],
+      [
+       "set",
+       "weights",
+       {
+        "loaded": true
+       }
+      ],
+      [
+       "set",
+       "worker",
+       {
+        "on": true,
+        "mode": "load"
+       }
+      ],
+      [
+       "set",
+       "qwen3",
+       {
+        "on": true
+       }
+      ]
+     ],
+     "cards": []
+    },
+    {
+     "thread": "sched",
+     "at": "kv",
+     "title": "建 KV 池",
+     "text": "模型每算一个 token 会留下一份中间结果（K 和 V），后面的 token 要反复读它，所以要存起来。这里分两张表：KV 池按\"槽\"存，一个 token 一个槽；req_to_token 每条请求一行，记着它的 token 各在哪个槽。【假设】为了看得见后面的逐出，池子只有 32 个槽、4 行；真实 H100 上有几十万个槽【推断】。",
+     "code": [
+      "python/sglang/srt/mem_cache/memory_pool.py",
+      526,
+      536
+     ],
+     "fx": [
+      [
+       "set",
+       "worker",
+       {
+        "mode": ""
+       }
+      ],
+      [
+       "show",
+       "kvbuf"
+      ],
+      [
+       "show",
+       "r2t"
+      ],
+      [
+       "set",
+       "kv",
+       {
+        "on": true,
+        "free": [
+         1,
+         2,
+         3,
+         4,
+         5,
+         6,
+         7,
+         8,
+         9,
+         10,
+         11,
+         12,
+         13,
+         14,
+         15,
+         16,
+         17,
+         18,
+         19,
+         20,
+         21,
+         22,
+         23,
+         24,
+         25,
+         26,
+         27,
+         28,
+         29,
+         30,
+         31,
+         32
+        ],
+        "freeRows": [
+         1,
+         2,
+         3,
+         4
+        ]
+       }
+      ]
+     ],
+     "cards": []
+    },
+    {
+     "thread": "sched",
+     "at": "worker",
+     "title": "录 CUDA graph",
+     "text": "把模型的前向预先\"录\"成图，以后直接回放，省掉逐个算子发指令的开销。prefill（一次算完整个提示）和 decode（之后每次只算一个新 token）各录一组；decode 图按批里有几条请求分别录，真实配置下 36 种。【假设下推断】在 4 行的小池子下只会录 1、2、4 三种。",
+     "code": [
+      "python/sglang/srt/model_executor/runner/decode_cuda_graph_runner.py",
+      1412,
+      1417
+     ],
+     "fx": [
+      [
+       "show",
+       "graphs"
+      ],
+      [
+       "set",
+       "graphs",
+       {
+        "on": true
+       }
+      ],
+      [
+       "set",
+       "sampler",
+       {
+        "on": true
+       }
+      ]
+     ],
+     "cards": []
+    },
+    {
+     "thread": "sched",
+     "at": "radix",
+     "title": "建一棵空的前缀树",
+     "text": "先多开一条 schedule 流给调度器自己用，然后建前缀树：现在只有一个根节点。根永远算\"被锁住\"，不会被逐出。线上默认用同算法的 Rust 实现，这里讲 Python 版。",
+     "code": [
+      "python/sglang/srt/mem_cache/unified_cache/unified_tree_core.py",
+      584,
+      590
+     ],
+     "fx": [
+      [
+       "set",
+       "rails",
+       {
+        "built": [
+         "forward",
+         "schedule"
+        ]
+       }
+      ],
+      [
+       "set",
+       "radix",
+       {
+        "on": true,
+        "stage": "root"
+       }
+      ],
+      [
+       "set",
+       "lru",
+       {
+        "on": true
+       }
+      ],
+      [
+       "set",
+       "admit",
+       {
+        "on": true
+       }
+      ],
+      [
+       "set",
+       "batch",
+       {
+        "on": true
+       }
+      ],
+      [
+       "set",
+       "result",
+       {
+        "on": true
+       }
+      ]
+     ],
+     "cards": []
+    },
+    {
+     "thread": "sched",
+     "at": "loop",
+     "title": "建 copy 流和 FutureMap",
+     "text": "再开第三条流 copy，专门把结果拷回 CPU；并在 GPU 上建 FutureMap：5 个格子，按 req_to_token 的行号编号。三条流齐了。",
+     "code": [
+      "python/sglang/srt/managers/scheduler.py",
+      2028,
+      2033
+     ],
+     "fx": [
+      [
+       "set",
+       "rails",
+       {
+        "built": [
+         "forward",
+         "schedule",
+         "copy"
+        ]
+       }
+      ],
+      [
+       "show",
+       "fmap"
+      ]
+     ],
+     "cards": []
+    },
+    {
+     "thread": "sched",
+     "at": "loop",
+     "title": "报告就绪，开始空转",
+     "text": "Scheduler 建完，从 Pipe 回一句\"就绪\"，带上一条请求最长能多长。然后进入事件循环：从现在起它一轮接一轮地转，没有请求也不停。",
+     "code": [
+      "python/sglang/srt/managers/scheduler.py",
+      8219,
+      8230
+     ],
+     "fx": [
+      [
+       "set",
+       "pipe",
+       {
+        "msg": "ready"
+       }
+      ],
+      [
+       "set",
+       "loop",
+       {
+        "phase": "idle"
+       }
+      ]
+     ],
+     "cards": []
+    },
+    {
+     "thread": "caller",
+     "at": [
+      "engine",
+      "app"
+     ],
+     "title": "Engine() 返回",
+     "text": "橙色小人等到了\"就绪\"，把长度上限抄给 TokenizerManager，记下自己这个线程的 asyncio 循环（现在还没转起来），返回。三个进程都就位了。",
+     "code": [
+      "python/sglang/srt/entrypoints/engine.py",
+      1491,
+      1506
+     ],
+     "fx": [
+      [
+       "set",
+       "pipe",
+       {
+        "msg": ""
+       }
+      ],
+      [
+       "set",
+       "engine",
+       {
+        "phase": "idle"
+       }
+      ],
+      [
+       "set",
+       "app",
+       {
+        "call": "idle"
+       }
+      ]
+     ],
+     "cards": []
+    }
+   ]
+  },
+  {
+   "title": "第一个请求（轮 A1）",
+   "intro": "你调 engine.generate(prompt=\"Answer in one word. The capital of France is\", sampling_params={\"temperature\": 0, \"max_new_tokens\": 8}, rid=\"A\")。采样参数和 rid 是【演示参数】：温度 0 表示每次都挑分数最高的 token，最多生成 8 个。这一课走到调度器的第一轮（轮 A1）结束：A 的提示已经交给 GPU 去算，但调度器没有等它算完。",
+   "steps": [
+    {
+     "thread": "caller",
+     "at": [
+      "app",
+      "engine"
+     ],
+     "title": "调 generate",
+     "text": "generate 是同步函数，可里面的活是异步写的。它让 Engine 自己的 asyncio 循环转起来，一直转到拿到结果才停。",
+     "code": [
+      "python/sglang/srt/entrypoints/engine.py",
+      539,
+      552
+     ],
+     "fx": [
+      [
+       "set",
+       "app",
+       {
+        "call": "genA"
+       }
+      ],
+      [
+       "set",
+       "engine",
+       {
+        "phase": "run"
+       }
+      ]
+     ],
+     "cards": []
+    },
+    {
+     "thread": "caller",
+     "at": "tok_mgr",
+     "title": "开一张等待单",
+     "text": "第一次调用时，先建一个常驻的小任务 handle_loop，它守在回文本管口等结果。然后给请求 A 开一张等待单，上面挂一个\"铃\"：结果回来时铃响，等的人就醒。",
+     "code": [
+      "python/sglang/srt/managers/tokenizer_manager.py",
+      5566,
+      5579
+     ],
+     "fx": [
+      [
+       "set",
+       "tok_mgr",
+       {
+        "loop": true,
+        "tickets": [
+         "A"
+        ]
+       }
+      ]
+     ],
+     "cards": []
+    },
+    {
+     "thread": "caller",
+     "at": "tok_mgr",
+     "title": "把文字切成 token",
+     "text": "分词器把这句话切成 10 个 token，每个是一个编号。采样参数里的温度 0 在这里被改写成\"只取分数最高的 1 个\"（top_k=1），意思一样。",
+     "code": [
+      "python/sglang/srt/managers/tokenizer_manager.py",
+      2631,
+      2644
+     ],
+     "fx": [
+      [
+       "set",
+       "tok",
+       {
+        "read": true
+       }
+      ]
+     ],
+     "cards": []
+    },
+    {
+     "thread": "caller",
+     "at": "tok_mgr",
+     "title": "推进请求管，开始等",
+     "text": "把请求打包推进请求管。然后橙色小人在等待单旁停下，等铃响。",
+     "code": [
+      "python/sglang/srt/managers/tokenizer_manager.py",
+      1394,
+      1407
+     ],
+     "fx": [
+      [
+       "set",
+       "ipc_req",
+       {
+        "pkt": "A"
+       }
+      ],
+      [
+       "set",
+       "tok",
+       {
+        "read": false
+       }
+      ]
+     ],
+     "cards": []
+    },
+    {
+     "thread": "sched",
+     "at": "loop",
+     "title": "轮 A1：收到 A",
+     "text": "蓝色小人这一轮开头把请求管里的消息全取出来，得到 A。它为 A 建一份状态 Req，放进等待队列。",
+     "code": [
+      "python/sglang/srt/managers/scheduler_components/request_receiver.py",
+      186,
+      193
+     ],
+     "fx": [
+      [
+       "set",
+       "ipc_req",
+       {
+        "pkt": ""
+       }
+      ],
+      [
+       "set",
+       "loop",
+       {
+        "round": "A1",
+        "phase": "recv",
+        "waiting": [
+         "A"
+        ]
+       }
+      ]
+     ],
+     "cards": []
+    },
+    {
+     "thread": "sched",
+     "at": [
+      "admit",
+      "radix"
+     ],
+     "title": "先查前缀树",
+     "text": "现在没有请求在跑，可以放新请求进来。放之前先问前缀树：A 这 10 个 token 的开头，有没有哪段已经算过？树是空的，一个都没命中。",
+     "code": [
+      "python/sglang/srt/mem_cache/common.py",
+      231,
+      239
+     ],
+     "fx": [
+      [
+       "set",
+       "loop",
+       {
+        "phase": "plan"
+       }
+      ],
+      [
+       "set",
+       "radix",
+       {
+        "hit": "A0"
+       }
+      ]
+     ],
+     "cards": []
+    },
+    {
+     "thread": "sched",
+     "at": "admit",
+     "title": "算账：放不放 A 进来",
+     "text": "放进来之前算一笔账。A 要的是：10 个要算的 token + 最多 8 个将来的输出 + 1 个余量 = 19。池子能给的是：空槽 32 + 可以逐出的 0 = 32。19 小于 32，放行。注意要价里已经包含它将来的输出。",
+     "code": [
+      "python/sglang/srt/managers/scheduler_components/prefill_admission.py",
+      1482,
+      1488
+     ],
+     "fx": [
+      [
+       "set",
+       "radix",
+       {
+        "hit": ""
+       }
+      ],
+      [
+       "set",
+       "admit",
+       {
+        "rows": [
+         {
+          "rid": "A",
+          "ask": 19,
+          "bal": 32,
+          "ok": true
+         }
+        ],
+        "offset": [
+         19,
+         11
+        ]
+       }
+      ],
+      [
+       "set",
+       "loop",
+       {
+        "waiting": []
+       }
+      ]
+     ],
+     "cards": []
+    },
+    {
+     "thread": "sched",
+     "at": "batch",
+     "title": "组成一批",
+     "text": "把被放行的请求组成一批，这里只有 A 一条。这一批的活是 prefill：把提示的 10 个 token 一次算完。10 个编号先放在 CPU 的锁页内存里，还没上 GPU。",
+     "code": [
+      "python/sglang/srt/managers/schedule_batch.py",
+      963,
+      970
+     ],
+     "fx": [
+      [
+       "set",
+       "batch",
+       {
+        "mode": "extend",
+        "reqs": [
+         "A"
+        ],
+        "seq": [
+         10
+        ],
+        "ext": [
+         10
+        ]
+       }
+      ]
+     ],
+     "cards": []
+    },
+    {
+     "thread": "sched",
+     "at": "kv",
+     "title": "拿一行、拿 10 个槽",
+     "text": "给 A 在 req_to_token 里拿一行：从空闲行的尾部拿，所以是行 4。再从空闲槽的头部拿 10 个：槽 1–10。把这 10 个槽号写进行 4。",
+     "code": [
+      "python/sglang/srt/mem_cache/memory_pool.py",
+      580,
+      587
+     ],
+     "fx": [
+      [
+       "set",
+       "kv",
+       {
+        "free": [
+         11,
+         12,
+         13,
+         14,
+         15,
+         16,
+         17,
+         18,
+         19,
+         20,
+         21,
+         22,
+         23,
+         24,
+         25,
+         26,
+         27,
+         28,
+         29,
+         30,
+         31,
+         32
+        ],
+        "freeRows": [
+         1,
+         2,
+         3
+        ],
+        "hot": [
+         1,
+         2,
+         3,
+         4,
+         5,
+         6,
+         7,
+         8,
+         9,
+         10
+        ]
+       }
+      ],
+      [
+       "set",
+       "r2t",
+       {
+        "rows": {
+         "4": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10
+         ]
+        },
+        "who": {
+         "4": "A"
+        },
+        "hot": [
+         [
+          4,
+          0
+         ],
+         [
+          4,
+          1
+         ],
+         [
+          4,
+          2
+         ],
+         [
+          4,
+          3
+         ],
+         [
+          4,
+          4
+         ],
+         [
+          4,
+          5
+         ],
+         [
+          4,
+          6
+         ],
+         [
+          4,
+          7
+         ],
+         [
+          4,
+          8
+         ],
+         [
+          4,
+          9
+         ]
+        ]
+       }
+      ]
+     ],
+     "cards": []
+    },
+    {
+     "thread": "sched",
+     "at": "loop",
+     "title": "交给 GPU，不等",
+     "text": "把这一批交给 GPU。这里所有调用都只是把指令排进 forward 流，马上就返回；GPU 什么时候算完，蓝色小人不等。这一次前向记作 A·P（A 的 prefill）。",
+     "code": [
+      "python/sglang/srt/managers/scheduler.py",
+      6260,
+      6272
+     ],
+     "fx": [
+      [
+       "set",
+       "kv",
+       {
+        "hot": []
+       }
+      ],
+      [
+       "set",
+       "r2t",
+       {
+        "hot": []
+       }
+      ],
+      [
+       "set",
+       "loop",
+       {
+        "phase": "launch",
+        "inflight": [
+         "A·P"
+        ]
+       }
+      ],
+      [
+       "set",
+       "rails",
+       {
+        "fwd": [
+         "A·P"
+        ]
+       }
+      ]
+     ],
+     "cards": []
+    },
+    {
+     "thread": "sched",
+     "at": "worker",
+     "title": "选怎么跑",
+     "text": "10 个 token 向上凑到录好的档位 12，走\"分段图\"：28 层里的大部分计算按 12 个位置回放录好的图，每层的注意力留在断点处现算，只算真实的 10 个【推断：照源码判断，没在 GPU 上跑过】。",
+     "code": [
+      "python/sglang/srt/model_executor/model_runner.py",
+      2485,
+      2494
+     ],
+     "fx": [
+      [
+       "set",
+       "worker",
+       {
+        "mode": "prefill",
+        "bs": 1,
+        "bucket": 12
+       }
+      ],
+      [
+       "set",
+       "graphs",
+       {
+        "play": "prefill12"
+       }
+      ]
+     ],
+     "cards": []
+    },
+    {
+     "thread": "sched",
+     "at": "worker",
+     "title": "GPU 上：每层先写再读",
+     "text": "下面两步发生在 GPU 的 forward 流上，蓝色小人只是发起者。模型的每一层都先把这 10 个 token 的 K、V 写进槽 1–10，再照 req_to_token 行 4 列出的槽号把它们读出来算注意力。",
+     "code": [
+      "python/sglang/srt/layers/attention/flashattention_backend.py",
+      2054,
+      2067
+     ],
+     "fx": [
+      [
+       "set",
+       "qwen3",
+       {
+        "write": [
+         1,
+         2,
+         3,
+         4,
+         5,
+         6,
+         7,
+         8,
+         9,
+         10
+        ],
+        "readRows": [
+         4
+        ],
+        "readLen": 10
+       }
+      ],
+      [
+       "set",
+       "kvbuf",
+       {
+        "own": "AAAAAAAAAA......................",
+        "hot": [
+         1,
+         2,
+         3,
+         4,
+         5,
+         6,
+         7,
+         8,
+         9,
+         10
+        ]
+       }
+      ],
+      [
+       "set",
+       "r2t",
+       {
+        "hot": [
+         [
+          4,
+          0
+         ],
+         [
+          4,
+          1
+         ],
+         [
+          4,
+          2
+         ],
+         [
+          4,
+          3
+         ],
+         [
+          4,
+          4
+         ],
+         [
+          4,
+          5
+         ],
+         [
+          4,
+          6
+         ],
+         [
+          4,
+          7
+         ],
+         [
+          4,
+          8
+         ],
+         [
+          4,
+          9
+         ]
+        ]
+       }
+      ]
+     ],
+     "cards": []
+    },
+    {
+     "thread": "sched",
+     "at": "worker",
+     "title": "GPU 上：挑出第一个 token",
+     "text": "只取最后一个位置的输出，给词表里 151936 个 token 各打一个分，挑最高的：12095（\" Paris\"）。它被写进 FutureMap 的格 4（A 在行 4），同时由 copy 流拷一份回 CPU。",
+     "code": [
+      "python/sglang/srt/layers/sampler.py",
+      200,
+      208
+     ],
+     "fx": [
+      [
+       "set",
+       "qwen3",
+       {
+        "write": [],
+        "readRows": [],
+        "readLen": 0
+       }
+      ],
+      [
+       "set",
+       "kvbuf",
+       {
+        "hot": []
+       }
+      ],
+      [
+       "set",
+       "r2t",
+       {
+        "hot": []
+       }
+      ],
+      [
+       "set",
+       "sampler",
+       {
+        "out": [
+         12095
+        ]
+       }
+      ],
+      [
+       "set",
+       "fmap",
+       {
+        "buf": [
+         null,
+         null,
+         null,
+         null,
+         12095
+        ],
+        "hot": [
+         4
+        ]
+       }
+      ],
+      [
+       "set",
+       "rails",
+       {
+        "copy": [
+         "A·P"
+        ]
+       }
+      ],
+      [
+       "set",
+       "graphs",
+       {
+        "play": ""
+       }
+      ]
+     ],
+     "cards": []
+    },
+    {
+     "thread": "sched",
+     "at": "loop",
+     "title": "轮 A1 结束",
+     "text": "蓝色小人把 A·P 记进\"在途\"名单就结束了这一轮。它手里 A 的输出还是空的：12095 在 GPU 上，CPU 还不知道。A 的提示也还没进前缀树。",
+     "code": [
+      "python/sglang/srt/managers/scheduler.py",
+      2541,
+      2554
+     ],
+     "fx": [
+      [
+       "set",
+       "fmap",
+       {
+        "hot": []
+       }
+      ],
+      [
+       "set",
+       "sampler",
+       {
+        "out": []
+       }
+      ],
+      [
+       "set",
+       "worker",
+       {
+        "mode": "",
+        "bs": 0,
+        "bucket": 0
+       }
+      ],
+      [
+       "set",
+       "loop",
+       {
+        "phase": "process"
+       }
+      ]
+     ],
+     "cards": []
+    }
+   ]
+  },
+  {
+   "title": "一边算一边排（A2–A10）",
+   "intro": "接着轮 A1。这一课的主角是 overlap（重叠）：每一轮，蓝色小人先把下一步排好、交给 GPU，再回头处理上一步的结果。所以 CPU 处理\"第 k 步的结果\"时，GPU 多半已经在算第 k+1 步了。A 一共算 8 次（1 次 prefill + 7 次 decode），得到 8 个 token，然后文字一路回到你的代码。【假设】A 的输出是 \" Paris ✨ is the right answer.\"（真实模型没有跑过）。",
+   "steps": [
+    {
+     "thread": "sched",
+     "at": "loop",
+     "title": "轮 A2：A 进入运行批",
+     "text": "上一轮发出去的是 prefill，所以 A 现在算\"在跑的请求\"。没有新请求在等，这一轮的活是 decode：给 A 再算一个 token。A 才出了 1 个（还在途），离 8 个远，继续。",
+     "code": [
+      "python/sglang/srt/managers/scheduler.py",
+      5082,
+      5090
+     ],
+     "fx": [
+      [
+       "set",
+       "loop",
+       {
+        "round": "A2",
+        "phase": "plan",
+        "running": [
+         "A"
+        ]
+       }
+      ],
+      [
+       "set",
+       "rails",
+       {
+        "copy": []
+       }
+      ]
+     ],
+     "cards": []
+    },
+    {
+     "thread": "sched",
+     "at": [
+      "batch",
+      "kv"
+     ],
+     "title": "再拿一个槽",
+     "text": "decode 每次只算一个新 token，所以只要 1 个槽：槽 11，写进行 4 的第 10 格。批里\"每条请求多长\"的那个数组从 [10] 变成 [11]，而且是换一个新数组，不改旧的，因为上一步交给 GPU 的那次前向还借用着旧的。",
+     "code": [
+      "python/sglang/srt/managers/schedule_batch.py",
+      1766,
+      1774
+     ],
+     "fx": [
+      [
+       "set",
+       "batch",
+       {
+        "mode": "decode",
+        "reqs": [
+         "A"
+        ],
+        "seq": [
+         11
+        ],
+        "ext": []
+       }
+      ],
+      [
+       "set",
+       "kv",
+       {
+        "free": [
+         12,
+         13,
+         14,
+         15,
+         16,
+         17,
+         18,
+         19,
+         20,
+         21,
+         22,
+         23,
+         24,
+         25,
+         26,
+         27,
+         28,
+         29,
+         30,
+         31,
+         32
+        ],
+        "hot": [
+         11
+        ]
+       }
+      ],
+      [
+       "set",
+       "r2t",
+       {
+        "rows": {
+         "4": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+         ]
+        },
+        "hot": [
+         [
+          4,
+          10
+         ]
+        ]
+       }
+      ]
+     ],
+     "cards": []
+    },
+    {
+     "thread": "sched",
+     "at": "worker",
+     "title": "发出 A·D1：输入从 FutureMap 取",
+     "text": "这一步要输入的 token 就是上一步的输出 12095。CPU 手里还没有它，但不需要：GPU 直接从 FutureMap 的格 4 取。回放批大小 1 的 decode 图，写槽 11、读行 4 的 11 个槽，挑出 25521，覆盖回格 4。A·D1 在 forward 流上排在 A·P 后面。",
+     "code": [
+      "python/sglang/srt/managers/overlap_utils.py",
+      176,
+      177
+     ],
+     "fx": [
+      [
+       "set",
+       "kv",
+       {
+        "hot": []
+       }
+      ],
+      [
+       "set",
+       "r2t",
+       {
+        "hot": []
+       }
+      ],
+      [
+       "set",
+       "loop",
+       {
+        "phase": "launch",
+        "inflight": [
+         "A·P",
+         "A·D1"
+        ]
+       }
+      ],
+      [
+       "set",
+       "rails",
+       {
+        "fwd": [
+         "A·P",
+         "A·D1"
+        ]
+       }
+      ],
+      [
+       "set",
+       "worker",
+       {
+        "mode": "decode",
+        "bs": 1
+       }
+      ],
+      [
+       "set",
+       "graphs",
+       {
+        "play": "decode1"
+       }
+      ],
+      [
+       "set",
+       "fmap",
+       {
+        "hot": [
+         4
+        ]
+       }
+      ]
+     ],
+     "cards": []
+    },
+    {
+     "thread": "sched",
+     "at": "result",
+     "title": "回头处理 A·P 的结果",
+     "text": "现在才处理上一步。蓝色小人在这里等一下，只等 A·P 那份结果拷回 CPU，不等刚发出的 A·D1。拿到 12095，记进 A 的输出。A 还没结束；非流式请求中途也不往外发。",
+     "code": [
+      "python/sglang/srt/managers/scheduler_components/batch_result_processor.py",
+      445,
+      446
+     ],
+     "fx": [
+      [
+       "set",
+       "fmap",
+       {
+        "hot": []
+       }
+      ],
+      [
+       "set",
+       "worker",
+       {
+        "mode": "",
+        "bs": 0
+       }
+      ],
+      [
+       "set",
+       "graphs",
+       {
+        "play": ""
+       }
+      ],
+      [
+       "set",
+       "loop",
+       {
+        "phase": "process",
+        "inflight": [
+         "A·D1"
+        ]
+       }
+      ],
+      [
+       "set",
+       "rails",
+       {
+        "fwd": [
+         "A·D1"
+        ]
+       }
+      ],
+      [
+       "set",
+       "kvbuf",
+       {
+        "own": "AAAAAAAAAAA....................."
+       }
+      ],
+      [
+       "set",
+       "fmap",
+       {
+        "buf": [
+         null,
+         null,
+         null,
+         null,
+         25521
+        ]
+       }
+      ],
+      [
+       "set",
+       "result",
+       {
+        "doing": "commit",
+        "outs": {
+         "A": 1
+        }
+       }
+      ]
+     ],
+     "cards": []
+    },
+    {
+     "thread": "sched",
+     "at": "radix",
+     "title": "A 的提示进树",
+     "text": "prefill 的结果确认之后，把 A 提示的 10 个 token 插进前缀树：根下面多了一个节点，记着\"这 10 个 token 的 K/V 在槽 1–10\"。A 还在跑，所以这个节点被锁住，不会被逐出。从现在起，开头相同的新请求就能借用它。",
+     "code": [
+      "python/sglang/srt/mem_cache/common.py",
+      292,
+      301
+     ],
+     "fx": [
+      [
+       "set",
+       "result",
+       {
+        "doing": ""
+       }
+      ],
+      [
+       "set",
+       "radix",
+       {
+        "stage": "A"
+       }
+      ],
+      [
+       "set",
+       "lru",
+       {
+        "protected": 10
+       }
+      ]
+     ],
+     "cards": []
+    },
+    {
+     "thread": "sched",
+     "at": "loop",
+     "title": "轮 A3–A8：同一套再来六遍",
+     "text": "每一轮都一样：先排并发出下一次 decode（槽 12、13…17），再处理上上次发出的那一步。到轮 A8 结束，A 已经确认了 7 个 token；这一轮发出的 A·D7 是 A 的最后一次前向。",
+     "code": [
+      "python/sglang/srt/managers/scheduler.py",
+      2536,
+      2548
+     ],
+     "fx": [
+      [
+       "set",
+       "loop",
+       {
+        "round": "A8",
+        "phase": "process",
+        "inflight": [
+         "A·D7"
+        ]
+       }
+      ],
+      [
+       "set",
+       "rails",
+       {
+        "fwd": [
+         "A·D7"
+        ]
+       }
+      ],
+      [
+       "set",
+       "batch",
+       {
+        "seq": [
+         17
+        ]
+       }
+      ],
+      [
+       "set",
+       "kv",
+       {
+        "free": [
+         18,
+         19,
+         20,
+         21,
+         22,
+         23,
+         24,
+         25,
+         26,
+         27,
+         28,
+         29,
+         30,
+         31,
+         32
+        ]
+       }
+      ],
+      [
+       "set",
+       "r2t",
+       {
+        "rows": {
+         "4": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17
+         ]
+        }
+       }
+      ],
+      [
+       "set",
+       "kvbuf",
+       {
+        "own": "AAAAAAAAAAAAAAAAA..............."
+       }
+      ],
+      [
+       "set",
+       "fmap",
+       {
+        "buf": [
+         null,
+         null,
+         null,
+         null,
+         13
+        ]
+       }
+      ],
+      [
+       "set",
+       "result",
+       {
+        "outs": {
+         "A": 7
+        }
+       }
+      ]
+     ],
+     "cards": []
+    },
+    {
+     "thread": "sched",
+     "at": "loop",
+     "title": "轮 A9：不再发了",
+     "text": "排下一步之前先数一数：A 已确认 7 个，还有 1 步在途，这一步回来就满 8 个。所以把 A 从运行批里拿掉，这一轮不发新的前向。按长度结束时没有多算的一步。",
+     "code": [
+      "python/sglang/srt/managers/scheduler.py",
+      5998,
+      6002
+     ],
+     "fx": [
+      [
+       "set",
+       "loop",
+       {
+        "round": "A9",
+        "phase": "plan",
+        "running": []
+       }
+      ],
+      [
+       "set",
+       "batch",
+       {
+        "mode": "",
+        "reqs": [],
+        "seq": []
+       }
+      ]
+     ],
+     "cards": []
+    },
+    {
+     "thread": "sched",
+     "at": "result",
+     "title": "处理最后一步：A 结束",
+     "text": "处理 A·D7：拿到第 8 个 token（13，一个句号）。输出满 8 个，A 按长度结束。这第 8 个 token 从没被送进模型算过，所以它没有 K/V：A 在显存里一共占 17 个槽（10 + 7）。",
+     "code": [
+      "python/sglang/srt/managers/req.py",
+      1529,
+      1535
+     ],
+     "fx": [
+      [
+       "set",
+       "loop",
+       {
+        "phase": "process",
+        "inflight": []
+       }
+      ],
+      [
+       "set",
+       "rails",
+       {
+        "fwd": []
+       }
+      ],
+      [
+       "set",
+       "result",
+       {
+        "doing": "commit",
+        "outs": {
+         "A": 8
+        }
+       }
+      ]
+     ],
+     "cards": []
+    },
+    {
+     "thread": "sched",
+     "at": "result",
+     "title": "先把结果发出去",
+     "text": "先发：A 结束了，把它的 8 个 token 编号打成一包，推进出 token 管。第一次发还会带上提示的最后 5 个 token，Detokenizer 拼字时要参照。默认的非流式请求只在结束时发这一包。",
+     "code": [
+      "python/sglang/srt/managers/scheduler_components/output_streamer.py",
+      587,
+      593
+     ],
+     "fx": [
+      [
+       "set",
+       "result",
+       {
+        "doing": "send"
+       }
+      ],
+      [
+       "set",
+       "ipc_tok",
+       {
+        "pkt": "A"
+       }
+      ]
+     ],
+     "cards": []
+    },
+    {
+     "thread": "sched",
+     "at": "radix",
+     "title": "后释放：整条插进树",
+     "text": "后放：把 A 的 17 个 token 整条插进前缀树。前 10 个已经在树里，剩下 7 个输出 token 成了一个新的叶子，记着槽 11–17。",
+     "code": [
+      "python/sglang/srt/mem_cache/common.py",
+      474,
+      486
+     ],
+     "fx": [
+      [
+       "set",
+       "result",
+       {
+        "doing": "release"
+       }
+      ],
+      [
+       "set",
+       "radix",
+       {
+        "stage": "Aout"
+       }
+      ]
+     ],
+     "cards": []
+    },
+    {
+     "thread": "sched",
+     "at": "radix",
+     "title": "提示节点被再碰一次",
+     "text": "同一次插入里，提示那一段又被单独插了一遍。树形不变，但提示节点因此成了\"刚被用过\"的，比输出叶子更新。将来显存不够时，先被逐出的会是输出，提示留得更久。",
+     "code": [
+      "python/sglang/srt/mem_cache/unified_radix_cache.py",
+      2018,
+      2031
+     ],
+     "fx": [],
+     "cards": []
+    },
+    {
+     "thread": "sched",
+     "at": [
+      "lru",
+      "kv"
+     ],
+     "title": "解锁，还行，不还槽",
+     "text": "A 的锁全部解开：树里这 17 个 token 都变成\"可逐出\"。一个槽都没还给池子，它们全归树管；只有行 4 还回去了。空槽剩 18–32，共 15 个。",
+     "code": [
+      "python/sglang/srt/mem_cache/common.py",
+      501,
+      511
+     ],
+     "fx": [
+      [
+       "set",
+       "result",
+       {
+        "doing": "",
+        "outs": {}
+       }
+      ],
+      [
+       "set",
+       "lru",
+       {
+        "evictable": 17,
+        "protected": 0
+       }
+      ],
+      [
+       "set",
+       "kv",
+       {
+        "freeRows": [
+         1,
+         2,
+         3,
+         4
+        ]
+       }
+      ],
+      [
+       "set",
+       "r2t",
+       {
+        "rows": {},
+        "who": {}
+       }
+      ],
+      [
+       "set",
+       "fmap",
+       {
+        "buf": [
+         null,
+         null,
+         null,
+         null,
+         null
+        ]
+       }
+      ],
+      [
+       "set",
+       "admit",
+       {
+        "rows": [],
+        "offset": [
+         0,
+         0
+        ]
+       }
+      ]
+     ],
+     "cards": []
+    },
+    {
+     "thread": "detok",
+     "at": "detok",
+     "title": "Detokenizer 把编号变回文字",
+     "text": "绿色小人被这一包叫醒，把 8 个编号连同提示末尾的 5 个一起解码，得到 \" Paris ✨ is the right answer.\"，推进回文本管。同时蓝色小人进了轮 A10：没活可排，空转。",
+     "code": [
+      "python/sglang/srt/managers/incremental_detokenize.py",
+      238,
+      246
+     ],
+     "fx": [
+      [
+       "set",
+       "ipc_tok",
+       {
+        "pkt": ""
+       }
+      ],
+      [
+       "set",
+       "detok",
+       {
+        "phase": "decode",
+        "rows": [
+         "A"
+        ],
+        "text": " Paris ✨ is the right answer."
+       }
+      ],
+      [
+       "set",
+       "ipc_str",
+       {
+        "pkt": "A"
+       }
+      ],
+      [
+       "set",
+       "loop",
+       {
+        "round": "A10",
+        "phase": "idle"
+       }
+      ]
+     ],
+     "cards": [],
+     "also": [
+      {
+       "thread": "sched",
+       "at": [
+        "loop"
+       ]
+      }
+     ]
+    },
+    {
+     "thread": "caller",
+     "at": [
+      "tok_mgr",
+      "app"
+     ],
+     "title": "铃响，generate 返回",
+     "text": "守在回文本管口的 handle_loop 收到文字，找到 A 的等待单，填上结果，摇铃。橙色小人醒来取走结果，generate 返回；asyncio 循环也跟着停下。",
+     "code": [
+      "python/sglang/srt/managers/tokenizer_manager.py",
+      4278,
+      4284
+     ],
+     "fx": [
+      [
+       "set",
+       "ipc_str",
+       {
+        "pkt": ""
+       }
+      ],
+      [
+       "set",
+       "detok",
+       {
+        "phase": "sleep",
+        "rows": [],
+        "text": ""
+       }
+      ],
+      [
+       "set",
+       "tok_mgr",
+       {
+        "tickets": [],
+        "rung": [
+         "A"
+        ]
+       }
+      ],
+      [
+       "set",
+       "app",
+       {
+        "call": "idle",
+        "ret": "A"
+       }
+      ],
+      [
+       "set",
+       "engine",
+       {
+        "phase": "idle"
+       }
+      ],
+      [
+       "set",
+       "loop",
+       {
+        "round": ""
+       }
+      ]
+     ],
+     "cards": []
+    }
+   ],
+   "state": {
+    "app": {
+     "call": "genA"
+    },
+    "engine": {
+     "phase": "run"
+    },
+    "tok_mgr": {
+     "loop": true,
+     "tickets": [
+      "A"
+     ]
+    },
+    "loop": {
+     "round": "A1",
+     "phase": "process",
+     "inflight": [
+      "A·P"
+     ]
+    },
+    "admit": {
+     "rows": [
+      {
+       "rid": "A",
+       "ask": 19,
+       "bal": 32,
+       "ok": true
+      }
+     ],
+     "offset": [
+      19,
+      11
+     ]
+    },
+    "batch": {
+     "mode": "extend",
+     "reqs": [
+      "A"
+     ],
+     "seq": [
+      10
+     ],
+     "ext": [
+      10
+     ]
+    },
+    "kv": {
+     "free": [
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31,
+      32
+     ],
+     "freeRows": [
+      1,
+      2,
+      3
+     ]
+    },
+    "kvbuf": {
+     "own": "AAAAAAAAAA......................"
+    },
+    "r2t": {
+     "rows": {
+      "4": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6,
+       7,
+       8,
+       9,
+       10
+      ]
+     },
+     "who": {
+      "4": "A"
+     }
+    },
+    "fmap": {
+     "buf": [
+      null,
+      null,
+      null,
+      null,
+      12095
+     ]
+    },
+    "rails": {
+     "fwd": [
+      "A·P"
+     ],
+     "copy": [
+      "A·P"
+     ]
+    }
+   }
+  },
+  {
+   "title": "两个请求一起来（B1–B10）",
+   "intro": "A 返回之后，你再调一次 generate，这次一次交两条：B 问日本、C 问意大利，开头 8 个 token 和 A 一模一样。调用是 engine.generate(input_ids=[B, C], sampling_params={...}, rid=[\"B\", \"C\"])【演示参数】：直接传 token 编号，这样两条请求装在同一条消息里，一定同一轮到；如果传的是两句文字，默认会分成两条消息，不保证同一轮。这一课里的逐出，只在我们【假设】的 32 槽小池子下才看得见。",
+   "steps": [
+    {
+     "thread": "caller",
+     "at": [
+      "app",
+      "tok_mgr"
+     ],
+     "title": "一次交两条",
+     "text": "这次不用分词。TokenizerManager 开两张等待单 B、C，把两条请求装进同一条消息推进请求管，然后一起等两个铃。",
+     "code": [
+      "python/sglang/srt/managers/tokenizer_manager.py",
+      3170,
+      3179
+     ],
+     "fx": [
+      [
+       "set",
+       "app",
+       {
+        "call": "genBC",
+        "ret": ""
+       }
+      ],
+      [
+       "set",
+       "engine",
+       {
+        "phase": "run"
+       }
+      ],
+      [
+       "set",
+       "tok_mgr",
+       {
+        "tickets": [
+         "B",
+         "C"
+        ],
+        "rung": []
+       }
+      ],
+      [
+       "set",
+       "ipc_req",
+       {
+        "pkt": "B+C"
+       }
+      ]
+     ],
+     "cards": []
+    },
+    {
+     "thread": "sched",
+     "at": "loop",
+     "title": "轮 B1：一条消息，两个请求",
+     "text": "蓝色小人从请求管取出这一条消息，按顺序拆成 B、C，各建一份 Req，都进等待队列，B 在前。",
+     "code": [
+      "python/sglang/srt/managers/scheduler.py",
+      4433,
+      4442
+     ],
+     "fx": [
+      [
+       "set",
+       "ipc_req",
+       {
+        "pkt": ""
+       }
+      ],
+      [
+       "set",
+       "loop",
+       {
+        "round": "B1",
+        "phase": "recv",
+        "waiting": [
+         "B",
+         "C"
+        ]
+       }
+      ]
+     ],
+     "cards": []
+    },
+    {
+     "thread": "sched",
+     "at": "radix",
+     "title": "B 查树：命中 8 个，节点一分为二",
+     "text": "B 的 token 和树里 A 那个 10-token 的节点比：前 8 个相同，第 8 位（从 0 数）不同。于是这个节点从第 8 位劈开：上半截是共享的 8 个 token（槽 1–8），下半截是 A 独有的 \"France is\"（槽 9、10），A 的输出仍挂在它下面。B 命中 8 个。",
+     "code": [
+      "python/sglang/srt/mem_cache/unified_cache/unified_tree_core.py",
+      1095,
+      1102
+     ],
+     "fx": [
+      [
+       "set",
+       "loop",
+       {
+        "phase": "plan"
+       }
+      ],
+      [
+       "set",
+       "radix",
+       {
+        "stage": "split",
+        "hit": "B8"
+       }
+      ]
+     ],
+     "cards": []
+    },
+    {
+     "thread": "sched",
+     "at": [
+      "lru",
+      "admit"
+     ],
+     "title": "给 B 算账",
+     "text": "算账时先把 B 命中的那 8 个 token 锁住：锁住的不算\"可逐出\"，可逐出从 17 降到 9。B 要价 = 2 个新 token + 8 个将来的输出 + 1 = 11；池子能给 = 空槽 15 + 可逐出 9 = 24。放行。",
+     "code": [
+      "python/sglang/srt/mem_cache/prefill_budget.py",
+      245,
+      258
+     ],
+     "fx": [
+      [
+       "set",
+       "radix",
+       {
+        "hit": "",
+        "lockShared": 1
+       }
+      ],
+      [
+       "set",
+       "lru",
+       {
+        "evictable": 9,
+        "protected": 8
+       }
+      ],
+      [
+       "set",
+       "admit",
+       {
+        "rows": [
+         {
+          "rid": "B",
+          "ask": 11,
+          "bal": 24,
+          "ok": true
+         }
+        ],
+        "offset": [
+         11,
+         3
+        ]
+       }
+      ],
+      [
+       "set",
+       "loop",
+       {
+        "waiting": [
+         "C"
+        ]
+       }
+      ]
+     ],
+     "cards": []
+    },
+    {
+     "thread": "sched",
+     "at": [
+      "radix",
+      "admit"
+     ],
+     "title": "C 也命中 8 个，也放行",
+     "text": "C 沿共享节点走完 8 个，下一个 token 在树里没有，停下，这次不用再劈。C 要价也是 11；余额要先扣掉替 B 预留的 11：15 + 9 − 11 = 13。11 小于 13，放行。共享节点现在被 B、C 两个请求锁着。",
+     "code": [
+      "python/sglang/srt/managers/scheduler_components/prefill_admission.py",
+      1662,
+      1672
+     ],
+     "fx": [
+      [
+       "set",
+       "radix",
+       {
+        "hit": "C8",
+        "lockShared": 2
+       }
+      ],
+      [
+       "set",
+       "admit",
+       {
+        "rows": [
+         {
+          "rid": "B",
+          "ask": 11,
+          "bal": 24,
+          "ok": true
+         },
+         {
+          "rid": "C",
+          "ask": 11,
+          "bal": 13,
+          "ok": true
+         }
+        ],
+        "offset": [
+         22,
+         6
+        ]
+       }
+      ],
+      [
+       "set",
+       "loop",
+       {
+        "waiting": []
+       }
+      ]
+     ],
+     "cards": []
+    },
+    {
+     "thread": "sched",
+     "at": [
+      "batch",
+      "kv"
+     ],
+     "title": "两条拼成一批，只拿 4 个新槽",
+     "text": "B、C 拼成一批，每条只需要算 2 个新 token。B 拿行 3、C 拿行 4；一共只拿 4 个新槽：18、19 给 B，20、21 给 C。两行的前 8 格直接抄树上的槽号 1–8。借用前缀就是这样做到的：只抄槽号，不复制数据。",
+     "code": [
+      "python/sglang/srt/mem_cache/allocation.py",
+      609,
+      622
+     ],
+     "fx": [
+      [
+       "set",
+       "radix",
+       {
+        "hit": ""
+       }
+      ],
+      [
+       "set",
+       "batch",
+       {
+        "mode": "extend",
+        "reqs": [
+         "B",
+         "C"
+        ],
+        "seq": [
+         10,
+         10
+        ],
+        "ext": [
+         2,
+         2
+        ]
+       }
+      ],
+      [
+       "set",
+       "kv",
+       {
+        "free": [
+         22,
+         23,
+         24,
+         25,
+         26,
+         27,
+         28,
+         29,
+         30,
+         31,
+         32
+        ],
+        "freeRows": [
+         1,
+         2
+        ],
+        "hot": [
+         18,
+         19,
+         20,
+         21
+        ]
+       }
+      ],
+      [
+       "set",
+       "r2t",
+       {
+        "rows": {
+         "3": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          18,
+          19
+         ],
+         "4": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          20,
+          21
+         ]
+        },
+        "who": {
+         "3": "B",
+         "4": "C"
+        },
+        "hot": [
+         [
+          3,
+          8
+         ],
+         [
+          3,
+          9
+         ],
+         [
+          4,
+          8
+         ],
+         [
+          4,
+          9
+         ]
+        ]
+       }
+      ]
+     ],
+     "cards": []
+    },
+    {
+     "thread": "sched",
+     "at": "worker",
+     "title": "发出 BC·P：只算 4 个 token",
+     "text": "这次 prefill 只送 4 个 token 进模型。算注意力时，每条的 2 个新 token 要读 10 个位置的 K/V，其中前 8 个就在 A 当初写的槽 1–8 里。只写 4 个新槽。两条各挑出第一个输出：26194（\" Tokyo\"）和 21718（\" Rome\"），写进 FutureMap 的格 3 和格 4。",
+     "code": [
+      "python/sglang/srt/layers/attention/flashattention_backend.py",
+      1669,
+      1674
+     ],
+     "fx": [
+      [
+       "set",
+       "kv",
+       {
+        "hot": []
+       }
+      ],
+      [
+       "set",
+       "r2t",
+       {
+        "hot": [
+         [
+          3,
+          0
+         ],
+         [
+          3,
+          1
+         ],
+         [
+          3,
+          2
+         ],
+         [
+          3,
+          3
+         ],
+         [
+          3,
+          4
+         ],
+         [
+          3,
+          5
+         ],
+         [
+          3,
+          6
+         ],
+         [
+          3,
+          7
+         ],
+         [
+          4,
+          0
+         ],
+         [
+          4,
+          1
+         ],
+         [
+          4,
+          2
+         ],
+         [
+          4,
+          3
+         ],
+         [
+          4,
+          4
+         ],
+         [
+          4,
+          5
+         ],
+         [
+          4,
+          6
+         ],
+         [
+          4,
+          7
+         ]
+        ]
+       }
+      ],
+      [
+       "set",
+       "loop",
+       {
+        "phase": "launch",
+        "inflight": [
+         "BC·P"
+        ]
+       }
+      ],
+      [
+       "set",
+       "rails",
+       {
+        "fwd": [
+         "BC·P"
+        ]
+       }
+      ],
+      [
+       "set",
+       "worker",
+       {
+        "mode": "prefill",
+        "bs": 2,
+        "bucket": 4
+       }
+      ],
+      [
+       "set",
+       "graphs",
+       {
+        "play": "prefill4"
+       }
+      ],
+      [
+       "set",
+       "qwen3",
+       {
+        "write": [
+         18,
+         19,
+         20,
+         21
+        ],
+        "readRows": [
+         3,
+         4
+        ],
+        "readLen": 10
+       }
+      ],
+      [
+       "set",
+       "kvbuf",
+       {
+        "own": "AAAAAAAAAAAAAAAAABBCC...........",
+        "hot": [
+         1,
+         2,
+         3,
+         4,
+         5,
+         6,
+         7,
+         8
+        ]
+       }
+      ],
+      [
+       "set",
+       "fmap",
+       {
+        "buf": [
+         null,
+         null,
+         null,
+         26194,
+         21718
+        ],
+        "hot": [
+         3,
+         4
+        ]
+       }
+      ]
+     ],
+     "cards": []
+    },
+    {
+     "thread": "sched",
+     "at": [
+      "loop",
+      "worker"
+     ],
+     "title": "轮 B2：批大小 2 的 decode",
+     "text": "新的一轮，先排后处理。B、C 各再拿一个槽（22、23），发出 BC·D1。它回放的是批大小 2 的 decode 图，输入从 FutureMap 的格 3、格 4 取。",
+     "code": [
+      "python/sglang/srt/model_executor/runner/decode_cuda_graph_runner.py",
+      1801,
+      1805
+     ],
+     "fx": [
+      [
+       "set",
+       "r2t",
+       {
+        "rows": {
+         "3": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          18,
+          19,
+          22
+         ],
+         "4": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          20,
+          21,
+          23
+         ]
+        },
+        "hot": [
+         [
+          3,
+          10
+         ],
+         [
+          4,
+          10
+         ]
+        ]
+       }
+      ],
+      [
+       "set",
+       "kvbuf",
+       {
+        "hot": []
+       }
+      ],
+      [
+       "set",
+       "qwen3",
+       {
+        "write": [],
+        "readRows": [],
+        "readLen": 0
+       }
+      ],
+      [
+       "set",
+       "fmap",
+       {
+        "hot": [
+         3,
+         4
+        ]
+       }
+      ],
+      [
+       "set",
+       "loop",
+       {
+        "round": "B2",
+        "phase": "launch",
+        "running": [
+         "B",
+         "C"
+        ],
+        "inflight": [
+         "BC·P",
+         "BC·D1"
+        ]
+       }
+      ],
+      [
+       "set",
+       "rails",
+       {
+        "fwd": [
+         "BC·P",
+         "BC·D1"
+        ]
+       }
+      ],
+      [
+       "set",
+       "batch",
+       {
+        "mode": "decode",
+        "seq": [
+         11,
+         11
+        ],
+        "ext": []
+       }
+      ],
+      [
+       "set",
+       "kv",
+       {
+        "free": [
+         24,
+         25,
+         26,
+         27,
+         28,
+         29,
+         30,
+         31,
+         32
+        ]
+       }
+      ],
+      [
+       "set",
+       "worker",
+       {
+        "mode": "decode",
+        "bs": 2,
+        "bucket": 0
+       }
+      ],
+      [
+       "set",
+       "graphs",
+       {
+        "play": "decode2"
+       }
+      ],
+      [
+       "set",
+       "admit",
+       {
+        "rows": [],
+        "offset": [
+         0,
+         0
+        ]
+       }
+      ]
+     ],
+     "cards": []
+    },
+    {
+     "thread": "sched",
+     "at": [
+      "result",
+      "radix"
+     ],
+     "title": "B、C 的新 token 进树",
+     "text": "回头处理 BC·P 的结果，然后把 B、C 各自新算的 2 个 token 插进树：共享节点下面多了两个叶子，\"Japan is\"（槽 18、19）和 \"Italy is\"（槽 20、21）。锁从共享节点挪到各自的新叶子上；共享节点在它们的路径上，仍被两个请求锁着。",
+     "code": [
+      "python/sglang/srt/mem_cache/unified_radix_cache.py",
+      2060,
+      2075
+     ],
+     "fx": [
+      [
+       "set",
+       "r2t",
+       {
+        "hot": []
+       }
+      ],
+      [
+       "set",
+       "fmap",
+       {
+        "hot": [],
+        "buf": [
+         null,
+         null,
+         null,
+         13,
+         13
+        ]
+       }
+      ],
+      [
+       "set",
+       "worker",
+       {
+        "mode": "",
+        "bs": 0
+       }
+      ],
+      [
+       "set",
+       "graphs",
+       {
+        "play": ""
+       }
+      ],
+      [
+       "set",
+       "loop",
+       {
+        "phase": "process",
+        "inflight": [
+         "BC·D1"
+        ]
+       }
+      ],
+      [
+       "set",
+       "rails",
+       {
+        "fwd": [
+         "BC·D1"
+        ]
+       }
+      ],
+      [
+       "set",
+       "kvbuf",
+       {
+        "own": "AAAAAAAAAAAAAAAAABBCCBC........."
+       }
+      ],
+      [
+       "set",
+       "result",
+       {
+        "doing": "commit",
+        "outs": {
+         "B": 1,
+         "C": 1
+        }
+       }
+      ],
+      [
+       "set",
+       "radix",
+       {
+        "stage": "BC"
+       }
+      ],
+      [
+       "set",
+       "lru",
+       {
+        "evictable": 9,
+        "protected": 12
+       }
+      ]
+     ],
+     "cards": []
+    },
+    {
+     "thread": "sched",
+     "at": [
+      "loop",
+      "kv"
+     ],
+     "title": "轮 B3–B6：空槽越用越少",
+     "text": "接下来四轮，每轮一次批大小 2 的 decode，每次从空槽头部成对拿走：24/25、26/27、28/29、30/31。空槽从 9 个降到只剩 1 个：槽 32。",
+     "code": [
+      "python/sglang/srt/mem_cache/allocator/token.py",
+      56,
+      63
+     ],
+     "fx": [
+      [
+       "set",
+       "result",
+       {
+        "doing": "",
+        "outs": {
+         "B": 5,
+         "C": 5
+        }
+       }
+      ],
+      [
+       "set",
+       "loop",
+       {
+        "round": "B6",
+        "inflight": [
+         "BC·D5"
+        ]
+       }
+      ],
+      [
+       "set",
+       "rails",
+       {
+        "fwd": [
+         "BC·D5"
+        ]
+       }
+      ],
+      [
+       "set",
+       "batch",
+       {
+        "seq": [
+         15,
+         15
+        ]
+       }
+      ],
+      [
+       "set",
+       "kv",
+       {
+        "free": [
+         32
+        ]
+       }
+      ],
+      [
+       "set",
+       "r2t",
+       {
+        "rows": {
+         "3": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          18,
+          19,
+          22,
+          24,
+          26,
+          28,
+          30
+         ],
+         "4": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          20,
+          21,
+          23,
+          25,
+          27,
+          29,
+          31
+         ]
+        }
+       }
+      ],
+      [
+       "set",
+       "kvbuf",
+       {
+        "own": "AAAAAAAAAAAAAAAAABBCCBCBCBCBCBC."
+       }
+      ],
+      [
+       "set",
+       "fmap",
+       {
+        "buf": [
+         null,
+         null,
+         null,
+         6722,
+         6722
+        ]
+       }
+      ]
+     ],
+     "cards": []
+    },
+    {
+     "thread": "sched",
+     "at": [
+      "lru",
+      "kv"
+     ],
+     "title": "轮 B7：不够了，逐出最旧的叶子",
+     "text": "这一轮要 2 个槽，只剩 1 个。调度器找前缀树要：没被锁、又是叶子的节点只有 A 的输出那一个。把它删掉，槽 11–17 还回池子，接在空槽队列的尾部。一趟够用就停手。然后 B 拿到槽 32，C 拿到槽 11：正是 A 的输出刚让出来的。",
+     "code": [
+      "python/sglang/srt/mem_cache/unified_cache/components/full.py",
+      192,
+      200
+     ],
+     "fx": [
+      [
+       "set",
+       "loop",
+       {
+        "round": "B7",
+        "phase": "plan"
+       }
+      ],
+      [
+       "set",
+       "lru",
+       {
+        "heap": [
+         "A 的输出"
+        ],
+        "pop": "A 的输出",
+        "evictable": 2
+       }
+      ],
+      [
+       "set",
+       "radix",
+       {
+        "stage": "evict"
+       }
+      ],
+      [
+       "set",
+       "kvbuf",
+       {
+        "own": "AAAAAAAAAA.......BBCCBCBCBCBCBC."
+       }
+      ],
+      [
+       "set",
+       "kv",
+       {
+        "free": [
+         12,
+         13,
+         14,
+         15,
+         16,
+         17
+        ],
+        "hot": [
+         32,
+         11
+        ]
+       }
+      ],
+      [
+       "set",
+       "r2t",
+       {
+        "rows": {
+         "3": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          18,
+          19,
+          22,
+          24,
+          26,
+          28,
+          30,
+          32
+         ],
+         "4": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          20,
+          21,
+          23,
+          25,
+          27,
+          29,
+          31,
+          11
+         ]
+        },
+        "hot": [
+         [
+          3,
+          15
+         ],
+         [
+          4,
+          15
+         ]
+        ]
+       }
+      ],
+      [
+       "set",
+       "batch",
+       {
+        "seq": [
+         16,
+         16
+        ]
+       }
+      ]
+     ],
+     "cards": []
+    },
+    {
+     "thread": "sched",
+     "at": [
+      "batch",
+      "worker"
+     ],
+     "title": "轮 B8：最后一次前向",
+     "text": "B 拿槽 12、C 拿槽 13，发出 BC·D7。这是 B、C 的最后一次前向。",
+     "code": [
+      "python/sglang/srt/managers/schedule_batch.py",
+      1766,
+      1774
+     ],
+     "fx": [
+      [
+       "set",
+       "lru",
+       {
+        "heap": [],
+        "pop": ""
+       }
+      ],
+      [
+       "set",
+       "kv",
+       {
+        "free": [
+         14,
+         15,
+         16,
+         17
+        ],
+        "hot": [
+         12,
+         13
+        ]
+       }
+      ],
+      [
+       "set",
+       "r2t",
+       {
+        "rows": {
+         "3": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          18,
+          19,
+          22,
+          24,
+          26,
+          28,
+          30,
+          32,
+          12
+         ],
+         "4": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          20,
+          21,
+          23,
+          25,
+          27,
+          29,
+          31,
+          11,
+          13
+         ]
+        },
+        "hot": [
+         [
+          3,
+          16
+         ],
+         [
+          4,
+          16
+         ]
+        ]
+       }
+      ],
+      [
+       "set",
+       "batch",
+       {
+        "seq": [
+         17,
+         17
+        ]
+       }
+      ],
+      [
+       "set",
+       "loop",
+       {
+        "round": "B8",
+        "phase": "launch",
+        "inflight": [
+         "BC·D6",
+         "BC·D7"
+        ]
+       }
+      ],
+      [
+       "set",
+       "rails",
+       {
+        "fwd": [
+         "BC·D6",
+         "BC·D7"
+        ]
+       }
+      ],
+      [
+       "set",
+       "worker",
+       {
+        "mode": "decode",
+        "bs": 2
+       }
+      ],
+      [
+       "set",
+       "graphs",
+       {
+        "play": "decode2"
+       }
+      ],
+      [
+       "set",
+       "kvbuf",
+       {
+        "own": "AAAAAAAAAAC......BBCCBCBCBCBCBCB"
+       }
+      ],
+      [
+       "set",
+       "result",
+       {
+        "outs": {
+         "B": 6,
+         "C": 6
+        }
+       }
+      ]
+     ],
+     "cards": []
+    },
+    {
+     "thread": "sched",
+     "at": [
+      "loop",
+      "result"
+     ],
+     "title": "轮 B9：两条同时结束",
+     "text": "排之前数一数：B、C 都确认了 7 个、各有 1 步在途，这一步回来就都满 8 个。两条一起从运行批拿掉，不发新的前向。处理 BC·D7：B 得到 \" Japan\"，C 得到 \" Italy\"，两条都按长度结束。",
+     "code": [
+      "python/sglang/srt/managers/scheduler.py",
+      5998,
+      6002
+     ],
+     "fx": [
+      [
+       "set",
+       "kv",
+       {
+        "hot": []
+       }
+      ],
+      [
+       "set",
+       "r2t",
+       {
+        "hot": []
+       }
+      ],
+      [
+       "set",
+       "worker",
+       {
+        "mode": "",
+        "bs": 0
+       }
+      ],
+      [
+       "set",
+       "graphs",
+       {
+        "play": ""
+       }
+      ],
+      [
+       "set",
+       "kvbuf",
+       {
+        "own": "AAAAAAAAAACBC....BBCCBCBCBCBCBCB"
+       }
+      ],
+      [
+       "set",
+       "fmap",
+       {
+        "buf": [
+         null,
+         null,
+         null,
+         6323,
+         15344
+        ]
+       }
+      ],
+      [
+       "set",
+       "loop",
+       {
+        "round": "B9",
+        "phase": "process",
+        "running": [],
+        "inflight": []
+       }
+      ],
+      [
+       "set",
+       "rails",
+       {
+        "fwd": []
+       }
+      ],
+      [
+       "set",
+       "batch",
+       {
+        "mode": "",
+        "reqs": [],
+        "seq": []
+       }
+      ],
+      [
+       "set",
+       "result",
+       {
+        "doing": "commit",
+        "outs": {
+         "B": 8,
+         "C": 8
+        }
+       }
+      ]
+     ],
+     "cards": []
+    },
+    {
+     "thread": "sched",
+     "at": [
+      "result",
+      "radix"
+     ],
+     "title": "一包两条发出，再释放",
+     "text": "先发：B、C 的结果装进同一包，一包两条，推进出 token 管。后放：两条各自的 17 个 token 整条插进树，各多一个 7-token 的输出叶子；锁全部解开；行 3、行 4 还回。树里现在有 28 个 token，空槽剩 14–17。",
+     "code": [
+      "python/sglang/srt/managers/scheduler_components/output_streamer.py",
+      310,
+      318
+     ],
+     "fx": [
+      [
+       "set",
+       "result",
+       {
+        "doing": "release"
+       }
+      ],
+      [
+       "set",
+       "ipc_tok",
+       {
+        "pkt": "B+C"
+       }
+      ],
+      [
+       "set",
+       "radix",
+       {
+        "stage": "final",
+        "lockShared": 0
+       }
+      ],
+      [
+       "set",
+       "lru",
+       {
+        "evictable": 28,
+        "protected": 0
+       }
+      ],
+      [
+       "set",
+       "kv",
+       {
+        "freeRows": [
+         1,
+         2,
+         3,
+         4
+        ]
+       }
+      ],
+      [
+       "set",
+       "r2t",
+       {
+        "rows": {},
+        "who": {}
+       }
+      ],
+      [
+       "set",
+       "fmap",
+       {
+        "buf": [
+         null,
+         null,
+         null,
+         null,
+         null
+        ]
+       }
+      ]
+     ],
+     "cards": []
+    },
+    {
+     "thread": "detok",
+     "at": "detok",
+     "title": "两条一起变回文字",
+     "text": "绿色小人一次解码两条：\" Tokyo. Tokyo is the capital of Japan\" 和 \" Rome. Rome is the capital of Italy\"【假设】，还是一包两条推回去。蓝色小人在轮 B10 空转。",
+     "code": [
+      "python/sglang/srt/managers/incremental_detokenize.py",
+      238,
+      246
+     ],
+     "fx": [
+      [
+       "set",
+       "result",
+       {
+        "doing": "",
+        "outs": {}
+       }
+      ],
+      [
+       "set",
+       "ipc_tok",
+       {
+        "pkt": ""
+       }
+      ],
+      [
+       "set",
+       "detok",
+       {
+        "phase": "decode",
+        "rows": [
+         "B",
+         "C"
+        ],
+        "text": " Tokyo. Tokyo is the capital of Japan"
+       }
+      ],
+      [
+       "set",
+       "ipc_str",
+       {
+        "pkt": "B+C"
+       }
+      ],
+      [
+       "set",
+       "loop",
+       {
+        "round": "B10",
+        "phase": "idle"
+       }
+      ]
+     ],
+     "cards": [],
+     "also": [
+      {
+       "thread": "sched",
+       "at": [
+        "loop"
+       ]
+      }
+     ]
+    },
+    {
+     "thread": "caller",
+     "at": [
+      "tok_mgr",
+      "app"
+     ],
+     "title": "两个铃一起响",
+     "text": "handle_loop 收到这一包，填好两张等待单，两个铃一起响。generate 返回一个列表：B 的结果和 C 的结果。",
+     "code": [
+      "python/sglang/srt/managers/tokenizer_manager.py",
+      3613,
+      3616
+     ],
+     "fx": [
+      [
+       "set",
+       "ipc_str",
+       {
+        "pkt": ""
+       }
+      ],
+      [
+       "set",
+       "detok",
+       {
+        "phase": "sleep",
+        "rows": [],
+        "text": ""
+       }
+      ],
+      [
+       "set",
+       "tok_mgr",
+       {
+        "tickets": [],
+        "rung": [
+         "B",
+         "C"
+        ]
+       }
+      ],
+      [
+       "set",
+       "app",
+       {
+        "call": "idle",
+        "ret": "BC"
+       }
+      ],
+      [
+       "set",
+       "engine",
+       {
+        "phase": "idle"
+       }
+      ],
+      [
+       "set",
+       "loop",
+       {
+        "round": ""
+       }
+      ]
+     ],
+     "cards": []
+    }
+   ],
+   "state": {
+    "app": {
+     "ret": "A"
+    },
+    "tok_mgr": {
+     "loop": true
+    },
+    "radix": {
+     "stage": "Aout"
+    },
+    "lru": {
+     "evictable": 17
+    },
+    "kv": {
+     "free": [
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31,
+      32
+     ]
+    },
+    "kvbuf": {
+     "own": "AAAAAAAAAAAAAAAAA..............."
+    }
+   }
   }
  ]
 }
