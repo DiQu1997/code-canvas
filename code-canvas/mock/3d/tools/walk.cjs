@@ -1,6 +1,6 @@
 // 走一遍整个页面：外层每一课每一步、每个有内部场景的零件的每一小步，都截一张图，并报告缺代码的步和页面报错。
 //   node tools/walk.cjs <页面.html> <输出目录> [--only-deep a,b] [--no-shots]
-//   截图：<输出目录>/outer/so-<课>-<步>.png，<输出目录>/deep/<零件>-<步号>.png（1440×860，读者看到的就是这些）
+//   截图：<输出目录>/outer/so-<课号>-<步>.png（课号从 0 数，0 = 全景导览；步从 1 数），<输出目录>/deep/<零件>-<步号>.png（1440×860，读者看到的就是这些）
 // 用 tools/env.sh 里的 CANVAS_TEST_CHROMIUM 和 NODE_PATH（playwright）。
 const { chromium } = require('playwright');
 const path = require('path'), fs = require('fs');
@@ -26,8 +26,8 @@ const path = require('path'), fs = require('fs');
     for (let s = 0; s < n; s++) {
       await page.goto(url + `#${l + 1}-${s + 1}`); await page.reload();
       await page.waitForFunction(() => window.__stage && window.__stage.ready); await page.waitForTimeout(700);
-      if (D.lessons[l].steps.length && !(await page.evaluate(() => document.querySelectorAll('li.cur .code pre').length))) noCode.push(`${l + 1}-${s + 1}`);
-      if (shots) await page.screenshot({ path: path.join(out, 'outer', `so-${l + 1}-${s + 1}.png`) });
+      if (D.lessons[l].steps.length && !(await page.evaluate(() => document.querySelectorAll('li.cur .code pre').length))) noCode.push(`${l}-${s + 1}`);
+      if (shots) await page.screenshot({ path: path.join(out, 'outer', `so-${l}-${s + 1}.png`) });
       outer++;
     }
   }

@@ -52,7 +52,7 @@ function addPart(def) {
     body.add(model.group);
     top = model.top;
   }
-  if (def.socket) group.add(K.at(dashedRect(def.w + 0.16, def.d + 0.16, def.on !== 'disk' ? 0xaab4c8 : 0x9a8f7a), 0, 0.02, 0));
+  if (def.socket) group.add(K.at(dashedRect(def.w + 0.16, def.d + 0.16, D.parts.some((q) => q.id === def.on && q.kind === 'shelf') ? 0x9a8f7a : 0xaab4c8), 0, 0.02, 0));
   world.add(group);
   const [sx, sz] = (model && model.stand) || [0, 0];
   P[def.id] = { def, group, body, model, home: group.position.clone(), top: new THREE.Vector3(def.x + def.w / 2 + sx, y0 + top, def.z + def.d / 2 + sz) };
@@ -743,7 +743,7 @@ $('#body').addEventListener('click', (e) => {
 
 // ---------- 页面骨架 ----------
 $('#title').innerHTML = `<b>${esc(D.title)}</b><span>${esc(D.subtitle)}</span>`;
-$('#keys').innerHTML = [['#ff5c00', '这一步在读或写'], ['#ffc9a8', '前几步动过'], ['#e0b34a', '已算定、不再变'], ['#1b1f27', '比较 / 计算结果'], ['#495057', '变量名牌']]
+$('#keys').innerHTML = [[D.threads.caller.color, '这一步在读或写'], ['#ffc9a8', '前几步动过'], ['#e0b34a', '已算定、不再变'], ['#1b1f27', '比较 / 计算结果'], ['#495057', '变量名牌']]
   .map(([c, t]) => `<span><i style="background:${c}"></i>${t}</span>`).join('') + '<span><i class="dash"></i>假设 / 不存在</span>';
 $('#legend').innerHTML = threadIds.map((t) => `<span><i style="background:${D.threads[t].color}"></i>${esc(D.threads[t].label)}</span>`).join('');
 $('#lessons').innerHTML = D.lessons.map((l, i) => `<button data-l="${i}"><em>${i + 1}</em>${esc(l.title)}</button>`).join('');

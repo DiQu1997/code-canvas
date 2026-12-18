@@ -584,3 +584,14 @@ AI 写代码时代，作者对仓库的认知不退化成"agent 的转述"。控
   两个潜在问题（块大小不是 256 时 rank 1 的槽号算错；rank 1 块数少于 rank 0 时越界写），已作为【推断】写进 story 第 9 节和场景。
   **没处理的（小 / 已知）**：第 1 课全景里零件名太小、读者只能靠卡片认；几步长路径线仍斜穿画面；编号引线在很密的场景里仍会从正文字
   上划过（8 处）；engine / scheduler 三处刚产生的结果直接画成金色（应先橙后金）；channel 两步一步讲得偏多。页面 1676 KB。
+- **2026-12-18**：**生产过程打包成 skill `code-3d-tour`**（作者：做完以后总结出一个完整的 skill）。引擎目录 `mock/3d/` 就是 skill：
+  SKILL.md（交付标准、分工、关卡表、范围 / 语言 / 规模、工具、踩过的坑）+ `references/`（12 份任务书模板、scene.json 与模型契约、
+  story 模板）+ `tools/`（doctor、build、try、walk、inspect、regress）；以软链 `~/.claude/skills/code-3d-tour` 安装。
+  **验证**：派一个 Opus agent 零上下文照 skill 给 tidwall/buntdb 写开工计划（不真做），报了 35 条问题，全部处理：补第 −1 关（源码
+  clone 到 `projects/<项目>/.src` 钉提交、doctor 自检）和"和用户定范围"一关；交付标准写死口径（严重 = 最后一轮全部读者报告；3% 的
+  分子 = 最后一轮复核的没解决 + 改出新问题；部分解决不计入 3% 但另设 ≤10% 上限、逐条列出并报给用户——nano-vllm 为 19 条 = 8.9%；
+  复述由总负责人对照源码判）；依赖默认当黑盒、按语言的复算办法、goroutine / async 也画成小人、小仓库的规模；统一前后矛盾的数
+  （内部场景 12–26 步、图例 3–4 条、模块数口径、报告文件名、评审目录）；model-spec 里 LevelDB 专用的词表和问答挪进
+  leveldb/story.md 第 10 节，"蓝 = 后台线程"改成按 threads 定义；引擎去掉写死的零件 id `disk`，颜色图例读 caller 的颜色；
+  walk 截图的课号改从 0 数（so-0-* 是全景导览）。改引擎后 `tools/regress.sh` 两个项目都走通。
+  **没做的**：没有拿 skill 真做第三个仓库；build.py 仍只支持一个仓库（讲依赖内部时要先扩）；cards 检查仍只核"文件里有这个 title"。
