@@ -208,7 +208,7 @@ export default function loader(K, opts) {
     { at: [CX, BEDY + 0.01, ZB1 - 0.06],
       title: '只留本卡一半',
       text: '线性层和词表整份切两半，rank 0 留前、rank 1 留后；归一化权重整份拷。',
-      ref: ['nanovllm/layers/linear.py', 126, 128] },
+      ref: ['nanovllm/utils/loader.py', 17, 28] },
   ];
 
   return { group, top: BASE, stand: [-1.93, -0.72], set, legend };

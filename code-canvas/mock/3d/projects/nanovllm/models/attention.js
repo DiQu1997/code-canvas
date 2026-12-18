@@ -889,7 +889,7 @@ export function deep(K, opts) {
         { at: ctxAt(0), title: 'decode 分支', text: '这一轮走 decode 那条分支（第 71 行）。' },
       ] },
     { title: '补成批 4：多一行 -1',
-      text: 'decode 要没开 enforce_eager、批也不超过 512，才走 CUDA graph（第 197 行）。本例没开 enforce_eager（演示的设定；仓库自带的 example.py 传了 True，就不录、不走），批是 3，所以走录像。开机时按批大小 1、2、4、8… 各录了一遍前向，这一轮主线程不逐行执行 forward，而是回放录好的那串 GPU 操作。批 3 没录过，用能装下它的最小的批 4（第 202 行），于是 q、k、v 都多出一行。回放前把 slot_mapping 整条先填 -1、context_lens 先清零，再抄进前 3 行：补出来的第 3 行（从 0 数）槽号 -1，长度 0。',
+      text: 'decode 要没开 enforce_eager、批也不超过 512，才走 CUDA graph（第 197 行）。本例没传 enforce_eager（用默认值 False；仓库自带的 example.py 传了 True，就不录、不走），批是 3，所以走录像。开机时按批大小 1、2、4、8… 各录了一遍前向，这一轮主线程不逐行执行 forward，而是回放录好的那串 GPU 操作。批 3 没录过，用能装下它的最小的批 4（第 202 行），于是 q、k、v 都多出一行。回放前把 slot_mapping 整条先填 -1、context_lens 先清零，再抄进前 3 行：补出来的第 3 行（从 0 数）槽号 -1，长度 0。',
       code: ['nanovllm/engine/model_runner.py', 197, 210],
       view: [-10.4, -8.4, 10.1, 0.0],   // 比上一步略宽：和上一步同一个镜头时，页面会在补出来的那一列长好之前就摆好编号
       state: { fn: REPLAY(3), cache: 2, shapes: '3p', ctx: '3p', tbl: '3p', slotHot: [3], ctxHot: ['lens'], shapeHot: 1 },

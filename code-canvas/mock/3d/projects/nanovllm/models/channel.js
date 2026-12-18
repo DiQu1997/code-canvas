@@ -210,7 +210,7 @@ export default function channel(K, opts) {
     { at: [BX + 0.3, DECK + 0.1, BZ + 0.3], title: '读出、清铃',
       text: '醒来按前 4 字节的长度读出命令、反序列化，再清掉 Event。', ref: ['nanovllm/engine/model_runner.py', 71, 74] },
     { at: [SX - RR, DECK + 0.05, RZ], title: '不返回的循环',
-      text: '构造函数最后一行就进 loop：读命令、执行；收到 exit 才跳出，构造才返回。', ref: ['nanovllm/engine/model_runner.py', 61, 66] },
+      text: '构造函数最后一行就进 loop：读命令、执行；收到 exit 才跳出，构造才返回。', ref: ['nanovllm/engine/model_runner.py', 45, 66] },
     { at: [(inX0 + inX1) / 2, DECK + 0.05, INZ], title: '只有去程',
       text: 'rank 1 的 run 返回 None；它算的东西经 NCCL 交回，不走这里。', ref: ['nanovllm/engine/model_runner.py', 214, 220] },
   ];

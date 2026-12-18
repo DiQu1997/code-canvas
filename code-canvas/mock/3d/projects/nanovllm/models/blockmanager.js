@@ -735,7 +735,7 @@ export function deep(K, opts) {
         { at: qTrayAt, title: '空闲 0 块', text: '5 块全被 A、B、C 占着。' },
       ] },
     { title: '抢占 C：块 4 还回来',
-      text: '抢占 = 把一条正在跑的序列请回等待队列，收回它的块，下次要重新 prefill：写满的块哈希还在、能借回来，没写满的那段得重算（C 只有 1 块，所以整段重算）。A 拿不到块，调度器就抢占运行队列队尾的 C（scheduler.py:60-62；为什么挑队尾、C 怎么回等待队列，在调度器零件里演）。这里只看还块：deallocate(C) 走 C 的块表 [4]，块 4 的 ref_count 1 → 0，没人用了，_deallocate_block 把 4 移出已用集合、接到空闲队列右边（第 53-56 行）；C 的块表清空、num_cached_tokens 归 0。C 已生成的 token 不丢，留在它的 token 列表里（序列零件里演）。',
+      text: '抢占 = 把一条正在跑的序列请回等待队列，收回它的块，下次要重新 prefill：除最后一块外，写满、登记过哈希的块只要还没被别人拿走，就能借回来，其余的重算；C 只有 1 块（最后一块从不查缓存），所以整段重算。A 拿不到块，调度器就抢占运行队列队尾的 C（scheduler.py:60-62；为什么挑队尾、C 怎么回等待队列，在调度器零件里演）。这里只看还块：deallocate(C) 走 C 的块表 [4]，块 4 的 ref_count 1 → 0，没人用了，_deallocate_block 把 4 移出已用集合、接到空闲队列右边（第 53-56 行）；C 的块表清空、num_cached_tokens 归 0。C 已生成的 token 不丢，留在它的 token 列表里（序列零件里演）。',
       code: ['nanovllm/engine/block_manager.py', 94, 101],
       view: [-4.4, -7.0, 9.9, 4.0],
       state: { ...AFTER_H2, fn: fn4('deallocate(C)', '抢占 C'), seq: 'C12', B: blk([2, 2, 1, 1, 0], 3), free: [4], used: [0, 1, 2, 3], hot: ['r4'], chipHot: [4], cached: '0', cachedHot: 1, btClear: '[ ]', ptr: ['block_id', 4, 1] },
