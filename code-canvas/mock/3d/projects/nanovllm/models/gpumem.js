@@ -384,7 +384,7 @@ export function deep(K, opts) {
     if (s.titles) for (const k in TITLES) {
       const [x0, z0] = PAD[k];
       want('title' + k, () => K.silk(TITLES[k][0], 8.6, 1.7, { ink: INK }), [x0 + PS / 2, PT + 0.012, z0 + PS / 2]);
-      want('titleS' + k, () => K.silk(TITLES[k][1], 9.4, 1.0, { ink: NAME }), [x0 + PS / 2, PT + 0.012, z0 + PS / 2 + 1.35]);
+      want('titleS' + k, () => K.silk(TITLES[k][1], 9.4, 1.3, { ink: INK }), [x0 + PS / 2, PT + 0.012, z0 + PS / 2 + 1.65]);
     }
     // 函数牌 + 两个小人
     if (s.fn) {
@@ -720,7 +720,7 @@ export function deep(K, opts) {
         { at: top(pxm(615), BPZ, 0.24), title: '临时张量', text: '算完一层就能丢的中间结果；量的就是它最多占多少。' },
       ] },
     { title: '跑完：峰值记录留着',
-      text: '前向跑完，临时张量没人用了、被释放，分配出去的显存回到原来的水平；但峰值记录停在最高处，不跟着回落。最后再 empty_cache 一次，把释放出来、还缓存在 PyTorch 手里的显存还给驱动。接下来切 KV 块时，要用“峰值 − 当前”给以后每一轮前向的临时张量留位置。',
+      text: '前向跑完，临时张量没人用了、被释放，分配出去的显存回到原来的水平；但峰值记录停在最高处，不跟着回落。最后再 empty_cache 一次，把释放出来、还缓存在 PyTorch 手里的显存还给驱动。接下来切 KV 块时，会把“峰值 − 当前”这一截减掉（第 113 行）；【推断】是给以后每一轮前向的临时张量留位置。',
       code: ['nanovllm/engine/model_runner.py', 100, 101],
       view: [-13.0, -2.6, -5.6, -0.2, 0.6],
       state: { fn: WFN, fz: 'A', pbar: 1, pact: 'gone', needle: 'pale', cfg: 1, loc: 1, seq: 1 },
@@ -758,13 +758,13 @@ export function deep(K, opts) {
         { at: top(14.75, -8.2), title: 'head_dim = 128', text: '第 111 行的 getattr 先找 head_dim，找不到才用 hidden_size // 注意力头数；这里找到了。' },
       ] },
     { title: '一块 14 MiB',
-      text: '一块要装 256 个 token 在全部 28 层里的 K 和 V：2（K、V）× 28 层 × 256 个 token × 4 个头 × 128 维 × 2 字节（bf16【外部】）= 14,680,064 字节 = 14 MiB。一卡时 KV 头是 8，一块就是 28 MiB；两卡时同一个块号在两张卡上都有，各存一半的头。',
+      text: '一块要装 256 个 token 在全部 28 层【外部：模型的 config.json】里的 K 和 V：2（K、V）× 28 层 × 256 个 token × 4 个头 × 128 维 × 2 字节（bf16【外部】）= 14,680,064 字节 = 14 MiB。一卡时 KV 头是 8，一块就是 28 MiB；两卡时同一个块号在两张卡上都有，各存一半的头。',
       code: ['nanovllm/engine/model_runner.py', 112, 112],
       view: [5.6, -8.6, 16.2, -2.8, 0.5],
       state: { ...AL, fn: AFN, fz: 'C', bytes: 'hot' },
       notes: [
         { at: top(fx(3), FZ), title: '读的两个数', text: '橙色 = 这一步读的：刚算出的 num_kv_heads、head_dim。' },
-        { at: top(9.35, -3.3), title: 'block_bytes', text: '金色 = 算定、之后不再变的值。' },
+        { at: top(9.35, -3.3), title: 'block_bytes', text: '橙色 = 这一步算出的；下一步起变金色：算定、之后不再变。' },
       ] },
     { title: '给 KV 的 73.2 MiB',
       text: '能给 KV 的显存 = total × 0.9 − used − (peak − current) = 1843.2 − 1720 − 50 = 73.2 MiB。九成之外的 10% 不碰；已占的 1720 先扣掉；再扣 50——正是预热量出来的那一截，【推断】是给以后每一轮前向的临时张量留位置。（源码写成 − peak + current，是一回事。）',
@@ -782,7 +782,7 @@ export function deep(K, opts) {
       state: { ...AL, fn: AFN, fz: 'B', kbar: 'ghost', nkb: 'hot', res: [['73.2 MiB // 14 MiB = 5 块', '余 3.2 MiB，不够一块'], 0, -2.55, 10.0, 1.3] },
       notes: [
         { at: top(0.05, -1.0), title: '两张卡一定一样吗', text: '不一定：各用自己卡的空闲显存算，源码不核对；调度器只按 rank 0 算的数建块（llm_engine.py:31, 34）。本例【假设】两边都是 5。' },
-        { at: top(3.6, -1.0, 0.02), title: 'rank 1 少一块会怎样', text: '源码没有处理。rank 1 的 kv_cache 只有 4 块，调度器照样会发块 4（槽 1024 起）；写 KV 的内核不查越界（attention.py:28-30）。【推断】会写出这一层那片之外：大张量是连续的，正好落进下一层块 0 的位置，悄悄弄坏别的 K/V。反过来 rank 1 多几块，只是用不上。' },
+        { at: top(3.6, -1.0, 0.02), title: 'rank 1 少一块会怎样', text: '源码没有处理。rank 1 的 kv_cache 只有 4 块，调度器照样会发块 4（槽 1024 起）；写 KV 的内核不查越界（attention.py:28-30）。【推断】会写出这一层那片之外：大张量是连续的，多半落进紧挨着的下一片（下一层的块 0；最后一层的 V 则越出整块 kv_cache），悄悄弄坏别的数据。反过来 rank 1 多几块，只是用不上。' },
       ] },
     { title: '申请 kv_cache',
       text: 'torch.empty 一次申请一整块张量 kv_cache，形状 (2, 28, 5, 256, 4, 128)（维度从 0 数）：第 0 维是 K 和 V，第 1 维是 28 层，第 2 维是 5 个块，每块 256 个槽，每槽 4 个头 × 128 维。一共 5 × 14 = 70 MiB。右边按层画：每层一行 K、一行 V，每行 5 格；同一列就是同一块，一块 = 28 层 × K、V 共 56 格 = 14 MiB。',
@@ -814,7 +814,7 @@ export function deep(K, opts) {
         { at: top(LID_X, 9.95, 0.1), title: 'layer_id = 28', text: '一共 28 层，正好用完第 1 维。' },
       ] },
     { title: '录像前：6 个固定缓冲',
-      text: '默认不开 enforce_eager，所以要录 CUDA graph：把一次 decode 前向在 GPU 上要发的内核整串录下来，以后照着回放；录下的内核读写的是录像时那几块固定的地址【外部：CUDA graph】。先定最大批 max_bs = min(512, 512) = 512，一条序列最多 (4096 + 255) // 256 = 16 块；再建 6 个全零的缓冲：input_ids、positions、slot_mapping、context_lens 各 512 行，block_tables 512 行 × 16 列，outputs 512 行 × 1024 维。',
+      text: '默认不开 enforce_eager，所以要录 CUDA graph：把一次 decode 前向在 GPU 上要发的内核整串录下来，以后照着回放；录下的内核读写的是录像时那几块固定的地址【外部：CUDA graph】。先定最大批 max_bs = min(512, 512) = 512，一条序列最多 (4096 + 255) // 256 = 16 块；再建 6 个全零的缓冲：input_ids、positions、slot_mapping、context_lens 各 512 行，block_tables 512 行 × 16 列，outputs 512 行 × 1024 维（hidden_size【外部】）。',
       code: ['nanovllm/engine/model_runner.py', 226, 233],
       view: [-5.3, 0.2, 5.3, 8.6, 1.2],
       state: { ...AC, fn: CFN, fz: 'E', buf: 'hot' },
@@ -853,7 +853,7 @@ export function deep(K, opts) {
         { at: top(-13.9, 9.15), title: '36 张', text: '键就是批大小。' },
       ] },
     { title: '留下 graph_vars',
-      text: '最后把这 6 个缓冲存进 self.graph_vars。36 张录像共用它们：批大小 bs 的那张，录的时候读写的就是每个缓冲的前 bs 行。以后回放前，只要把新数据抄进这里，再按回放。开机到这里结束：rank 1 接着进 loop 等命令，rank 0 回去建调度器。',
+      text: '最后把这 6 个缓冲存进 self.graph_vars。36 张录像共用它们：批大小 bs 的那张，录的时候读写的就是每个缓冲的前 bs 行。以后回放前，只要把新数据抄进这里，再按回放。显存这一段到这里结束；构造函数接着把默认设备和精度恢复原样（第 38-39 行），两边再建共享内存、过 barrier（见「派活通道」零件），然后 rank 1 进 loop 等命令，rank 0 回去建分词器和调度器。',
       code: ['nanovllm/engine/model_runner.py', 250, 257],
       view: [-5.3, 1.9, 5.3, 8.6, 0.5],
       state: { ...AG, fn: CFN, fz: 'E', gv: 'hot' },
@@ -933,7 +933,7 @@ export function deep(K, opts) {
   return {
     group, size: [W, D], height: 1.2,
     title: '显存怎么分、graph 怎么录',
-    intro: '开机时，ModelRunner 把一张卡的显存一层层分掉：先跑一次假的 prefill 量出临时张量要多少，再把剩下的切成 KV 块分给 28 层，最后把 decode 的前向按 36 种批大小录成 CUDA graph（默认不开 enforce_eager 时才录）；之后跳到第 3 轮（引擎主循环每调一次 step() 叫一轮；这一轮 A、B、C 各出 1 个 token，批大小 3），看它怎么挑一张录像回放。两张卡各做一遍，橙色小人是 rank 0，蓝色小人是 rank 1；画面上是 rank 0 那张卡，显存数是为了正好切出 5 块而【假设】的。本场景另有的颜色：深紫 = 权重；浅紫的大牌 = 正在执行的函数；浅紫的带 = 录好的 CUDA graph；浅青 = KV 块。',
+    intro: '开机时，ModelRunner 把一张卡的显存一层层分掉：先跑一次假的 prefill 量出临时张量要多少，再把剩下的切成 KV 块分给 28 层（Qwen3-0.6B 的层数【外部】），最后把 decode 的前向按 36 种批大小录成 CUDA graph（默认不开 enforce_eager 时才录）；之后跳到第 3 轮（引擎主循环每调一次 step() 叫一轮；这一轮 A、B、C 各出 1 个 token，批大小 3），看它怎么挑一张录像回放。两张卡各做一遍，橙色小人是 rank 0，蓝色小人是 rank 1；画面上是 rank 0 那张卡，显存数是为了正好切出 5 块而【假设】的。本场景另有的颜色：深紫 = 权重；浅紫的大牌 = 正在执行的函数；浅紫的带 = 录好的 CUDA graph；浅青 = KV 块。',
     steps, set,
   };
 }

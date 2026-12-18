@@ -355,7 +355,7 @@ export function deep(K, opts) {
   //   pd { s, b, hot }     param_data：narrow 出的那一格套环 + 名牌     ruler 'A' | 'C'  右边的行号尺
   //   disk 'q' | 'k' …     两卡之间的整份张量，分两份、各指向一张卡
   //   xin [{ s, name, L: [rank0 的几行, rank1 的几行], hot }]  某段左边的输入张量
-  //   outs { s, kind: 'col' | 'part' | 'full' | 'hypo', hot }   某段右边的输出      sum { s, hot }  两卡之间的 ∑
+  //   outs { s, kind: 'col' | 'part' | 'full' | 'hypo', hot }   某段右边的输出（full + hot = all_reduce 这一步刚写出，橙；之后金）      sum { s, hot }  两卡之间的 ∑
   //   calc { s, L, w }     两卡之间左边的墨色计算牌     match  头对头那一步：套环、Attention 灰块和箭头
   //   banner 'jump' | 'hypo'   横幅      count  57 次的计数牌
   function build(st, want) {
@@ -444,7 +444,7 @@ export function deep(K, opts) {
         if (kind === 'col') OUTS[s].forEach((t, b) => want(`o${s}${r}${b}|${hot ? 1 : 0}`, () => plate(t, 2.3, bandD(s, b) - 0.14, hot ? CALL : PAPER, { h: 0.1 }), [c3(s), PT, bandZ(s, r, b)]));
         else if (kind === 'part') want(`o${s}${r}|p${hot ? 1 : 0}`, () => plate(['y (3, 1024)', '部分和'], 2.3, 1.12, hot ? CALL : PAPER, { h: 0.1 }), [c3(s), PT, zMid(s, r)]);
         else if (kind === 'hypo') want(`o${s}${r}|h`, () => ghost(['假设的 y', r ? 'rank 1：没加 b' : 'rank 0：加了 b'], 2.3, 1.12), [c3(s), PT, zMid(s, r)]);
-        else want(`o${s}${r}|f`, () => gold(['y (3, 1024) 完整', '两卡相同'], 2.3, 1.12), [c3(s), PT, zMid(s, r)]);
+        else want(`o${s}${r}|f${hot ? 1 : 0}`, () => plate(['y (3, 1024) 完整', '两卡相同'], 2.3, 1.12, hot ? CALL : GOLD, { h: 0.12 }), [c3(s), PT, zMid(s, r)]);
       }
     }
     if (st.sum) {
@@ -519,13 +519,13 @@ export function deep(K, opts) {
 
   // ── 标注锚点、镜头
   const top = (x, z, dy = 0.16) => [x, PT + dy, z];
-  const bandAt = (s, r, b) => top(mx(s), bandZ(s, r, b));
-  const matAt = (s, r) => top(mx(s), zMid(s, r));
-  const varAt = (s, r, k) => top(SX[s] + 2.85, varZ(r, k));
+  const bandAt = (s, r, b) => top(mx(s) + 1.35, bandZ(s, r, b));   // 格子右端，不压中间的字
+  const matAt = (s, r) => top(mx(s) + 1.35, zMid(s, r));
+  const varAt = (s, r, k) => top(SX[s] + 3.22, varZ(r, k));   // 值格右端，不压数字
   const nameAt = (s, r, k) => top(SX[s] + 1.125, varZ(r, k));
-  const halfAt = (k, i) => { const h = diskHalf(k, i); return top(h.x, h.z, 0.12); };
-  const outAt = (s, r, b = 0) => top(c3(s), b == null ? zMid(s, r) : (BANDS[s][b] ? bandZ(s, r, b) : zMid(s, r)));
-  const xAt = (s, r) => top(SX[s] + 2.1, zMid(s, r));
+  const halfAt = (k, i) => { const h = diskHalf(k, i); return top(h.x + 1.3, h.z, 0.12); };
+  const outAt = (s, r, b = 0) => top(c3(s) + 0.9, b == null ? zMid(s, r) : (BANDS[s][b] ? bandZ(s, r, b) : zMid(s, r)));   // 牌子右端，不压中间的字
+  const xAt = (s, r) => top(SX[s] + 3.05, zMid(s, r));
   const lane = (s, dx = 1.7) => top(SX[s] + dx, 0, 0.12);
   const manAt = (s, r) => [SX[s] + 0.9, PT + 0.9, (r ? 1 : -1) * FNZ];
   const fnAt = (s, r) => top(SX[s] + 3.45, (r ? 1 : -1) * FNZ, 0.1);
@@ -612,68 +612,58 @@ export function deep(K, opts) {
       notes: [
         { at: top(c3('D'), hdZ('D', 0)), title: '本卡 (1024, 1536)', text: '输入 3072 维里的一半。' },
       ] },
-    { title: '装 q：先找位置',
-      text: '模型建完，loader 逐个读 safetensors 里的张量（怎么按名字找到参数见权重加载零件；这里只看两卡各取哪一半）。读到 q_proj.weight，按拆装表改名成 qkv_proj、分片 "q"，交给 QKV 版的 weight_loader（loader.py:17-23）。它先算 q 放在本卡矩阵的哪一段：shard_size = num_heads × head_size = 8 × 128 = 1024，shard_offset = 0；第 126 行用这两个数沿第 0 维 narrow 出 param_data，就是本卡第 [0, 1024) 维（编号从 0 数）。两张卡算出的位置一样。',
-      code: ['nanovllm/layers/linear.py', 114, 119],
-      view: secView('A'),
-      state: { fn: LOAD('q'), built: ALL, shape: ALL, ruler: 'A', pd: { s: 'A', b: 0, hot: 1 },
-        vars: [['shard_size', '1024', '1024', 1], ['shard_offset', '0', '0', 1], ['num_heads', '8', '8'], ['head_size', '128', '128']] },
-      notes: [
-        { at: bandAt('A', 0, 0), title: 'param_data', text: 'narrow(0, 0, 1024)：本卡的第 [0, 1024) 维，q 要抄到这里。' },
-        { at: outAt('A', 1, 1), title: '本卡的维号', text: 'k 将放在 [1024, 1536)，v 放在 [1536, 2048)。' },
-        { at: varAt('A', 0, 0), title: 'shard_size = 1024', text: '8 个头 × 128。' },
-      ] },
     { title: '装 q：各取一半',
-      text: '磁盘上的整份 q_proj 是 (2048, 1024)，16 个头的 q 都在里面。chunk(2, 0) 沿第 0 维（输出维）均分成两份，各取第 tp_rank 份：rank 0 拿第 0 份（输出维 0–1023，即头 0–7），rank 1 拿第 1 份（1024–2047，头 8–15），抄进刚才 narrow 出的 [0, 1024)。每个进程都把整份张量读进内存，再留下一半（loader.py:15、23）。',
-      code: ['nanovllm/layers/linear.py', 126, 128],
+      text: '模型建完，loader 逐个读 safetensors 里的整份张量，交给参数自己的 weight_loader。怎么按名字找到参数、q/k/v 各放本卡哪一段（shard_size、shard_offset），Loader 零件里一步步算过，切法相同；这里只看两卡各取哪一半。q 放在本卡的 [0, 1024)（套环 param_data）。磁盘上的整份 q_proj 是 (2048, 1024)，chunk(2, 0) 沿输出维均分两份，各取第 tp_rank 份：rank 0 拿输出维 0–1023（头 0–7），rank 1 拿 1024–2047（头 8–15）。每个进程都把整份张量读进内存，再留下一半（loader.py:15、23）。',
+      code: ['nanovllm/layers/linear.py', 117, 128],
       view: secView('A'),
       state: { fn: LOAD('q'), built: ALL, shape: ALL, ruler: 'A', pd: { s: 'A', b: 0 }, disk: 'q', fill: { A: 'h..' },
         vars: [['tp_rank', '0', '1', 1], ['tp_size', '2', '2']] },
       notes: [
         { at: halfAt('q', 0), title: '第 0 份 → rank 0', text: '前一半：输出维 0–1023，头 0–7。' },
         { at: bandAt('A', 1, 0), title: 'rank 1 的 q', text: '后一半（头 8–15），放在本卡同样的 [0, 1024)。' },
+        { at: top(c3('A') + 0.95, bandZ('A', 0, 0)), title: 'param_data', text: 'narrow 出的本卡第 [0, 1024) 维（编号从 0 数），q 抄到这里。' },
       ] },
     { title: '装 k、v：照此类推',
-      text: 'k_proj、v_proj 照此类推：shard_size = num_kv_heads × 128 = 4 × 128 = 512；k 的 shard_offset 跟在 q 后面 = 1024，放进本卡 [1024, 1536)；v 的 = 1024 + 512 = 1536，放进 [1536, 2048)。两份整的都是 (1024, 1024)，chunk 两份：rank 0 拿输出维 0–511（KV 头 0–3），rank 1 拿 512–1023（KV 头 4–7）。画面只摆了 k_proj 的整份。每卡的 2048 维不是"q、k、v 叠起来 4096 维的前一半"——那样 rank 0 拿到全部的 q、rank 1 拿到全部的 k 和 v，头就对不上；所以一片一片装、每片各取一半。',
+      text: 'k_proj、v_proj 照此类推（切法同 Loader 零件）：k 抄进本卡 [1024, 1536)，v 抄进 [1536, 2048)。两份整的都是 (1024, 1024)，chunk 两份：rank 0 拿输出维 0–511（KV 头 0–3），rank 1 拿 512–1023（KV 头 4–7）。画面只摆了 k_proj 的整份。每卡的 2048 维不是"q、k、v 叠起来 4096 维的前一半"——那样 rank 0 拿到全部的 q、rank 1 拿到全部的 k 和 v，头就对不上；所以一片一片装、每片各取一半。',
       code: ['nanovllm/layers/linear.py', 120, 128],
       view: secView('A'),
       state: { fn: LOAD('k、v'), built: ALL, shape: ALL, ruler: 'A', disk: 'k', fill: { A: 'fhh' },
-        vars: [['shard_size', '512', '512', 1], ['shard_offset', 'k 1024', 'k 1024', 1], ['shard_offset', 'v 1536', 'v 1536', 1], ['tp_rank', '0', '1']] },
+        vars: [['tp_rank', '0', '1']] },
       notes: [
         { at: bandAt('A', 0, 1), title: '头配得上', text: '16 个 q 头配 8 个 KV 头，每 2 个 q 头共用 1 个【外部：分组查询注意力，由 flash-attn 处理】。rank 0 的头 0–7 用的正是 KV 头 0–3。' },
         { at: halfAt('k', 1), title: '第 1 份 → rank 1', text: '输出维 512–1023：KV 头 4–7。' },
         { at: bandAt('A', 1, 2), title: '装满了', text: '本卡 q 1024 + k 512 + v 512 = 2048 维。' },
       ] },
     { title: '装 o_proj：各取一半输入维',
-      text: 'o_proj.weight 不在拆装表里，按原名找到参数，交给 RowParallelLinear 的 weight_loader（loader.py:25-28）。整份 o_proj 是 (1024, 2048)。shard_size = 本卡第 1 维的大小 1024，start_idx = tp_rank × 1024：rank 0 从输入维 0 起，rank 1 从 1024 起；narrow 沿第 1 维（输入维）切下 1024 维，整块抄进本卡。',
+      text: 'o_proj.weight 交给 RowParallelLinear 的 weight_loader（怎么找到参数、start_idx 怎么算，见 Loader 零件，切法相同）。整份 o_proj 是 (1024, 2048)，narrow 沿第 1 维（输入维）切下本卡那 1024 维：rank 0 取输入维 0–1023，rank 1 取 1024–2047，整块抄进本卡。',
       code: ['nanovllm/layers/linear.py', 142, 150],
       view: secView('B', -0.2, 10.4),
       state: { sec: 'B', fn: LOAD('o_proj'), built: ALL, shape: ALL, disk: 'o', fill: { A: 'fff', B: 'h' },
-        vars: [['tp_rank', '0', '1'], ['shard_size', '1024', '1024'], ['start_idx', '0', '1024', 1]] },
+        vars: [['tp_rank', '0', '1'], ['start_idx', '0', '1024', 1]] },
       notes: [
-        { at: varAt('B', 1, 2), title: 'start_idx = 1024', text: 'tp_rank × shard_size：rank 1 从输入维 1024 起。' },
+        { at: varAt('B', 1, 1), title: 'start_idx = 1024', text: 'rank 1 从输入维 1024 起。' },
         { at: halfAt('o', 1), title: '第 1 份 → rank 1', text: '后一半的输入维：1024–2047。' },
-        { at: top(c1('B'), 0.75), title: '偏置不切', text: '第 144-146 行：一维的参数（偏置）每卡抄整份。Qwen3 这里没有偏置。' },
+        { at: top(c1('B') + 1.4, 0.75), title: '偏置不切', text: '第 144-146 行：一维的参数（偏置）每卡抄整份。Qwen3 这里没有偏置。' },
       ] },
     { title: '装 gate、up：同一半',
-      text: 'gate_proj、up_proj 按拆装表改名成 gate_up_proj，分片号 0、1（qwen3.py:191-192）。shard_size = 3072 // 2 = 1536；gate 的 shard_offset = sum(output_sizes[:0]) // 2 = 0，up 的 = 3072 // 2 = 1536。两份整的都是 (3072, 1024)，chunk 两份：rank 0 拿中间维 0–1535，rank 1 拿 1536–3071（画面只摆了 up_proj 的整份）。前向时 SiluAndMul 把每卡的 3072 维对半拆成 gate 和 up 再逐个相乘（activation.py:10-11），所以每卡要的是"gate 的一半 + up 的同一半"，不是 6144 维叠起来的前一半。',
+      text: 'gate_proj、up_proj 按拆装表改名成 gate_up_proj，分片号 0、1（qwen3.py:191-192；切法同 Loader 零件）：gate 抄进本卡 [0, 1536)，up 抄进 [1536, 3072)。两份整的都是 (3072, 1024)，chunk 两份：rank 0 拿中间维 0–1535，rank 1 拿 1536–3071（画面只摆了 up_proj 的整份）。前向时 SiluAndMul 把每卡的 3072 维对半拆成 gate 和 up 再逐个相乘（activation.py:10-11），所以每卡要的是"gate 的一半 + up 的同一半"，不是 6144 维叠起来的前一半。',
       code: ['nanovllm/layers/linear.py', 87, 93],
       view: secView('C'),
       state: { sec: 'C', fn: LOAD('gate、up'), built: ALL, shape: ALL, ruler: 'C', disk: 'up', fill: { A: 'fff', B: 'f', C: 'hh' },
-        vars: [['shard_size', '1536', '1536', 1], ['shard_offset', 'gate 0', 'gate 0', 1], ['shard_offset', 'up 1536', 'up 1536', 1], ['tp_rank', '0', '1']] },
+        vars: [['tp_rank', '0', '1']] },
       notes: [
         { at: bandAt('C', 0, 1), title: '同一半', text: 'rank 0 的 gate、up 都是中间维 0–1535。' },
         { at: halfAt('up', 1), title: '第 1 份 → rank 1', text: 'up_proj 的中间维 1536–3071。' },
       ] },
     { title: '装 down：照 o_proj',
-      text: 'down_proj 照 o_proj：整份 (1024, 3072)，沿第 1 维（输入维）取，start_idx = tp_rank × 1536：rank 0 取中间维 0–1535，rank 1 取 1536–3071——正好和本卡 gate、up 那一半对上。一层的四个矩阵都装满了；28 层都装完，开机继续往下走（预热、分 KV 块、录 CUDA graph，见显存零件）。',
+      text: 'down_proj 照 o_proj（切法同 Loader 零件）：整份 (1024, 3072)，沿第 1 维（输入维）取本卡那 1536 维：rank 0 取中间维 0–1535，rank 1 取 1536–3071——正好和本卡 gate、up 那一半对上。一层的四个矩阵都装满了；28 层都装完，开机继续往下走（预热、分 KV 块、录 CUDA graph，见显存零件）。',
       code: ['nanovllm/layers/linear.py', 147, 150],
       view: secView('D', -0.2, 10.4),
       state: { sec: 'D', fn: LOAD('down'), built: ALL, shape: ALL, disk: 'down', fill: { A: 'fff', B: 'f', C: 'ff', D: 'h' },
-        vars: [['tp_rank', '0', '1'], ['shard_size', '1536', '1536'], ['start_idx', '0', '1536', 1]] },
+        vars: [['tp_rank', '0', '1'], ['start_idx', '0', '1536', 1]] },
       notes: [
         { at: matAt('D', 0), title: 'rank 0 的 down', text: '中间维 0–1535，和本卡 gate、up 那一半是同一段。' },
-        { at: varAt('D', 1, 2), title: 'start_idx = 1536', text: 'rank 1 从中间维 1536 起。' },
+        { at: varAt('D', 1, 1), title: 'start_idx = 1536', text: 'rank 1 从中间维 1536 起。' },
       ] },
     { title: '跳到第 3 轮：回放 graph',
       text: '跳时间：开机完成，引擎主循环跑到第 3 轮（第 3 次调 step()）——一次 decode，A、B、C 各算 1 个新 token（A#1、B#1、C#1）。两个主线程各在 run_model 里把整个前向交给 GPU：这一轮回放开机时录好的 CUDA graph（录好的一整串 GPU 活，一次交出去；条件是没开 enforce_eager 且批不超过 512，第 197 行）。graph 按批大小 4 录，多出的第 4 行是补位、结果丢掉，画面只画 3 行。从这一步起小人留在这块牌子旁：下面橙色的是 GPU 此刻在算的东西，小人不跟着走。',
@@ -709,7 +699,7 @@ export function deep(K, opts) {
       view: [SX.A + 3.4, -5.7, SX.B + 7.4, 5.7],
       state: { ...FWD, sec: 'B', outs: { s: 'A', kind: 'col' }, xin: [{ ...O8, hot: 1 }], match: 1 },
       notes: [
-        { at: top(SX.B + 2.0, -4.9), title: 'Attention', text: '注意力按头各算各的，两张卡之间不交换。' },
+        { at: top(SX.B + 3.4, -4.9), title: 'Attention', text: '注意力按头各算各的，两张卡之间不交换。' },
         { at: matAt('B', 0), title: '输入维 0–1023', text: 'o_proj 切输入维，rank 0 只要头 0–7 那 1024 维。' },
         { at: xAt('B', 1), title: 'rank 1：头 8–15', text: '同样对上：o 的 1024 维正是本卡 o_proj 那一半输入维。' },
       ] },
@@ -724,14 +714,14 @@ export function deep(K, opts) {
         { at: outAt('B', 1, null), title: 'rank 1 的 y', text: '后 1024 项的和。两个加起来才是完整的。' },
       ] },
     { title: 'all_reduce：两卡相加',
-      text: 'tp_size = 2 > 1，于是 dist.all_reduce(y)：两张卡的 y 逐个相加，结果原地写回两边的 y，两张卡都得到同一个完整的 (3, 1024)。这是注意力这一对矩阵唯一的一次通信。会合的是两张 GPU 上的内核，真正搬数据、做加法的是 NCCL，不在本仓库【外部】。小人不在这里：rank 0 主线程派完活，在 .tolist() 那里等结果（model_runner.py:218）；rank 1 主线程派完活就回去睡了。',
+      text: 'tp_size = 2 > 1，于是 dist.all_reduce(y)：两张卡的 y 逐个相加，结果原地写回两边的 y，两张卡都得到同一个完整的 (3, 1024)（橙色 = 这一步写的）。这是注意力这一对矩阵唯一的一次通信；开机录 CUDA graph 时前向里就有这次相加，所以它也录在录像里，随整段一起回放（model_runner.py:243；通信怎么录进 graph 是 PyTorch / NCCL 的事【外部】）。会合的是两张 GPU 上的内核，真正搬数据、做加法的是 NCCL，不在本仓库【外部】。小人不在这里：rank 0 主线程派完活，在 .tolist() 那里等结果（model_runner.py:218）；rank 1 主线程派完活就回去睡了。',
       code: ['nanovllm/layers/linear.py', 154, 156],
       view: secView('B', 3.4, 10.2),
-      state: { ...FWD, sec: 'B', xin: [O8], outs: { s: 'B', kind: 'full' }, sum: { s: 'B', hot: 1 } },
+      state: { ...FWD, sec: 'B', xin: [O8], outs: { s: 'B', kind: 'full', hot: 1 }, sum: { s: 'B', hot: 1 } },
       notes: [
         { at: lane('B', 8.4), title: '两卡之间', text: 'NCCL 把两边的 y 加起来，再发回两边【外部】。' },
         { at: outAt('B', 0, null), title: '完整的 y', text: '两张卡上一模一样，接着各自做归一化、进 MLP。' },
-        { at: outAt('B', 1, null), title: '通信和计算重叠吗？', text: '源码里没有这种安排：all_reduce 不带 async_op，下一个算子要用加好的 y，只能排在它后面【外部：同一条 CUDA 流按顺序执行】。通信占多少时间，源码没说，也没有计时。' },
+        { at: outAt('B', 1, null), title: '通信和计算重叠吗？', text: '源码里没有这种安排：dist.all_reduce(y) 没传 async_op（linear.py:155），PyTorch 会让后面的算子等这次相加做完再开始【外部：PyTorch 的 NCCL 后端行为】，下一个算子要用加好的 y。通信占多少时间，源码没说，也没有计时。' },
       ] },
     { title: '假设：o_proj 带偏置',
       text: '假设（本例没有这件事）：o_proj 带一个 1024 维的偏置 b。装载时一维的偏置不切，每卡抄整份（第 144-146 行）。前向时只有 rank 0 把 b 交给 F.linear，rank 1 交 None（第 153 行）；要是两边都加，all_reduce 之后就成了 y + 2b。但 Qwen3 的 o_proj、down_proj 都写死了 bias=False（qwen3.py:52、108），self.bias 是 None（第 31 行），本例里这条规则不起作用。画面上虚线的都是假设的东西，实心的是真有的。',
@@ -758,9 +748,9 @@ export function deep(K, opts) {
       text: 'down_proj 照 o_proj：每卡 (3, 1536) 乘本卡 (1024, 1536) 的转置，得到 (3, 1024) 的部分和，再 all_reduce 一次，两卡都拿到完整的结果，这一层结束，交给下一层。',
       code: ['nanovllm/layers/linear.py', 152, 156],
       view: secView('D', -0.2, 10.2),
-      state: { ...FWD, sec: 'D', outs: { s: 'D', kind: 'full' }, sum: { s: 'D', hot: 1 }, xin: [MID] },
+      state: { ...FWD, sec: 'D', outs: { s: 'D', kind: 'full', hot: 1 }, sum: { s: 'D', hot: 1 }, xin: [MID] },
       notes: [
-        { at: outAt('D', 1, null), title: '完整的 y', text: '先是部分和，all_reduce 之后两卡相同。' },
+        { at: outAt('D', 1, null), title: '完整的 y', text: '先是部分和，all_reduce 之后两卡相同。橙色 = 这一步刚写出；下一步它就定了（金色）。' },
         { at: lane('D', 8.4), title: '第二次 all_reduce', text: '这一层的第 2 次通信，也是最后一次。' },
       ] },
     { title: '合计：一次前向 57 次',

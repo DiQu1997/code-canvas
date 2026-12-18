@@ -445,7 +445,7 @@ export function deep(K, opts) {
       [['0', segX(0)], ['0.783', segX(1)], ['0.931', segX(2)], ['0.995 · 1', segX(3) + 0.62]].forEach(([t, x], i) =>
         want('tkl' + i, () => K.silk(t, i === 3 ? 1.25 : 1.0, 0.5, { ink: INK }), [x, PT + 0.012, TKLZ]));
       want('sub', () => K.silk('右端：词 2 占 0.064，词 3 只占 0.005（几乎看不见）', 6.2, 0.44, { ink: DGREY }), [-1.8, PT + 0.012, SUBZ]);
-      want('old', () => ghost(['常见做法（源码里没有）', '累加：0.783 · 0.931 · 0.995 · 1', '随机点一个数，二分查找落在哪段'], 5.45, 2.2), [-7.225, PT, WAYZ]);
+      want('old', () => ghost(['常见做法（源码里没有）', '累加：0.783 · 0.931 · 0.995 · 1', '随机点一个数，看落在哪段'], 5.45, 2.2), [-7.225, PT, WAYZ]);
       want('new', () => plate(['这里（第 11 行）', '每个词抽一个噪声 E ~ Exp(1)', '选 p ÷ E 最大的那个'], 5.45, 2.2, PAPER), [-1.325, PT, WAYZ]);
       want('why', () => plate(['为什么成立（直觉）：p ÷ E 最大，就是 E ÷ p 最小', '把 E ÷ p 看成词的“到达时间”：p 越大，平均到得越早（平均 1/p）', '几个独立的指数时钟赛跑，词 i 先到的机会恰好是 pᵢ【外部：数学结论】'], 11.2, 2.0, PAPER), [-4.35, PT, WHYZ]);
     }
@@ -538,7 +538,7 @@ export function deep(K, opts) {
         { at: rowAt(1, 'B'), title: 'B、C 两行', text: '和 A 行一起算，一起走完下面每一步；只是不展开。' },
       ] },
     { title: '温度竖成一列',
-      text: '进入 Sampler.forward。它带 @torch.compile：第一次调用时 PyTorch 把这几行编译成合并的 GPU 内核，做的还是这几行的事【外部】。第 9 行先把 temperatures 从 (3,) 变成 (3, 1)：unsqueeze(dim=1) 只是换个看法，不复制数据。竖成一列后，第 0 行对着 A 的温度、第 1 行对 B、第 2 行对 C；相除时这一个数沿整行铺开（广播）【外部：PyTorch 的广播规则】。',
+      text: '进入 Sampler.forward。它带 @torch.compile：第一次调用时 PyTorch 把这几行编译成合并的 GPU 内核，做的还是这几行的事【外部】。第 9 行先把 temperatures 从 (3,) 变成 (3, 1)：unsqueeze(dim=1) 只是换个看法，不复制数据。竖成一列后，第 0 行对着 A 的温度、第 1 行对 B、第 2 行对 C；相除时这一个数沿整行铺开（广播）。',
       code: ['nanovllm/layers/sampler.py', 7, 9],
       view: V([-10.3, -10.3, 1.5, -5.4]),
       state: { fn: FN_SMP, trow: 1, trRing: 1, tcol: 2, L: 'raw', Ln: 'bf16' },
@@ -576,7 +576,7 @@ export function deep(K, opts) {
         { at: nameAt(3), title: 'E 没有名字', text: '只活在第 11 行这一个表达式里，用完就扔。' },
       ] },
     { title: '噪声不低于 1e-10',
-      text: 'clamp_min_(1e-10) 把小于 1e-10 的格子改成 1e-10。下一步要拿 E 当除数，抽到 0 就会除出无穷大。源码里没写理由，但 git 历史里，这个下限是提交 054aec8 加的，提交名就是“Fix: Division-by-Zero Risk”（当时写成 + 1e-10，后来提交 6ef2a4f 改成 clamp_min_）。本例 A 行四个数都远大于 1e-10，原样不动。',
+      text: 'clamp_min_(1e-10) 把小于 1e-10 的格子改成 1e-10。下一步要拿 E 当除数，抽到 0 就会除出无穷大。源码里没写理由，但 git 历史里，这个下限是提交 054aec8 加的，提交说明是“Fix: Division-by-Zero Risk and Typo”（当时写成 + epsilon，epsilon = 1e-10；提交 df99418 改成直接 + 1e-10，提交 6ef2a4f 再改成 clamp_min_）。本例 A 行四个数都远大于 1e-10，原样不动。',
       code: ['nanovllm/layers/sampler.py', 11, 11],
       view: V([-10.3, -2.6, 1.5, 7.0]),
       state: { fn: FN_SMP, ...LOG, P: 'p', E: 'e', ERing: 1, vm: VM_CL },
@@ -615,13 +615,13 @@ export function deep(K, opts) {
         { at: rcAt(2), title: '这回是 0', text: '下标 0：最可能的那个词。' },
       ] },
     { title: '为什么这就是抽样',
-      text: '回到真实那一次。“按概率抽”的意思是：词 0 有 78.3% 的机会被选中，词 1 有 14.8%……常见做法是把概率排成一根 0 到 1 的尺子，算出累加和，随机点一个位置、二分查找它落在哪段（源码里没有，只为对照）。这里换了个办法：每个词各抽一个 Exp(1) 噪声，选“概率 ÷ 噪声”最大的那个。直觉：把 E ÷ p 当成每个词的“到达时间”，概率越大平均到得越早；谁先到选谁，词 i 先到的机会恰好是 pᵢ【外部：数学结论，源码里没写】。好处是不用累加、不用查找：一次逐格除法加一次 argmax，GPU 上每格各算各的。',
+      text: '回到真实那一次。“按概率抽”的意思是：词 0 有 78.3% 的机会被选中，词 1 有 14.8%……常见的想法是把概率排成一根 0 到 1 的尺子（刻度就是累加和），随机点一个位置、看它落在哪段（源码里没有，只为对照）。这里换了个办法：每个词各抽一个 Exp(1) 噪声，选“概率 ÷ 噪声”最大的那个。直觉：把 E ÷ p 当成每个词的“到达时间”，概率越大平均到得越早；谁先到选谁，词 i 先到的机会恰好是 pᵢ，和尺子抽中各词的机会完全一样【外部：数学结论，源码里没写】。为什么不直接调 torch.multinomial(probs, 1)，源码没说；PyTorch 的 multinomial 只抽一个时，内部用的其实也是这个办法【外部：PyTorch 的实现，随版本可能不同】。自己写出来，这几行就全是逐格运算加一个 argmax【推断：便于 torch.compile 合成内核；不过这一行从第一版就这么写，@torch.compile 是后来提交 6ef2a4f 才加的】。',
       code: ['nanovllm/layers/sampler.py', 11, 11],
       view: V([-10.3, 7.1, 1.5, 15.2]),
       state: { fn: FN_SMP, ...DONE, board: 1 },
       notes: [
         { at: top(segX(1) + BP[1] * BL / 2, RULZ + 0.45, 0.14), title: '词 1 这段只占 0.148', text: '真实那一次选中的就是它：小概率的词也会被抽到，只是机会小。' },
-        { at: top(-3.85, WAYZ), title: '这里的做法', text: '第 11 行一行做完：除以噪声，取最大。左边虚线框是常见做法，源码里没有。' },
+        { at: top(-3.85, WAYZ), title: '这里的做法', text: '第 11 行一行做完：除以噪声，取最大。左边虚线框是常见做法，源码里没有。为什么不调 torch.multinomial，见正文。' },
         { at: top(-9.75, WHYZ), title: '为什么成立', text: '指数分布的“谁先到”：每个词先到的机会和它的 p 成正比，p 加起来是 1，所以恰好是 p【外部】。' },
       ] },
     { title: '拷回 CPU：在这里等',

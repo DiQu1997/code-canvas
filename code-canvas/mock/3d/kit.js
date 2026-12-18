@@ -93,6 +93,7 @@ export function silk(text, w, d, opt = {}) {
   const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));
   m.userData.base = opt.rot ? Math.PI / 2 : 0;
   m.rotation.y = m.userData.base;
+  m.renderOrder = 1; // 字最后画：半透明的底板（假设 / 空位）排序时可能排在字后面，会把字盖淡
   silks.push(m);
   return m;
 }

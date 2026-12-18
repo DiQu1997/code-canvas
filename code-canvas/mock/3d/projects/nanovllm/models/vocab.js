@@ -251,6 +251,8 @@ export default function vocab(K, opts) {
 //   all_logits[0] / [1] + gather 台子 / None        rank 0 备空位收、rank 1 给 None；拼成整张                    :63-65
 //   窄道里的共享内存（下一轮开头）                  采样结果怎么到 rank 1：下一轮 seqs 经共享内存送过去         model_runner.py:76-89
 //   窄道里的灰色数据标签                            这一步用的是第几轮的数据
+//   "三种绿"小图例                                  查表这半摆在左站台 rank 0 一侧；打分这半只在换段那步摆在右边空地上
+//   rank 0 查表的两道刻痕 + 各自的短线和行号牌       行 0、行 872 挨得太近，牌子一左一右分开标
 //
 // 颜色按 model-spec 第十一节：橙 = 这一步读或写的；浅橙 = 前几步碰过的；金 = 算定的值；墨色牌 = 比较 / 计算结果，用完就收；
 // 深灰白字 = 变量名牌；半透明 + 虚线边 = 本卡没有 / 空位 / None / 假设。三种绿是零件主色的深浅：深绿 = 区域名，浅绿 = 函数牌，亮绿 = weight。
@@ -337,6 +339,14 @@ export function deep(K, opts) {
     const g = new THREE.Group();
     if (hot) g.add(ring(w + 0.2, d + 0.2, CALL));
     g.add(plate(t, w, d, GOLD, { h: 0.12 }));
+    return noShadow(g);
+  }
+  function greenKey(w, d) {   // 三种绿：零件主色的深浅，各代表什么；色块本身就是样子
+    const g = new THREE.Group(), rd = (d - 0.2) / 4;
+    g.add(K.box(w, 0.06, d, PAPER, 0.06));
+    g.add(K.at(K.silk('三种绿', w - 0.3, rd - 0.08, { ink: DGREY }), 0, 0.072, -d / 2 + 0.1 + rd / 2));
+    [[SECC, '区域名'], [FNC, '此刻的函数'], [WTC, 'weight 本身']].forEach(([c, t], i) =>
+      g.add(K.at(plate(t, w - 0.3, rd - 0.08, c, { h: 0.06 }), 0, 0.06, -d / 2 + 0.1 + rd * (i + 1.5))));
     return noShadow(g);
   }
   const machine = (lines, w, d) => plate(lines, w, d, MGREY, { h: 0.3 });
@@ -427,6 +437,9 @@ export function deep(K, opts) {
     const ban = s.banner;
     if (!(ban && ban.at === 'e')) want('tE', () => plate(['查表', 'embed_tokens'], ST_EW, 1.5, SECC), [ST_E, PT, 0]);
     if (!(ban && ban.at === 'h')) want('tH', () => plate(['打分', 'lm_head'], ST_HW, 1.5, SECC), [ST_H, PT, 0]);
+    // 三种绿的小图例（页面左下的颜色图例里没有绿）：查表这半摆在左站台 rank 0 一侧；打分这半只在换段那一步摆在右边空地上
+    if (sec === 'e') want('keyE', () => greenKey(2.8, 2.3), [ST_E, PT, -5.05]);
+    if (sec === 'h' && !s.H && !s.shm) want('keyH', () => greenKey(3.8, 3.2), [5.85, PT, -3.0]);
     if (s.tag) {
       const t = TAGS[s.tag];
       want('tag|' + s.tag, () => plate(t.lines, t.w, 1.3, LGREY, { ink: INK }), [t.p[0], PT, t.p[1]]);
@@ -455,14 +468,19 @@ export function deep(K, opts) {
         const tc = s.old ? TRAIL : CALL;
         e.glob.forEach((g, j) => {
           let x = Math.min(Math.max(gx(g), GX0 + 0.09), GX1 - 0.09);
-          if (r === 0 && j === 1) x = GX0 + 0.09 + 0.3;   // 872 离开头只有 0.05 个单位，错开一点才分得清两道
+          if (r === 0 && j === 1) x = GX0 + 0.09 + 0.45;   // 872 离开头只有 0.05 个单位，错开一点才分得清两道
           want(`sl${r}${j}|${tc}`, () => noShadow(K.box(0.18, 0.3, 1.0, tc, 0.03)), [x, PT, z.bar]);
+          if (s.lab === 0 && r === 0) {   // 两道挨着：各拉一根短线到自己的行号牌，牌子一左一右
+            want(`ll0${j}|${tc}`, () => noShadow(K.box(0.07, 0.06, 0.45, tc, 0.01, { edges: false })), [x, PT, z.bar - 0.5 - 0.225]);
+            const [t, w] = j ? ['行 872', 1.5] : ['行 0', 1.1];
+            want('lab0' + j, () => plate(t, w, 0.7, PAPER, { h: 0.08 }), [j ? x + 0.1 + w / 2 : x - 0.1 - w / 2, PT, z.bar - 0.95]);
+          }
         });
-        if (s.lab === r) {
-          const L = r ? [[['本地行 0', '= 词 75968'], 2.1, GMID + 1.05], [['本地行 75676', '= 词 151644'], 2.3, GX1 - 1.15]]
-            : [[['行 0 和 行 872', '都在前半张的最开头'], 4.4, GX0 + 2.2]];
-          L.forEach(([lines, w, x], k) => want(`lab${r}${k}`, () => plate(lines, w, 1.1, PAPER, { h: 0.08 }), [x, PT, z.lab]));
+        if (s.lab === 1) {
+          [[['本地行 0', '= 词 75968'], 2.1, GMID + 1.05], [['本地行 75676', '= 词 151644'], 2.3, GX1 - 1.15]]
+            .forEach(([lines, w, x], k) => want(`lab1${k}`, () => plate(lines, w, 1.1, PAPER, { h: 0.08 }), [x, PT, z.lab]));
         }
+        if (s.lab === 0 && r === 0) want('lab0x', () => plate(['两行都在', '前半张的最开头'], 3.4, 1.0, PAPER, { h: 0.08 }), [GX0 + 1.7, PT, z.bar - 1.95]);
       }
       if (s.x) {
         want('hi' + r + dk('x'), fd('x', () => K.silk('下标', 0.95, 0.5, { ink: DGREY })), [IDX_X, PT + 0.012, z.hdr]);
@@ -725,12 +743,12 @@ export function deep(K, opts) {
         { at: top(-0.42, EZ[0].row[0]), title: '不归本卡 → 0', text: '乘以 0 之后什么数都变成 0。' },
       ] },
     { title: 'rank 0 按行号找行',
-      text: 'F.embedding(x, weight) 拿 x（新）里的数当行号，到本卡 weight 里找那一行。rank 0 找第 0 行和第 872 行，都在它那半张的最开头：872 只占 75968 行的 1% 多一点，两道橙色刻痕本该几乎重合，画面上错开了一点。两张卡此刻同时在找，先看 rank 0。',
+      text: 'F.embedding(x, weight) 拿 x（新）里的数当行号，到本卡 weight 里找那一行。rank 0 找第 0 行和第 872 行，都在它那半张的最开头：872 只占 75968 行的 1% 多一点，两道橙色刻痕本该几乎重合，画面上错开了一点，各拉一根短线到自己的行号牌（左边行 0、右边行 872）。两张卡此刻同时在找，先看 rank 0。',
       code: ['nanovllm/layers/embed_head.py', 38, 38],
-      view: [-11.0, -6.4, -4.4, -1.3],
+      view: [-11.2, -7.0, -4.4, -1.3],
       state: { ...E_LOOK, look: [0], lab: 0, hot: ['l0'], dim: ['x', 'm'] },
       notes: [
-        { at: top(GX0 + 4.4, EZ[0].lab), title: '第 0 行和第 872 行', text: 'x（新）的两个数 0、872 就是这两个行号；刻痕在 weight 长条的最左端。' },
+        { at: top(GX0 + 0.32, EZ[0].bar, 0.32), title: '第 0 行和第 872 行', text: 'x（新）的两个数 0、872 就是这两个行号；两道刻痕都在 weight 长条的最左端，各连着自己的行号牌。' },
         { at: top(L_X + 1.0, EZ[0].row[0]), title: '行号 0', text: '151644 不归 rank 0，借第 0 行凑数。' },
       ] },
     { title: 'rank 1 按行号找行',
@@ -785,7 +803,7 @@ export function deep(K, opts) {
     { title: '换段：打分用同一块 weight',
       text: '第 2 轮的 28 层算完、最后一次归一化之后，hidden_states 是 (283, 1024)：prefill，283 个 token 每个一行（模型零件里那 3 行是第 3 轮 decode 的）。主线程接着调 compute_logits（model_runner.py:198），交给 lm_head 打分。lm_head 也是按词切成两半的词表：它继承 VocabParallelEmbedding，每卡同样 75968 行。Qwen3-0.6B 的 tie_word_embeddings 为真【外部】，建模型时第 202-203 行让它直接用词嵌入那块 weight，显存里只有一份。',
       code: ['nanovllm/models/qwen3.py', 200, 203],
-      view: [0.2, -6.9, 6.3, 6.9],
+      view: [0.2, -6.9, 7.9, 6.9],
       state: { ...H_BASE, tie: 1 },
       notes: [
         { at: top(ST_H + 1.0, -STZ.tie - 0.3), title: '同一块 weight', text: 'lm_head.weight.data = embed_tokens.weight.data：rank 0 是前半，rank 1 是后半。' },
@@ -849,7 +867,7 @@ export function deep(K, opts) {
         { at: top(LB_X + LB_W / 2, HZ[0].row[0]), title: '后半到了 rank 0', text: '右栏现在有了 A、B、C 对后半张词表的分数。' },
       ] },
     { title: 'rank 0 拼成整张',
-      text: 'rank 0：torch.cat(all_logits, -1) 沿最后一维接起来，前半接后半，变成 (3, 151936)：每条序列对整张词表的分数，交给采样器。rank 1：logits = None。只有 rank 0 调采样器（model_runner.py:218），rank 1 用不着整张分数，所以 gather 只收到 rank 0。采样出的 token 怎么让 rank 1 知道，见后面"下一轮"那一步。',
+      text: 'rank 0：torch.cat(all_logits, -1) 沿最后一维接起来，前半接后半，变成 (3, 151936)：每条序列对整张词表的分数，交给采样器。rank 1：logits = None。只有 rank 0 调采样器（model_runner.py:218），rank 1 拿到整张分数也用不上。【推断】所以只 gather 到 rank 0，不让两卡都拿整张。采样出的 token 怎么让 rank 1 知道，见后面"下一轮"那一步。',
       code: ['nanovllm/layers/embed_head.py', 65, 66],
       view: [3.7, -5.7, 13.9, 5.8],
       state: { ...H_BASE, H: { ...P2, lg: 2, cat: 1 } },

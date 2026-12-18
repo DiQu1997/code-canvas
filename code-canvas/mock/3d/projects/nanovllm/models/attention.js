@@ -721,7 +721,7 @@ export function deep(K, opts) {
 
   const steps = [
     { title: '这一层的两片缓存',
-      text: 'KV 缓存存的是模型给每个 token 算出的 K、V 两组向量：后面的 token 做注意力时要回头读它们。开机时 allocate_kv_cache 一次申请一整块 kv_cache，每卡形状 (2, 28 层, 5 块, 256, 4 头, 128)，再逐层发下去：第 n 层拿 kv_cache[0, n] 当 k_cache、kv_cache[1, n] 当 v_cache。画面上每块占一行：上面的宽条是这一块的 K，下面的窄条是同一块的 V，两者形状一样，宽窄只为区分；顶上 0、64…255 是块内第几格。本例假设只有 5 块【假设】；真实块数由空闲显存算出，常见显卡上大约几百到几千块【推断】。',
+      text: 'KV 缓存存的是模型给每个 token 算出的 K、V 两组向量：后面的 token 做注意力时要回头读它们。开机时 allocate_kv_cache 一次申请一整块 kv_cache，每卡形状 (2, 28 层, 5 块, 256, 4 头, 128)（层数、KV 头数、128 维都来自模型的 config.json【外部】，KV 头两卡各一半），再逐层发下去：第 n 层拿 kv_cache[0, n] 当 k_cache、kv_cache[1, n] 当 v_cache。画面上每块占一行：上面的宽条是这一块的 K，下面的窄条是同一块的 V，两者形状一样，宽窄只为区分；顶上 0、64…255 是块内第几格。本例假设只有 5 块【假设】；真实块数由空闲显存算出，常见显卡上大约几百到几千块【推断】。',
       code: ['nanovllm/engine/model_runner.py', 115, 121],
       view: VIEW_FRONT,
       state: { fn: ['allocate_kv_cache()', '开机时 · 每层发两片'], cache: 'e', inkR: ['kv_cache (2, 28, 5, 256, 4, 128)', '第 n 层：[0, n] 是 K，[1, n] 是 V'] },
@@ -730,13 +730,21 @@ export function deep(K, opts) {
         { at: top(-6.25, 0.15), title: '上 K 下 V', text: '每一行上面的宽条是 k_cache 里这一块，下面的窄条是 v_cache 里同一块；两片都是 (5, 256, 4, 128)。' },
         { at: irAt, title: '每层一份', text: '28 层各有自己的两片，都是同一块 kv_cache 的切片（model_runner.py:119-120）。' },
       ] },
-    { title: '第 1 轮：A 的前 512 个',
-      text: '引擎主循环调一次 step() 叫一轮。第 1 轮是 prefill（把提示词送进模型算；一条长提示词可以分几轮算完）。A 有 767 个 token，本例一轮最多算 512 个【演示参数，默认 16384】，所以 A 分两轮算，这一轮只算 s0…s511。这一层的 qkv_proj 已把它们投影成 q、k、v（q、k 还做过归一化和旋转位置编码，v 没有，qwen3.py:77-85）。forward 先用 get_context() 取出跑模型前 prepare_prefill 填好的 Context：键数和查询数都是 512，没有块表（model_runner.py:162）。',
-      code: ['nanovllm/layers/attention.py', 59, 61],
-      view: VIEW_BACK,
-      state: { fn: RUN(1), cache: 'e', shapes: 1, ctx: 1, shapeHot: 1 },
+    { title: '第 1 轮：收到 q、k、v',
+      text: '引擎主循环调一次 step() 叫一轮。第 1 轮是 prefill（把提示词送进模型算；一条长提示词可以分几轮算完）。A 有 767 个 token，本例一轮最多算 512 个【演示参数，默认 16384】，所以 A 分两轮算，这一轮只算 s0…s511。这一层的 qkv_proj 已把它们投影成 q、k、v（q、k 还做过归一化和旋转位置编码，v 没有，qwen3.py:77-85），forward 收到的就是这三个张量。',
+      code: ['nanovllm/layers/attention.py', 59, 59],
+      view: [-10.1, -8.2, 3.1, -5.6],
+      state: { fn: RUN(1), cache: 'e', shapes: 1, shapeHot: 1 },
       notes: [
         { at: shapeAt(0), title: 'q：512 行', text: '512 个 token × 8 个查询头 × 128。k、v 各 4 个头（rank 0 这张卡的一半）。' },
+        { at: shapeAt(2), title: 'v 没转', text: '旋转位置编码只作用在 q、k 上。' },
+      ] },
+    { title: '取出 Context',
+      text: 'forward 的第一件事是 get_context()：取出跑模型前 prepare_prefill 填好的全局 Context，里面是这一批的打包信息。这里只摆用到的几项：is_prefill 为真；cu_seqlens_q / _k 说每条序列在这一批里从第几行到第几行，这一轮只有 A 一条，查询和键都是 0 到 512；键不比查询多，所以没有块表（model_runner.py:162）。第 61 行再拿出这一层的 k_cache、v_cache。',
+      code: ['nanovllm/layers/attention.py', 60, 61],
+      view: [3.1, -8.2, 10.1, -2.4],
+      state: { fn: RUN(1), cache: 'e', shapes: 1, ctx: 1, ctxHot: ['is_prefill', 'cu_q', 'cu_k'] },
+      notes: [
         { at: ctxAt(1), title: 'cu_seqlens', text: '每条序列在这一批里从第几行到第几行：只有 A 一条，0 到 512。键也是 512 个。' },
         { at: top(CV_X, BZ(3, 0)), title: '没有块表', text: '要读的键不比这一轮新算的多，就不建块表（model_runner.py:162）。' },
       ] },
@@ -824,13 +832,13 @@ export function deep(K, opts) {
         { at: midAt(0, 256), title: '块 0、1 没动', text: '它们装的还是第 1 轮写下的 s0…s511。' },
       ] },
     { title: '有块表：整批读缓存',
-      text: '再看 Context：is_prefill 为真，block_tables 不是 None，于是第 66 行把 k、v 换成 k_cache、v_cache：注意力不再用刚算的 283 行，而是经块表到缓存里读。为什么 A、C 没命中前缀也跟着换？开关是整批一个：建块表时比的是整批的总键数和总查询数（model_runner.py:162），这里第 65 行只看 block_tables 是不是 None，一次 flash_attn_varlen_func 只接一份 k、v。源码没说为什么这样设计；A、C 的新 K/V 第 63 行已经写进缓存，从缓存读到的和刚算的是同一份，结果不变【推断】。',
+      text: '再看 Context：is_prefill 为真，block_tables 不是 None，于是第 66 行把 k、v 换成 k_cache、v_cache：注意力不再用刚算的 283 行，而是经块表到缓存里读。A、B 本来就得读缓存：A 要读自己第 1 轮写的 512 个，B 要读 A 留下的 512 个，这些这一轮都没算。没有前缀的 C 为什么也跟着换？开关是整批一个：建块表时比的是整批的总键数和总查询数（model_runner.py:162），这里第 65 行只看 block_tables 是不是 None，一次 flash_attn_varlen_func 只接一份 k、v。源码没说为什么这样设计；C 的新 K/V 第 63 行已经写进缓存，从缓存读到的和刚算的是同一份，结果不变【推断】。',
       code: ['nanovllm/layers/attention.py', 64, 66],
       view: [3.1, -8.1, 10.1, 6.4],
       state: { fn: RUN(2), cache: 2, ctx: 2, ctxHot: ['is_prefill', 'bt'], mach: M2('k_cache、v_cache（整张缓存）', '(283, 8, 128)', { kvHot: 1 }), inkR: ['block_tables 不是 None', '→ k、v = k_cache、v_cache'] },
       notes: [
         { at: btAt(1, 1), title: '块表三行', text: '每条序列一行：第 i 段 256 个 token 存在哪一块（i 从 0 数）。B 的第 0、1 项就是 A 的块 0、1。' },
-        { at: ctxAt(0), title: '整批一个开关', text: 'model_runner.py:162 建块表、这里第 65 行换 k、v，都是对整批，不分哪条序列命中了前缀。' },
+        { at: ctxAt(0), title: '整批一个开关', text: 'model_runner.py:162 建块表、这里第 65 行换 k、v，都是对整批，不分哪条序列要读缓存。' },
       ] },
     { title: 'A 的 255 个查询',
       text: 'flash_attn_varlen_func 按 cu_seqlens 把 283 个查询分成三段。A 那段 255 个，按块表第 0 行 [0, 1, 2] 找到块 0、1、2。键比查询多时，因果遮挡对齐到末尾【外部：flash-attn 的约定】：a0 在位置 512，看位置 0…512 共 513 个键；a254 在位置 766，看 0…766 共 767 个。其中 512 个在块 0、1，是第 1 轮写的。',
@@ -886,8 +894,8 @@ export function deep(K, opts) {
       view: VIEW_BACK,
       state: { fn: REPLAY(3), cache: 2, shapes: '3p', ctx: '3p', tbl: '3p', slotHot: [3], ctxHot: ['lens'], shapeHot: 1 },
       notes: [
-        { at: colAt('3p', 3), title: '补的一行：-1', text: 'fill_(-1) 之后只抄了前 3 个（第 206-207 行）。' },
-        { at: ctxAt(1), title: '长度 0', text: 'zero_() 之后只抄了前 3 个（第 208-209 行）。' },
+        { at: top(colLayout(TBL['3p']).xs[3] + 0.4, SLZ), title: '补的一行：-1', text: 'fill_(-1) 之后只抄了前 3 个（第 206-207 行）。' },
+        { at: top(CV_X + 1.9, CZ(1)), title: '长度 0', text: 'zero_() 之后只抄了前 3 个（第 208-209 行）。' },
       ] },
     { title: '程序 0–2 写三个槽',
       text: '4 个程序。前 3 个照常写：A#1 → 槽 767（块 2 的最后一格，块 2 写满了）；B#1 → 786（块 3 第 18 格）；C#1 → 1034（块 4 第 10 格）。decode 也是先写再算：注意力马上要从缓存里读这三个新 K/V。',
@@ -960,7 +968,7 @@ export function deep(K, opts) {
   return {
     group, size: [W, D], height: 1.3,
     title: '先写 K/V 进槽，再算注意力',
-    intro: '这是 28 层里任意一层的注意力，rank 0 这张卡（rank 1 同时做一样的事，只是另外 4 个 KV 头）。它每次先把这一轮新 token 的 K、V 按槽号写进这一层的缓存，再算注意力。数据是全局示例：5 块、每块 256 个槽【假设】；A（767 个）、B（530 个）开头共用 512 个 token 的系统提示 s0…s511，C 只有 10 个。引擎调一次 step() 叫一轮：依次看第 1 轮（A 的前 512 个，不读缓存）、第 2 轮（三条序列 283 个，经块表读缓存）、第 3 轮（decode），最后跳到第 4 轮看块换主人。本场景的约定：缓存每块一行，上面宽条是 K、下面窄条是 V；淡粉的格段 = 已经写进去的 K/V，褪成灰粉、印着"旧数据"的格段 = 块换了主人后显存里留下的旧 K/V（真实存在，所以不画虚线）；套在缓存外面的橙框 = 这一步注意力读的范围，读到的块号牌也变橙。',
+    intro: '这是 28 层（Qwen3-0.6B 的层数【外部】）里任意一层的注意力，rank 0 这张卡（rank 1 同时做一样的事，只是另外 4 个 KV 头）。它每次先把这一轮新 token 的 K、V 按槽号写进这一层的缓存，再算注意力。数据是全局示例：5 块、每块 256 个槽【假设】；A（767 个）、B（530 个）开头共用 512 个 token 的系统提示 s0…s511，C 只有 10 个。引擎调一次 step() 叫一轮：依次看第 1 轮（A 的前 512 个，不读缓存）、第 2 轮（三条序列 283 个，经块表读缓存）、第 3 轮（decode），最后跳到第 4 轮看块换主人。本场景的约定：缓存每块一行，上面宽条是 K、下面窄条是 V；淡粉的格段 = 已经写进去的 K/V，褪成灰粉、印着"旧数据"的格段 = 块换了主人后显存里留下的旧 K/V（真实存在，所以不画虚线）；套在缓存外面的橙框 = 这一步注意力读的范围，读到的块号牌也变橙。',
     steps, set,
   };
 }

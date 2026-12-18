@@ -880,7 +880,7 @@ export function deep(K, opts) {
       notes: [
         { at: resAt(4), title: '最后一个键也不在', text: 'k 停在 up_proj，循环自然结束。' },
         { at: elseAt, title: '进 else', text: '没被 break 打断过，else 才执行。' },
-        { at: top(BAR_X, -1.9), title: 'else 挂在 for 上', text: '这根竖条连着 for 和 else：loader.py 第 25 行的 else 和第 17 行的 for 同一缩进。' },
+        { at: top(BAR_X, -3.4), title: 'else 挂在 for 上', text: '这根竖条连着 for 和 else：loader.py 第 25 行的 else 和第 17 行的 for 同一缩进。' },
       ] },
     { title: 'else：按原名找参数',
       text: 'else 里不改名，直接 get_parameter(weight_name)：模型里就有 o_proj.weight，(1024, 1024)。getattr 的第三个参数是默认值——参数上挂了 weight_loader 就用它，没挂就用 default_weight_loader。o_proj 是 RowParallelLinear，挂了自己的。这里调用时只传两个参数，没有分片号。',

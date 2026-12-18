@@ -304,7 +304,11 @@ export function deep(K, opts) {
     lines = [].concat(lines);
     g.add(K.box(w, h, d, col, 0.06, o.opacity ? { opacity: o.opacity } : undefined));
     if (o.dash) g.add(K.at(dashRect(w - 0.1, d - 0.1, o.dash, 0.07), 0, h + 0.005, 0));
-    lines.forEach((t, i) => g.add(K.at(K.silk(t, w - 0.4, LD, { ink: o.ink || INK }), 0, h + 0.012, (i - (lines.length - 1) / 2) * LD)));
+    lines.forEach((t, i) => {
+      const s = K.silk(t, w - 0.4, LD, { ink: o.ink || INK });
+      s.renderOrder = 1;   // 半透明底板按距离排序时可能画在字上面，把字压淡；让字总在底板之后画
+      g.add(K.at(s, 0, h + 0.012, (i - (lines.length - 1) / 2) * LD));
+    });
     return noShadow(g);
   }
   // 套环：垫在东西下面、四边露出来的一块薄板。userData.tint = 要改色的那块
@@ -376,8 +380,8 @@ export function deep(K, opts) {
       if (l[k] != null) row(want, 0, name, z, l[k], lh.has(k));
     });
     if (s.mach0) want('mk0', () => machine('↓ pickle.dumps：每条序列走 __getstate__ ↓'), [LC_X, PT, L_MK]);
-    if (s.slim) want('slim', () => plate(['__getstate__（decode）：每条只带 6 样', 'A → (768, 767, 767, 1, [0,1,2], A#1)',
-      'B → (531, 530, 530, 1, [0,1,3], B#1)', 'C → (11, 10, 10, 1, [4], C#1)'], CW, 2.5, GOLD, { h: 0.12 }), [LC_X, PT, SLIM_Z]);
+    if (s.slim) want('slim', () => plate(['__getstate__（decode）：每条 6 样', '依次：总长、提示词长、已缓存、', '这一轮算几个、块表、最后一个 token', 'A → (768, 767, 767, 1, [0,1,2], A#1)',
+      'B → (531, 530, 530, 1, [0,1,3], B#1)', 'C → (11, 10, 10, 1, [4], C#1)'], CW, 2.9, GOLD, { h: 0.12 }), [LC_X, PT, SLIM_Z]);
     // rank 1 的局部变量
     const r = s.r || {}, rh = new Set(s.rHot || []);
     [['n', 'n', R_N], ['mn', 'method_name', R_MN], ['args', 'args', R_AR]].forEach(([k, name, z]) => {
@@ -415,7 +419,7 @@ export function deep(K, opts) {
         }
         const BZ = (rowZ(0) - 0.31 + TAIL_Z + 0.5) / 2, BD = TAIL_Z + 0.5 - (rowZ(0) - 0.31);
         if (s.shm === 'new') want('blk|new', () => block(['buf[4:]', '还没写过'], 7.5, BD, LGREY, { opacity: 0.45, dash: DGREY }), [0, PT, BZ]);
-        if (s.shm === 'old' || s.shm === 'len') want('blk|old', () => block(['buf[4:…]：第 2 轮那条命令', '约 4 KB，rank 1 早就读过了'], 7.5, BD, LGREY), [0, PT, BZ]);
+        if (s.shm === 'old' || s.shm === 'len') want('blk|old', () => block(['buf[4:…]：第 2 轮那条命令，约 4 KB', 'prefill 每条带整段 token，所以长；rank 1 早读过了'], 7.5, BD, LGREY), [0, PT, BZ]);
         const segs = s.shm === 'cmd3' ? SEG3 : s.shm === 'exit' ? SEGX : null;
         if (segs) {
           const rc = s.rowsHot ? CALL : PAPER;
@@ -430,7 +434,7 @@ export function deep(K, opts) {
             want('tail|' + s.shm, () => plate(tail, 7.5, 1.1, LGREY, { h: 0.06 }), [0, PT, tz]);
           }
         }
-        if (s.hypo) want('hcover', () => block(['假设写进来的：', '第 4 轮的 run [A, B]，133 字节', '盖住了 buf[4:137]'], 7.5, rowZ(4) - rowZ(0) + 0.62, LGREY, { opacity: 0.6, dash: INK, ld: 0.66 }), [0, PT, (rowZ(0) + rowZ(4)) / 2]);
+        if (s.hypo) want('hcover', () => block(['假设写进来的：第 4 轮的 run [A, B]', '133 字节，盖住了 buf[4:137]'], 7.5, rowZ(4) - rowZ(0) + 0.62, LGREY, { opacity: 0.6, dash: INK, ld: 0.9 }), [0, PT, (rowZ(0) + rowZ(4)) / 2]);
       }
     }
 
@@ -532,7 +536,7 @@ export function deep(K, opts) {
   const lAt = (z) => top(LC_X, z), rAt = (z) => top(RC_X, z);
 
   // ── 每一步的底子
-  const BOOT1 = ['ModelRunner.__init__', '还在建自己的模型（快慢不定）'];
+  const BOOT1 = ['ModelRunner.__init__ 收尾', '可能还在录最后一张 graph'];
   const SLEEP1 = ['read_shm → event.wait()', '睡着：等 Event 置位'];
   const CALL3 = { mn: '"run"', args: '([A, B, C], False)' };
   const RCV = { n: '156', mn: '"run"', args: '[[A, B, C], False]' };
@@ -546,7 +550,7 @@ export function deep(K, opts) {
 
   const steps = [
     { title: 'rank 0 建共享内存',
-      text: '开机的最后一段。两个进程各自建好了模型、KV 块和 CUDA graph，走到 ModelRunner.__init__ 的末尾（第 41 行）。rank 0 看到 world_size = 2 > 1、自己的 rank 是 0，就新建一块名叫 "nanovllm"、2²⁰ = 1 048 576 字节（1 MiB）的共享内存：两个进程都能按名字挂上同一段内存。中间的小旗是 Event，一种跨进程的“门铃”，只有置位、清除两种状态；它是 LLMEngine 起 rank 1 时建的，rank 1 拿到它本身，rank 0 拿到装着它的列表（llm_engine.py:26-31）。',
+      text: '开机的最后一段。rank 0 建好了模型、KV 块和 CUDA graph，走到 ModelRunner.__init__ 的末尾（第 41 行）；rank 1 也在做同样的事，快到了。rank 0 看到 world_size = 2 > 1、自己的 rank 是 0，就新建一块名叫 "nanovllm"、2²⁰ = 1 048 576 字节（1 MiB）的共享内存：两个进程都能按名字挂上同一段内存。中间的小旗是 Event，一种跨进程的“门铃”，只有置位、清除两种状态；它是 LLMEngine 起 rank 1 时建的，rank 1 拿到它本身，rank 0 拿到装着它的列表（llm_engine.py:26-31）。',
       code: ['nanovllm/engine/model_runner.py', 41, 43],
       view: [-10.6, -3.95, 4.0, 0.6],
       state: { f0: ['ModelRunner.__init__ 末尾', '多卡、rank 0 → 新建共享内存'], f1: BOOT1, shm: 'new', hdrHot: 1, shHot0: 1, attrHot0: 1, ev: 'clear' },
@@ -556,13 +560,13 @@ export function deep(K, opts) {
         { at: top(-8.8, ZA), title: 'rank、world_size', text: 'rank 是进程编号（从 0 数）；world_size 是卡数，本例 2【演示参数：默认 1】。' },
       ] },
     { title: 'rank 0 先到，等着',
-      text: 'rank 0 建完就调 dist.barrier()（第 44 行）：每个进程都要走到这一句，才一起往下走【外部：PyTorch 的 barrier】。rank 1 这时可能还在建模型、录 graph，谁先到不固定，这里画 rank 0 先到：它躺在这里等。后排中间这一行是“会合行”：两个进程（后面还有两张 GPU）在这里碰头。',
+      text: 'rank 0 建完就调 dist.barrier()（第 44 行）：每个进程都要走到这一句，才一起往下走【外部：PyTorch 的 barrier】。rank 1 的模型早建好了：预热和录 graph 时两张卡已经在 all_reduce 上会合过（见「显存与 CUDA graph」零件），rank 0 能走到这里，rank 1 至少已把最后一次空跑排上了 GPU【推断：依据是 NCCL 要两边都到才往下走】。它这时可能还在录最后一张 graph；谁先到不固定，这里画 rank 0 先到：它躺在这里等。后排中间这一行是“会合行”：两个进程（后面还有两张 GPU）在这里碰头。',
       code: ['nanovllm/engine/model_runner.py', 42, 44],
       view: [-10.6, -6.3, 4.4, -1.9],
       state: { gpu: 1, meet: BAR(2, 0), p0: 'wait', f0: ['dist.barrier()', '睡着：等 rank 1 也到这一句'], f1: BOOT1, shm: 'new' },
       notes: [
         { at: meetAt(0), title: 'rank 0 到了', text: '躺下 = 这个线程停在这一句，不往下走。' },
-        { at: meetAt(1), title: 'rank 1 还没到', text: '它还在自己的 __init__ 里。虚线 = 还不存在。' },
+        { at: meetAt(1), title: 'rank 1 还没到', text: '它可能还在录最后一张 graph（批大小 1，从大往小录）。虚线 = 还没到。' },
       ] },
     { title: 'rank 1 到了才挂上',
       text: 'rank 1 走完自己的初始化，也调到 dist.barrier()（第 46 行）。两边都到了，一起放行：rank 0 站起来，__init__ 结束，回到 LLMEngine。rank 1 过了 barrier，才按名字挂上同一块共享内存（第 47 行）。这个先后保证了它挂的时候共享内存已经在了：rank 0 是建好才进 barrier 的。按名字去挂一块还不存在的共享内存会报错【外部：Python 的行为】。',
@@ -607,8 +611,8 @@ export function deep(K, opts) {
       view: [-10.6, 0.3, -3.9, 6.1],
       state: { ...P2, shm: 'old', l: CALL3, mach0: 1, slim: 1, f0: ['write_shm', 'pickle.dumps 调 __getstate__'] },
       notes: [
-        { at: lAt(SLIM_Z - 0.3), title: 'A 只带最后一个 token', text: '前 767 个的 K/V 早在缓存里；decode 只需要最后一个 A#1。' },
-        { at: lAt(L_MK), title: 'pickle.dumps', text: '序列化：把 Python 对象变成一串字节，另一个进程能原样还原。' },
+        { at: top(LC_X - 2.9, SLIM_Z + 0.24), title: 'A 只带最后一个 token', text: '前 767 个的 K/V 早在缓存里；decode 只需要最后一个 A#1。' },
+        { at: top(LC_X + 2.85, L_MK), title: 'pickle.dumps', text: '序列化：把 Python 对象变成一串字节，另一个进程能原样还原。' },
       ] },
     { title: '打包：data 156 字节',
       text: 'pickle.dumps 把整个列表——方法名 "run"、三条瘦身后的序列、False——变成一串字节 data，一共 156 字节（token 号是示意的【假设】，换了号会差几个字节）。第 77 行先断言自己是 rank 0、多卡：只有它写。下一步把这串字节原样写进共享内存。',
@@ -616,8 +620,8 @@ export function deep(K, opts) {
       view: [-10.6, 0.3, -3.9, 6.1],
       state: { ...P2, shm: 'old', l: { ...CALL3, data: '156 字节' }, lHot: ['data'], mach0: 1, v0: { t: ['pickle.dumps(["run", [A, B, C], False])', '→ data：156 字节'], z: 4.75 }, f0: ['write_shm', 'data = pickle.dumps([...])'] },
       notes: [
-        { at: lv(L_DA), title: 'data', text: '这一步算出的字节串。橙色 = 这一步写的。' },
-        { at: lAt(4.75), title: '计算', text: '156 字节里怎么分段，写进共享内存时再看。' },
+        { at: top(LV + 1.75, L_DA), title: 'data', text: '这一步算出的字节串。橙色 = 这一步写的。' },
+        { at: top(LC_X + 2.3, 4.75 + 0.33), title: '计算', text: '156 字节里怎么分段，写进共享内存时再看。' },
       ] },
     { title: '写长度 n = 156',
       text: 'n = len(data) = 156。shm.buf[0:4] 写进 n 的 4 个字节，按小端排：低位字节在前，156 = 0x9c，所以是 9c 00 00 00（第 79-80 行）。rank 1 先读这 4 个字节，才知道后面该读多长。后面的字节此刻还是第 2 轮那条命令留下的。',
@@ -648,7 +652,7 @@ export function deep(K, opts) {
         { at: lowMan(MAN1_X), title: '还躺着', text: '它醒来要一点时间；先看 rank 0 接下来干什么。' },
       ] },
     { title: '不等回音：跑自己的 run',
-      text: 'write_shm 返回，call 用 getattr 取出同名方法 run 直接执行（第 88-89 行）——不等 rank 1 回话，这条通道也没有回话可等。run 把这一轮的活排进 GPU 0（后排的小牌），只排队、不等它算完【外部：CUDA 对 CPU 是异步的】。模型切在两张卡上、各算一半，半成品要经 NCCL（GPU 之间的通信库）合起来：all_reduce = 两张卡各出一份、相加，两边都拿到和；gather = 把各卡的一份收到一张卡上拼起来（详见「并行线性层」「词表并行」零件）。GPU 0 跑到第一次 all_reduce（在词嵌入里）就停住：GPU 1 还没活，只能等【外部：NCCL 的行为】。',
+      text: 'write_shm 返回，call 用 getattr 取出同名方法 run 直接执行（第 88-89 行）——不等 rank 1 回话，这条通道也没有回话可等。run 把这一轮的活排进 GPU 0（后排的小牌），只排队、不等它算完【外部：CUDA 对 CPU 是异步的】。模型切在两张卡上、各算一半，两张卡要在 all_reduce 处碰头、把半成品合起来（第 19 步细看）。GPU 0 跑到第一次 all_reduce（在词嵌入里）就停住：GPU 1 还没活，只能等【外部：NCCL 的行为】。',
       code: ['nanovllm/engine/model_runner.py', 88, 89],
       view: [-10.8, -6.3, -3.9, -1.8],
       state: { ...P2, shm: 'cmd3', ev: 'set', l: CALL3, g0: { t: [1, 0, 0], m: '停在 all_reduce ①：等 GPU 1' }, f0: ['run([A, B, C], False)', '把活排进 GPU 0，不等它算'] },
@@ -715,7 +719,7 @@ export function deep(K, opts) {
         { at: gmAt(1), title: 'GPU 1 还在跑', text: 'CPU 线程睡着，GPU 照样算。' },
       ] },
     { title: '两张 GPU 会合',
-      text: 'GPU 1 回放到词嵌入那次 all_reduce，GPU 0 早停在那里：两边到齐，一起往下（embed_head.py:41）。词表两卡各管半本：每张卡查得到的 token 照查，查不到的那行清零，all_reduce 一相加，两边都拿到完整的向量。之后每层还有 2 次（linear.py:155），词嵌入 1 次 + 28 层 × 2 = 57 次【外部：Qwen3-0.6B 有 28 层】，都在 graph 里这样会合。会合的是两张 GPU 上的内核，不是 CPU 线程：这一刻两个小人都躺着——rank 0 等自己的 GPU，rank 1 等下一条命令【外部：NCCL 的集合通信对 CPU 是异步的】。',
+      text: 'GPU 1 回放到词嵌入那次 all_reduce，GPU 0 早停在那里：两边到齐，一起往下（embed_head.py:41）。all_reduce 是 NCCL（GPU 之间的通信库）提供的会合：两张卡各出一份、逐个相加，两边都拿到和。这里是词表两卡各管半本：查得到的 token 照查，查不到的那行清零，一相加就是完整的向量。之后每层还有 2 次（linear.py:155），28 层共 56 次【外部：Qwen3-0.6B 有 28 层】；加上词嵌入这 1 次，一次前向共 57 次，都在 graph 里这样会合。会合的是两张 GPU 上的内核，不是 CPU 线程：这一刻两个小人都躺着——rank 0 等自己的 GPU，rank 1 等下一条命令【外部：NCCL 的集合通信对 CPU 是异步的】。',
       code: ['nanovllm/layers/embed_head.py', 34, 42],
       view: CENTER,
       state: { ...P3, ev: 'clear', p1: 'wait', f1: SLEEP1, g0: { t: [3, 0, 0], m: '到齐，相加，继续' }, g1: { t: [3, 0], m: '到齐，相加，继续' },
@@ -726,7 +730,7 @@ export function deep(K, opts) {
         { at: lowMan(MAN0_X), title: '线程都不在这', text: '两个小人都躺着，会合发生在 GPU 上。' },
       ] },
     { title: 'gather 交回结果',
-      text: '最后打分：每张卡用自己那半本词表给每条序列算出半张分数（logits，每条 75968 列）。gather 把 GPU 1 那半张收到 GPU 0，拼接成 151936 列【外部：词表大小】；GPU 1 自己的 logits 变成 None（embed_head.py:62-65）。GPU 0 接着采样，rank 0 的 .tolist() 返回 [A#2, B#2, C#2]，主线程站起来。rank 1 的计算结果就是这样交回的：走 GPU 之间的 NCCL，不走共享内存——这条通道只有去程。',
+      text: '最后打分：每张卡用自己那半本词表给每条序列算出半张分数（logits，每条 75968 列）。gather 也是 NCCL 的会合，把各卡的一份收到一张卡上：这里把 GPU 1 那半张收到 GPU 0，拼接成 151936 列【外部：词表大小】；GPU 1 自己的 logits 变成 None（embed_head.py:62-65）。GPU 0 接着采样，rank 0 的 .tolist() 返回 [A#2, B#2, C#2]，主线程站起来。rank 1 的计算结果就是这样交回的：走 GPU 之间的 NCCL，不走共享内存——这条通道只有去程。',
       code: ['nanovllm/layers/embed_head.py', 56, 66],
       view: CENTER,
       state: { ...P3, p0: 'run', ev: 'clear', p1: 'wait', f1: SLEEP1, g0: { t: [2, 2, 1], m: '拼成整张 → 采样' }, g1: { t: [2, 2], m: '交出半张，自己拿到 None' },
@@ -737,7 +741,7 @@ export function deep(K, opts) {
         { at: man0, title: '站起来了', text: '拿到 A#2、B#2、C#2，交给调度器记账；第 3 轮结束。' },
       ] },
     { title: '假设：马上写下一条',
-      text: '假设：rank 0 写完第 3 轮的命令，紧接着又写第 4 轮的 run [A, B]（133 字节，长度 85 00 00 00），而 rank 1 还没来得及读第 3 轮那条。新字节直接盖在旧字节上；Event 本来就是置位的，再置一次也没区别；rank 1 醒来只会读到第 4 轮那条，第 3 轮的命令就丢了。write_shm 里没有任何“等对方读完”的检查（第 76-83 行）。那真实运行里为什么不会这样？下一步。',
+      text: '假设：rank 0 写完第 3 轮的命令，紧接着又写第 4 轮的 run [A, B]（133 字节，长度 85 00 00 00；第 4 轮 C 被抢占、让出了块，所以只有 A、B，见「Scheduler」零件），而 rank 1 还没来得及读第 3 轮那条。新字节直接盖在旧字节上；Event 本来就是置位的，再置一次也没区别；rank 1 醒来只会读到第 4 轮那条，第 3 轮的命令就丢了。write_shm 里没有任何“等对方读完”的检查（第 76-83 行）。那真实运行里为什么不会这样？下一步。',
       code: ['nanovllm/engine/model_runner.py', 76, 83],
       view: [-3.85, -3.95, 5.4, 6.0],
       state: { gpu: 1, sh1: 1, shm: 'cmd3', hypo: 1, ev: 'set', p1: 'wait', f0: ['假设：马上 write_shm（第 4 轮）', '不等，直接写'], f1: ['read_shm → event.wait()', '还没读到第 3 轮那条'], banner: { t: ['假设：rank 0 不等，马上写下一条'], x: 0, z: 5.25, w: 7.5, d: 0.95 } },
@@ -746,15 +750,15 @@ export function deep(K, opts) {
         { at: lowMan(MAN1_X), title: '还没读', text: '假设 rank 1 还睡着，第 3 轮那条一眼都没看。' },
       ] },
     { title: '为什么不会：会合串起顺序',
-      text: '回到真实运行。rank 0 要写第 4 轮的命令，得先等第 3 轮的 run 返回；run 返回要 .tolist() 等 GPU 0 算完采样；采样要 gather 拿到 GPU 1 的半张；GPU 1 能做 gather，是因为 rank 1 主线程把这一轮的活排了上去；而它排活之前，已经读完命令、清了 Event（第 71-73 行在第 64 行之前）。所以 rank 0 能写下一条时，上一条一定已经被读走【推断：源码没写这个理由，是从流程推出来的】。除此之外源码没有防线：write_shm 不看 Event 清没清，也不等确认。现在只有两种命令：run（llm_engine.py:52）靠这条链；exit（:38）是最后一条，写完不再写。要是以后加一条不经过两卡会合的命令、又紧跟着写下一条，就可能盖掉没读的那条【推断】。',
+      text: '回到真实运行。按黑牌上 ① 到 ④ 的先后看：① rank 1 先读完命令、清了 Event（第 71-73 行在第 64 行之前）；② 然后才调 run，把这一轮的活排上 GPU 1；③ GPU 1 跑到 gather 交出半张，GPU 0 的 gather 才完成；④ GPU 0 采样完，rank 0 的 .tolist() 返回、run 返回，它这才能去写下一条。所以 rank 0 写下一条时，上一条一定已经被读走【推断：源码没写这个理由，是从流程推出来的】。',
       code: ['nanovllm/engine/model_runner.py', 61, 74],
       view: [-5.2, -4.8, 5.2, 4.4],
       state: { gpu: 1, sh1: 1, shm: 'chain', ev: 'clear', p1: 'wait', f0: ['准备写第 4 轮的命令', '第 3 轮的 run 已经返回'], f1: ['read_shm → event.wait()', '早已读完、清了 Event'],
-        vm: { t: ['【推断】rank 0 能写下一条之前：', '① 上一轮的 run 已返回：GPU 0 算完了', '② GPU 0 的 gather 收到了 GPU 1 的半张', '③ GPU 1 的活是 rank 1 排上去的', '④ 排活之前，rank 1 已读完、清了 Event'], z: 1.95 } },
+        vm: { t: ['【推断】按时间先后：', '① rank 1 读完命令、清了 Event', '② 然后才把活排上 GPU 1', '③ GPU 1 交出半张，GPU 0 的 gather 才完成', '④ 采样完、run 返回，rank 0 才写下一条'], z: 1.95 } },
       notes: [
-        { at: top(0, 1.95, 0.12), title: '一环套一环', text: '每一环都要前一环先发生，顺序就被串死了。' },
-        { at: hdrAt, title: '没有别的防线', text: 'write_shm 不检查 Event、不等确认（第 76-83 行）；只靠 run 里的会合，exit 是最后一条。' },
-        { at: linkAt, title: '靠的是 GPU 会合', text: '没有回程消息，顺序靠 NCCL 的会合保证。' },
+        { at: top(3.0, 0.45, 0.12), title: '一环套一环', text: '每一环都要前一环先发生，顺序就被串死了。' },
+        { at: top(3.45, SH_Z), title: '没有别的防线', text: 'write_shm 不检查 Event、不等确认（第 76-83 行）。run 靠上面这条链；exit 是最后一条，写完不再写。以后要是加一条不经过两卡会合的命令、又紧跟着写下一条，就可能盖掉没读的那条【推断】。' },
+        { at: top(4.0, LINK_Z, 0.08), title: '靠的是 GPU 会合', text: '没有回程消息，顺序靠 NCCL 的会合保证。' },
       ] },
     { title: '退出：发 exit',
       text: '跳到程序结束：LLMEngine 构造时用 atexit 登记了自己的 exit（llm_engine.py:35），Python 解释器正常退出时会自动调它【外部：atexit 的行为】。它调 call("exit")（:38），照旧先写后执行：["exit"] pickle 后只有 22 字节，长度 16 00 00 00，写进去、置位。然后 rank 0 执行自己的 exit：close 关掉自己这边的共享内存，进 barrier 等 rank 1（第 51-53 行）。',
@@ -778,7 +782,7 @@ export function deep(K, opts) {
         { at: meetAt(1), title: 'rank 1 也到了', text: '两边一起放行。' },
       ] },
     { title: '收尾：unlink、拆进程组',
-      text: '过了 barrier，rank 0 unlink，把 "nanovllm" 这个名字删掉，共享内存就此回收；放在 barrier 之后，rank 1 这时已经 close 完【推断：源码没写为什么这样排】。两边各自等 GPU 收尾（synchronize），再销毁 NCCL 进程组（第 54-59 行）。rank 0 的 exit 返回 LLMEngine.exit，躺在 p.join() 上等 rank 1 的进程结束（llm_engine.py:39-41）。',
+      text: '过了 barrier，rank 0 unlink，把 "nanovllm" 这个名字删掉，共享内存就此回收。两边各自等 GPU 收尾（synchronize），再销毁 NCCL 进程组（第 54-59 行）。rank 0 的 exit 返回 LLMEngine.exit，躺在 p.join() 上等 rank 1 的进程结束（llm_engine.py:39-41）。',
       code: ['nanovllm/engine/model_runner.py', 54, 59],
       view: [-5.3, -6.3, 5.3, -1.6],
       state: { gpu: 1, link: 'gone', sh1: 1, shm: 'gone', ev: 'clear', p0: 'wait', sv0: '已 close', sv1: '已 close', r: { mn: '"exit"' },

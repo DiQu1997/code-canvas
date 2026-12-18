@@ -260,7 +260,7 @@ export function deep(K, opts) {
   const W = 19.6, D = 14, FT = 0.12, PT = FT + 0.04, Y = PT + 0.3;    // 地板；台面顶；箭头的高度
   const L_X = -7.0, LANE_X = -3.4, R_X = 7.1;                          // 左列中心、窄道、右列中心
   const ID_X = -1.85, REF_X = -0.45, HSH_X = 1.2, TOK_X = 3.2, TAB_X = 1.0;   // blocks 表的四列
-  const rowZ = (i) => -5.2 + 0.92 * i;                                // blocks 的第 i 行
+  const rowZ = (i) => -5.05 + 0.9 * i;                                // blocks 的第 i 行
   const entZ = (k) => -4.8 + 1.15 * k;                                  // 哈希表的第 k 行
   const qX = (j) => 5.15 + 0.98 * j, QZ = -5.45, UZ = -2.75;           // 号码牌的槽位；空闲队列、已用集合
   const HZ = 0.05, BZ = 1.75, IZ = 4.0, VLZ = 1.9, PRE_X = -8.25, TIN_X = -5.6, HV_X = -6.9;   // h、xxh64、两个输入、左边的结果牌
@@ -346,10 +346,10 @@ export function deep(K, opts) {
   // 后左：哈希表
   put(group, plate('hash_to_block_id · 字典', 4.9, 0.55, NAME), L_X, PT, -6.5);
   [['哈希值', -8.2, 1.8], ['块号', -5.6, 1.4]].forEach(([t, x, w]) => put(group, K.silk(t, w, 0.5, { ink: NAME }), x, PT + 0.012, -5.95));
-  // 后中：blocks。列头用深色粗字；单数行的格子用深一号的底色，斜着看也分得清哪格属于哪一行
-  put(group, plate('blocks · 5 条 Block 记录', 6.8, 0.55, NAME), TAB_X, PT, -6.5);
-  [['block_id', ID_X, 1.0], ['ref_count', REF_X, 1.6], ['hash', HSH_X, 1.5], ['token_ids', TOK_X, 2.3]].forEach(([t, x, w]) =>
-    put(group, K.silk(t, w, 0.5, { ink: NAME }), x, PT + 0.012, -5.95));
+  // 后中：blocks。列头是深灰白字的字段名牌（block_id 那块往左探出一点，字才放得大）；单数行的格子用深一号的底色，斜着看也分得清哪格属于哪一行
+  put(group, plate('blocks · 5 条 Block 记录', 6.8, 0.5, NAME), TAB_X, PT, -6.55);
+  [['block_id', ID_X - 0.3, 1.6], ['ref_count', REF_X, 1.6], ['hash', HSH_X, 1.5], ['token_ids', TOK_X, 2.3]].forEach(([t, x, w]) =>
+    put(group, plate(t, w, 0.7, NAME, { h: 0.06 }), x, PT, -5.95));
   for (let i = 0; i < 5; i++) put(group, cell(String(i), 1.0, i % 2 ? GREY : LGREY, 0.8), ID_X, PT, rowZ(i));
   // 后右：空闲队列、已用集合
   put(group, plate('free_block_ids · 双端队列', 4.8, 0.55, NAME), R_X, PT, -6.5);
@@ -567,26 +567,18 @@ export function deep(K, opts) {
         { at: tinAt, title: 'token 的字节', text: 'np.array(token_ids).tobytes()：把 token 号排成整数数组，按字节喂进去（第 40 行）。' },
         { at: hAt, title: 'h = h0', text: '金色 = 算定的值。h0 代表“从头开始的这 256 个 token”。' },
       ] },
-    { title: '查表：没有，停',
-      text: '拿 h0 查 hash_to_block_id：表是空的，get 返回 -1，于是 break，循环只走了一次，num_cached_blocks 还是 0。前缀缓存只认从第 0 段起连续命中的块：第 0 段没命中，后面的就不再查。',
-      code: ['nanovllm/engine/block_manager.py', 65, 67],
-      view: [-9.9, -7.0, -0.5, 2.9],
-      state: { fn: fn1('can_allocate(A)'), seq: 'A767', skip: 2, row: 0, h: 'h0', into: 1, vl: ['h0 在表里吗？', '没有（-1）→ break'], cnt: [['num_cached_blocks', '0'], ['num_new_blocks', '3']] },
+    { title: '查不到；空闲够，返回 0',
+      text: '拿 h0 查 hash_to_block_id：表是空的，get 返回 -1，于是 break，循环只走了一次，num_cached_blocks 还是 0（前缀缓存只认从第 0 段起连续命中的块，第 0 段没命中，后面的就不再查）。循环结束，看空闲块够不够：空闲 5 块，A 要 3 块新的，5 ≥ 3，返回 num_cached_blocks，也就是 0。',
+      code: ['nanovllm/engine/block_manager.py', 65, 73],
+      view: [-9.9, -7.0, 9.9, 2.9],
+      state: { fn: fn1('can_allocate(A)'), seq: 'A767', skip: 2, row: 0, h: 'h0', into: 1, qHot: 1, vl: ['h0 在表里吗？', '没有（-1）→ break'], vr: ['空闲 5 块 对 要 3 块', '够 → 返回 0'], cnt: [['num_cached_blocks', '0'], ['num_new_blocks', '3']] },
       notes: [
         { at: entAt(1), title: '表还是空的', text: '块要写满、并且等这一轮算完记账时才登记哈希。此刻一块都没登记过。' },
-        { at: vlAt, title: '比较结果', text: '查不到就停：第 1 段连哈希都不算。' },
-      ] },
-    { title: '空闲够，返回 0',
-      text: '循环结束，看空闲块够不够：空闲队列里 5 块，A 要 3 块新的，5 ≥ 3，够。返回 num_cached_blocks，也就是 0：A 开头没有能共用的块。要是不够会返回 -1，调度器这一轮的 prefill 就停下（scheduler.py:36-38）。',
-      code: ['nanovllm/engine/block_manager.py', 71, 73],
-      view: [-4.4, -7.0, 9.9, 2.6],
-      state: { fn: fn1('can_allocate(A)'), seq: 'A767', skip: 2, qHot: 1, vr: ['空闲 5 块 对 要 3 块', '够 → 返回 0'], cnt: [['num_cached_blocks', '0'], ['num_new_blocks', '3']] },
-      notes: [
-        { at: qTrayAt, title: '数的是这一排', text: 'len(free_block_ids) = 5。' },
-        { at: vrAt, title: '比较结果', text: '空闲块数对 num_new_blocks。' },
+        { at: vlAt, title: '左边：查表的结果', text: '查不到就停：第 1 段连哈希都不算。' },
+        { at: vrAt, title: '右边：数空闲', text: 'len(free_block_ids) = 5 对 num_new_blocks = 3。不够时返回 -1，调度器这一轮的 prefill 就停下（scheduler.py:36-38）。' },
       ] },
     { title: '第 0 段：取出块 0',
-      text: '调度器接着调 allocate(A, 0)。没有命中的块，直接走第二个循环（第 90-91 行），每一段调一次 _allocate_block。先看第 0 段：从空闲队列左边取出 0；确认块 0 的 ref_count 是 0（没人在用）；它没有旧哈希，不用删表项（第 47-48 行）；reset 把 ref_count 置 1、hash 回到 -1、token_ids 清空；把 0 放进已用集合，返回 0，记进 A 的块表第 0 格。',
+      text: '调度器接着调 allocate(A, 0)。没有命中的块，allocate 的第一个循环一次都不走，第二个循环每一段调一次 _allocate_block（allocate 那几行下一步再看）。先看第 0 段：从空闲队列左边取出 0；确认块 0 的 ref_count 是 0（没人在用）；它没有旧哈希，不用删表项（第 47-48 行）；reset 把 ref_count 置 1、hash 回到 -1、token_ids 清空；把 0 放进已用集合，返回 0，记进 A 的块表第 0 格。',
       code: ['nanovllm/engine/block_manager.py', 43, 51],
       view: [-2.6, -7.0, 9.9, 4.0],
       state: { fn: fn1('allocate(A, 0)'), seq: 'A767', B: blk([1, 0, 0, 0, 0]), free: [1, 2, 3, 4], used: [0], hot: ['r0'], chipHot: [0], bt: [0], btHot: [0], ptr: ['block_id', 0, 1], cnt: [['num_cached_blocks', '0']] },
@@ -606,14 +598,14 @@ export function deep(K, opts) {
         { at: top(TAB_X, SCZ), title: 'num_cached_tokens = 0', text: '0 块命中 × 256。记账时 hash_blocks 从这里算起点。' },
       ] },
     { title: '记账：哪几块满了',
-      text: 'GPU 把这一轮的 512 个 token 算完、K/V 写进块 0、1 之后，调度器记账（postprocess）时对每条序列调 hash_blocks（scheduler.py:83）：把刚写满的块登记进哈希表。start = 已缓存的 0 // 256 = 0，end = (0 + 这一轮算的 512) // 256 = 2，处理第 0、1 段；第 2 段没写满，不登记。哈希只在这时登记，同一轮里分配块时表里还查不到它们——这正是 B 能命中的前提：A 被分成两轮算，第 1 轮记完账 h0、h1 就在表里了，B 第 2 轮来查才查得到（第 17 步用假设演反例）。',
+      text: 'GPU 把这一轮的 512 个 token 算完、K/V 写进块 0、1 之后，调度器记账（postprocess）时对每条序列调 hash_blocks（scheduler.py:83）：把刚写满的块登记进哈希表。start = 已缓存的 0 // 256 = 0，end = (0 + 这一轮算的 512) // 256 = 2，处理第 0、1 段；第 2 段这一轮根本没算到，不登记。哈希只在这时登记，同一轮里分配块时表里还查不到它们——这正是 B 能命中的前提：A 被分成两轮算，第 1 轮记完账 h0、h1 就在表里了，B 第 2 轮来查才查得到（第 16 步用假设演反例）。',
       code: ['nanovllm/engine/block_manager.py', 110, 113],
       view: [-4.4, -0.7, 9.9, 5.3],
       state: { fn: ['hash_blocks(A)', '第 1 轮 · 算完后记账'], seq: 'A767', ...AFTER_A, bt: [0, 1, 2], cached: '0', cnt: [['start', '0', 1], ['end', '2', 1]], vr: ['start = 0 // 256 = 0', 'end = (0 + 512) // 256 = 2'] },
       notes: [
         { at: vrAt, title: '起点和终点', text: '0 是 num_cached_tokens，512 是这一轮算的 num_scheduled_tokens。' },
         { at: cntAt(1), title: 'end = 2', text: 'range(start, end) 走第 0、1 段。' },
-        { at: seqAt(2), title: '第 2 段没满', text: '255 个，还差 1 个；第 3 轮才写满。' },
+        { at: seqAt(2), title: '第 2 段这一轮没算', text: '这一轮只算了前 512 个，第 2 段的 K/V 一个都还没写；而且它只有 255 个 token，要等 A#1 追加进来才凑够 256 个（第 18 步）。' },
       ] },
     { title: '块 0 登记 h0',
       text: 'start 是 0，前面没有块，h 从 -1 起。i = 0：block = blocks[block_table[0]]，就是块 0；h = compute_hash(s0…s255, -1) = h0，和刚才查表时算的是同一个数。block.update 把 h0 和这 256 个 token 记进块 0 的记录，再登记 hash_to_block_id[h0] = 0。',
@@ -656,7 +648,7 @@ export function deep(K, opts) {
         { at: cntAt(0), title: 'num_cached_blocks = 1', text: '开头 1 块能用现成的。' },
       ] },
     { title: '块 0 有人用：少要一块',
-      text: '块 0 的号在已用集合里：A 正用着它，B 直接共用，不必再从空闲队列拿一块，num_new_blocks 从 3 减到 2。要是命中的块没人在用、号还在空闲队列里，就不减——它得从空闲队列里摘出来，照样占掉一个空闲名额（最后跳时间之后那条新请求就是这样）。',
+      text: '块 0 的号在已用集合里：A 正用着它，B 直接共用，不必再从空闲队列拿一块，num_new_blocks 从 3 减到 2。要是命中的块没人在用、号还在空闲队列里，就不减——它得从空闲队列里摘出来，照样占掉一个空闲名额（第 25 步会看到）。',
       code: ['nanovllm/engine/block_manager.py', 69, 70],
       view: [-4.4, -7.0, 9.9, 2.6],
       state: { ...CA_B, chipHot: [0], row: 0, h: 'h0', ptr: ['block_id', 0, 0], vr: ['块 0 在 used_block_ids 里？', '在 → 少要一块新的'], cnt: [['num_cached_blocks', '1'], ['num_new_blocks', '2', 1]] },
@@ -694,7 +686,7 @@ export function deep(K, opts) {
         { at: laneAt(rowZ(3)), title: 'block_id = 3', text: '_allocate_block 里的局部变量：刚取出的块。' },
       ] },
     { title: '假设：A、B 同一轮来',
-      text: '假设（本例没有这件事）：预算用默认的 16384，A 的 767 个一轮就能算完，调度器在第 1 轮分完 A 的块，紧接着问 can_allocate(B)。这时 h0、h1 还没登记——要等这一轮算完、记账时才登记——表是空的，B 的第 0 段查不到；要 3 块新的，空闲只剩 2 块，返回 -1，B 这一轮排不上（scheduler.py:36-38）。块足够多时（真实块数由显存算出，常是上千块【推断】）这里会返回 0，B 另占 3 块、把 S 的 512 个再算一遍，不命中。本例 B 能命中，靠的就是第 8 步说的前提：预算只有 512，A 分两轮算。',
+      text: '假设（本例没有这件事）：预算用默认的 16384，A 的 767 个一轮就能算完，调度器在第 1 轮分完 A 的块，紧接着问 can_allocate(B)。这时 h0、h1 还没登记——要等这一轮算完、记账时才登记——表是空的，B 的第 0 段查不到；要 3 块新的，空闲只剩 2 块，返回 -1，B 这一轮排不上（scheduler.py:36-38）。块足够多时（真实块数由显存算出，常是上千块【推断】）这里会返回 0，B 另占 3 块、把 S 的 512 个再算一遍，不命中。块足够多时，B 能命中靠的就是第 7 步说的前提：预算只有 512，A 分两轮算。（只有 5 块时 B 这一轮排不上，下一轮再来查，倒也能命中。）',
       code: ['nanovllm/engine/block_manager.py', 65, 73],
       view: [-9.9, -7.0, 9.9, 3.0],
       state: { ...AFTER_A, seq: 'B530', skip: 2, row: 0, h: 'h0', banner: 'hypo', vl: ['h0 还没登记 → 查不到', '要 3 块、空闲 2 块 → -1'], cnt: [['num_cached_blocks', '0'], ['num_new_blocks', '3']] },
@@ -713,11 +705,20 @@ export function deep(K, opts) {
         { at: qTrayAt, title: '空闲队列空了', text: 'free_block_ids 里一个号都没有。' },
         { at: btAt(0), title: 'C 的块表 [4]', text: '这一轮 A、B、C 一共算 255 + 18 + 10 = 283 个 token。' },
       ] },
+    { title: '第 3 轮记账：块 2 满了',
+      text: '第 3 轮是 decode：每条序列只算 1 个新 token。A 这次算的是第 2 轮采出的 A#1（位置 767，从 0 数），K/V 写进块 2 的最后一格，块 2 满了。记账时 hash_blocks(A)：start = 已缓存的 767 // 256 = 2，end = (767 + 这一轮的 1) // 256 = 3，只处理第 2 段。',
+      code: ['nanovllm/engine/block_manager.py', 110, 113],
+      view: [-4.4, -0.7, 9.9, 5.3],
+      state: { ...AFTER_C, fn: ['hash_blocks(A)', '第 3 轮 · 算完后记账'], seq: 'A768', bt: [0, 1, 2], cached: '767', mark: 2, cnt: [['start', '2', 1], ['end', '3', 1]], vr: ['start = 767 // 256 = 2', 'end = (767 + 1) // 256 = 3'] },
+      notes: [
+        { at: seqAt(2), title: '第 2 段：a0…a254, A#1', text: 'A#1 是第 2 轮记账时追加的，这一轮才算它的 K/V。256 个都写进块 2 了。' },
+        { at: vrAt, title: '起点和终点', text: '767 是 num_cached_tokens，1 是这一轮算的 num_scheduled_tokens。range(2, 3) 只走第 2 段。' },
+      ] },
     { title: '块 2 登记 h2',
-      text: '第 3 轮是 decode：每条序列只算 1 个新 token。A 这次算的是第 2 轮采出的 A#1（位置 767，从 0 数），K/V 写进块 2 的最后一格，块 2 满了。记账时 hash_blocks(A)：start = 767 // 256 = 2，end = (767 + 1) // 256 = 3，只处理第 2 段。前缀从哪来？start > 0，就取块表前一格 block_table[1] 指向的那一块（这里是块 1）记录里存着的 hash，也就是 h1（第 114 行）。h2 = compute_hash(a0…a254, A#1, h1)，块 2 记下 h2，登记 h2 → 2。',
-      code: ['nanovllm/engine/block_manager.py', 110, 120],
+      text: '这回 start > 0，前缀不从 -1 起：取块表前一格 block_table[1] 指向的那一块（这里是块 1）记录里存着的 hash，也就是 h1（第 114 行）。h2 = compute_hash(a0…a254, A#1, h1)，块 2 记下 h2 和这 256 个 token，登记 h2 → 2。',
+      code: ['nanovllm/engine/block_manager.py', 114, 120],
       view: [-9.9, -7.0, 4.5, 5.3],
-      state: { ...AFTER_H2, fn: ['hash_blocks(A)', '第 3 轮 · 算完后记账'], seq: 'A768', tabHot: 2, into: 1, hot: ['h1', 'h2', 't2'], bt: [0, 1, 2], cached: '767', row: 2, rowHot: 1, mach: { pre: 'h1', tok: 'a0…a254, A#1' }, h: 'h2', hHot: 1, ptr: ['block', 2, 1], cnt: [['start', '2', 1], ['end', '3', 1]] },
+      state: { ...AFTER_H2, fn: ['hash_blocks(A)', '第 3 轮 · 算完后记账'], seq: 'A768', tabHot: 2, into: 1, hot: ['h1', 'h2', 't2'], bt: [0, 1, 2], cached: '767', row: 2, rowHot: 1, mach: { pre: 'h1', tok: 'a0…a254, A#1' }, h: 'h2', hHot: 1, ptr: ['block', 2, 1], cnt: [['start', '2'], ['end', '3']] },
       notes: [
         { at: cellAt('h', 1), title: '前缀：块表前一格那块的 hash', text: 'blocks[block_table[start − 1]].hash = blocks[1].hash = h1。不重新算 h0、h1，直接读记录里存着的。' },
         { at: cellAt('t', 2), title: '块 2 记下 h2', text: 'token_ids 是 a0…a254 和 A#1，共 256 个。' },
@@ -734,7 +735,7 @@ export function deep(K, opts) {
         { at: qTrayAt, title: '空闲 0 块', text: '5 块全被 A、B、C 占着。' },
       ] },
     { title: '抢占 C：块 4 还回来',
-      text: 'A 拿不到块，调度器就抢占运行队列队尾的 C（最后进来的那条，scheduler.py:60-62）：C 退回等待队列，它的块全部还回来。deallocate(C) 走 C 的块表 [4]：块 4 的 ref_count 1 → 0，没人用了，_deallocate_block 把 4 移出已用集合、接到空闲队列右边（第 53-56 行）。C 的块表清空、num_cached_tokens 归 0；它已生成的 2 个 token 留在 token 列表里，第 5 轮 12 个一起重算（C 只有 1 块，最后一块从不查缓存，没得借）。',
+      text: '抢占 = 把一条正在跑的序列请回等待队列，收回它的块，块里它的 K/V 作废，下次整段重算。A 拿不到块，调度器就抢占运行队列队尾的 C（scheduler.py:60-62；为什么挑队尾、C 怎么回等待队列，在调度器零件里演）。这里只看还块：deallocate(C) 走 C 的块表 [4]，块 4 的 ref_count 1 → 0，没人用了，_deallocate_block 把 4 移出已用集合、接到空闲队列右边（第 53-56 行）；C 的块表清空、num_cached_tokens 归 0。C 已生成的 token 不丢，留在它的 token 列表里（序列零件里演）。',
       code: ['nanovllm/engine/block_manager.py', 94, 101],
       view: [-4.4, -7.0, 9.9, 4.0],
       state: { ...AFTER_H2, fn: fn4('deallocate(C)', '抢占 C'), seq: 'C12', B: blk([2, 2, 1, 1, 0], 3), free: [4], used: [0, 1, 2, 3], hot: ['r4'], chipHot: [4], cached: '0', cachedHot: 1, btClear: '[ ]', ptr: ['block_id', 4, 1] },
@@ -763,7 +764,7 @@ export function deep(K, opts) {
         { at: qAt(0), title: '只回收了 3', text: '空闲队列 [3]。' },
       ] },
     { title: '跳时间：哈希还在',
-      text: '跳过中间几轮，空闲队列的变化按先后列在横幅上：第 5 轮 C 重算，从左边取走 3；第 10 轮 C 结束、还 3；第 258 轮 A 结束，倒着还 [4, 2, 1, 0]（这两个结束轮数依赖 C 的 max_tokens 8【演示参数】和 A、C 都不提前采到结束符【假设】）。现在 5 块都没人用。还块只做两件事：移出已用集合、接到空闲队列右边，不碰哈希。所以块 0、1、2 的 hash 和 token_ids 都还在，表里 h0、h1、h2 也还在。表项只在块被重新分走时删（第 47-48 行），或被别的块算出的同一个哈希覆盖（第 120 行）。',
+      text: '跳过中间几轮，空闲队列的变化按先后列在横幅上：第 5 轮 C 重算，从左边取走 3；第 10 轮 C 结束、还 3；第 258 轮 A 结束，倒着还 [4, 2, 1, 0]（这两个结束轮数依赖 A、C 最多生成 256、8 个——8 是【演示参数】——和 A、C 都不提前采到结束符【假设】）。现在 5 块都没人用。还块只做两件事：移出已用集合、接到空闲队列右边，不碰哈希。所以块 0、1、2 的 hash 和 token_ids 都还在，表里 h0、h1、h2 也还在。表项只在块被重新分走时删（第 47-48 行），或被别的块算出的同一个哈希覆盖（第 120 行）。',
       code: ['nanovllm/engine/block_manager.py', 53, 56],
       view: [-9.9, -7.0, 9.9, 4.9],
       state: { ...END, banner: 'jump' },
@@ -790,14 +791,14 @@ export function deep(K, opts) {
       notes: [
         { at: uAt(1), title: '0、1 从队尾摘回来', text: '只有它们是 remove 摘的；3 是 popleft 从左边取的。数的时候照新块算，拿的时候直接摘那一块。' },
         { at: cellAt('h', 0), title: '会和“被别人重新分走”撞车吗', text: '不会。调度器只在 rank 0 主线程里跑，can_allocate 和 allocate 紧挨着调（scheduler.py:36, 45）。记在谁块表里的块 ref_count ≥ 1、在已用集合里，不在空闲队列，而 _allocate_block 只从空闲队列左边取、还断言 ref_count 是 0（第 44-46 行）；命中的块又先摘走，后面取新块碰不到它。反过来，空闲块一旦被取走重用，表项删掉、记录清空（第 47-49 行），之后就查不中它了。' },
-        { at: qAt(0), title: '空闲剩 [4, 2]', text: '块 2 的 h2 也还在表里：要前 768 个 token 和 A 完全一样、而且总长超过 768（最后一段不查）的请求，才命中得了它。' },
+        { at: qAt(1), title: '块 2 还在空闲队列里', text: '空闲剩 [4, 2]。块 2 的 h2 也还在表里：要前 768 个 token 和 A 完全一样、而且总长超过 768（最后一段不查）的请求，才命中得了它。' },
       ] },
   ];
 
   return {
     group, size: [W, D], height: 1.2,
     title: '5 个块的账：分出、共用、捡回',
-    intro: '调度器每一轮要块、还块都找这本账（引擎主循环调一次 step() 叫一轮）。数据是全局示例：本例假设只有 5 块、每块 256 个 token；A（767 个）、B（530 个）开头是同一段 512 个 token 的系统提示 S（s0…s511），C 只有 10 个（这些长度是演示设定的【假设】）。先点破前提：B 能借用 A 算好的前缀块，是因为演示把每轮最多算的 token 数调成 512【演示参数，默认 16384】，A 要分两轮算，第 1 轮算完记账时 S 的两块已经登记了哈希，B 第 2 轮才来查；预算够大、A 和 B 同一轮排上时就命中不了（第 17 步演这个假设）。先走第 1–4 轮，最后跳到全部结束之后，看一条新请求怎么捡回没人用的块。本场景的约定：号码牌在空闲队列里 = 这块空闲，在已用集合里 = 有人在用。',
+    intro: '调度器每一轮（引擎主循环调一次 step() 叫一轮）要块、还块都找这本账。要记的只有三条：① 本例假设只有 5 块，每块 256 个 token；② A 有 767 个 token、B 有 530 个，开头是同一段 512 个 token 的系统提示 S（s0…s511），C 只有 10 个；③ 每轮最多算 512 个 token【演示参数，默认 16384】，所以 A 分两轮算——B 能借用 A 算好的前缀块，靠的就是这一点（第 7 步讲为什么）。号码牌在空闲队列里 = 这块空闲，在已用集合里 = 有人在用。文中【假设】= 本例设定的数，【演示参数】= 为演示改过的参数，【推断】= 源码没写、按代码推的。',
     steps, set,
   };
 }

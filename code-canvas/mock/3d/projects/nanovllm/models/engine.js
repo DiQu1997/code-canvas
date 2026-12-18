@@ -684,7 +684,7 @@ export function deep(K, opts) {
       view: VFL,
       state: { sieve: 1, fn: ['LLMEngine.__init__', '构造'], fx: -8.4 },
       notes: [
-        { at: top(-7.15, 2.75), title: '你给的两项', text: '都是【演示参数】：卡数 2（默认 1）；预算 512（默认 16384），调小才看得到 A 分两轮算、B 借用前缀。' },
+        { at: top(-7.15, 2.75), title: '你给的两项', text: '都是【演示参数】：卡数 2（默认 1）；预算 512（默认 16384），调小才看得到 A 分两轮算；块足够多时，也只有这样 B 才借得到 A 的前缀。' },
         { at: top(-7.15, 4.55), title: 'config_fields', text: 'fields(Config) 的名字：model、max_num_batched_tokens……kvcache_block_size、num_kvcache_blocks，共 11 个（config.py:8-18）。' },
         { at: top(-7.15, 6.95), title: 'config_kwargs', text: '过筛后的字典，下一步原样交给 Config。' },
       ] },
@@ -724,7 +724,7 @@ export function deep(K, opts) {
       view: [-6.6, -7.1, 3.9, 0.35],
       state: { cfg: 1, cfgV: { [C.nb]: '5' }, cfgHot: [C.nb], mem: 3, memHot: [2], seqc: SQ1, seqHot: ['ctr'], r1: 'down', ...FNI },
       notes: [
-        { at: memAt(2), title: 'self.model_runner', text: '之后每一轮都通过它把活交给 GPU（llm_engine.py:52）。rank 1 的构造也做完了，蓝色小人躺下等命令。' },
+        { at: memAt(2), title: 'self.model_runner', text: '之后每一轮都通过它把活交给 GPU（llm_engine.py:52）。rank 1 也过了同一道 barrier，接着挂上共享内存、进 loop 等命令（model_runner.py:46-48），它的构造函数要到收到 exit 才返回。蓝色小人躺下。' },
         { at: cfgAt(C.nb), title: '-1 → 5', text: '改的就是这个 config（model_runner.py:113）；第 8 步建调度器时按它建 5 块。5 是本例【假设】：真实块数由显存算出，常是几百到几千块【推断：源码没写，按代码和显卡推的】。' },
         { at: sqAt('ctr'), title: '下一个号：1', text: '预热造了 1 条 512 个 0 的假序列，领走了 0（model_runner.py:97）。所以真请求从 1 开始编号。' },
       ] },
@@ -744,7 +744,7 @@ export function deep(K, opts) {
       state: { ...BUILT, cfgHot: [C.budget, C.nseqs, C.eos, C.bs, C.nb], memHot: [4], ...FNI },
       notes: [
         { at: memAt(4), title: 'self.scheduler', text: '里面有等待、运行两个队列（generate 时在左前方出现）和管 5 个 KV 块的 BlockManager。' },
-        { at: cfgAt(C.budget), title: '预算 512', text: '只管 prefill：一轮里排上的提示词 token 加起来不超过它（scheduler.py:32）。' },
+        { at: cfgAt(C.budget), title: '预算 512', text: '只管 prefill：一轮里 prefill 排上的 token（提示词，或被抢占后整段重算的）加起来不超过它（scheduler.py:32）。' },
         { at: cfgAt(C.nb), title: '5 块', text: 'BlockManager 按这个数建 5 个空块（块管理零件里演）。' },
       ] },
     { title: '登记退出时收工',
@@ -838,7 +838,7 @@ export function deep(K, opts) {
         { at: top(7.35, PNZ.j), title: '在哪里合', text: 'o_proj、down_proj 之后 all_reduce（linear.py:155），词表查表也 all_reduce 相加（embed_head.py:41），打分 gather（embed_head.py:64）。细节见并行线性层、词表零件。' },
       ] },
     { title: '记账：A 还没算完',
-      text: 'scheduler.postprocess 记账：A 这一轮算了 512 个，可它有 767 个，提示词还没算完。刚采的 token 是接在第 512 个后面猜的，不是接在整段提示词后面，不算数，扔掉（scheduler.py:86-87）。源码没为这种情况另走一条路：照样算打分、照样采样，记账时扔掉。A 留在等待队列排头，下一轮接着算剩下的 255 个。',
+      text: 'scheduler.postprocess 记账：A 这一轮算了 512 个，可它有 767 个，提示词还没算完。刚采的 token 是接在位置 511（从 0 数）后面猜的，不是接在整段提示词后面，不算数，扔掉（scheduler.py:86-87）。源码没为这种情况另走一条路：照样算打分、照样采样，记账时扔掉。A 留在等待队列排头，下一轮接着算剩下的 255 个。',
       code: ['nanovllm/engine/scheduler.py', 81, 88],
       view: VFM,
       state: { ...GEN, loop: { n: '第 1 轮', st: 2, v: { seqs: V1.seqs, isp: V1.isp, num: V1.num, tok: V1.tok }, tokGhost: 1 },
@@ -936,7 +936,7 @@ export function deep(K, opts) {
   return {
     group, size: [W, D], height: 1.2,
     title: '搭起引擎，再跑 258 轮',
-    intro: '你调 LLM(…) 和 llm.generate(…) 时，你的进程的主线程在 LLMEngine 里走两段：先是构造，把配置、第二个进程、ModelRunner、分词器、调度器搭起来；再是 generate 的主循环。主循环每调一次 step()（问调度器 → 交给 GPU → 记账）叫"一轮"，本例共 258 轮（怎么数出来的见第 23 步）；右边一条条讲解叫"步"，两者不是一回事。数据是全局示例：两张卡；一轮最多算 512 个 token（默认 16384，故意调小，才会出现 A 分两轮算、B 借用前缀、C 被抢占）；三条请求 A（767 个 token，最多生成 256 个）、B（530 个，3 个）、C（10 个，8 个），完成顺序 B、C、A。文中标记：【演示参数】= 为演示改过的参数；【假设】= 本例设定的数；【外部】= 不在本仓库里；【推断】= 源码没写，按代码推的。',
+    intro: '你调 LLM(…) 和 llm.generate(…) 时，你的进程的主线程在 LLMEngine 里走两段：先是构造，把配置、第二个进程、ModelRunner、分词器、调度器搭起来；再是 generate 的主循环。主循环每调一次 step()（问调度器 → 交给 GPU → 记账）叫"一轮"，本例共 258 轮（怎么数出来的见第 23 步）；右边一条条讲解叫"步"，两者不是一回事。数据是全局示例：两张卡【演示参数】；一轮最多算 512 个 token（【演示参数】，默认 16384，故意调小，让 A 分两轮算；块足够多时，B 也只有这样才借得到 A 的前缀，见第 2 步）；三条请求 A（767 个 token，最多生成 256 个）、B（530 个，3 个）、C（10 个，8 个）（3、8 是【演示参数】），【假设】都没提前采到结束符，所以完成顺序是 B、C、A。文中标记：【演示参数】= 为演示改过的参数；【假设】= 本例设定的数；【外部】= 不在本仓库里；【推断】= 源码没写，按代码推的。',
     steps, set,
   };
 }

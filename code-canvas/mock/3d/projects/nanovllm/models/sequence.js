@@ -517,7 +517,7 @@ export function deep(K, opts) {
     { title: '台面：A 的账本',
       text: '每条请求在 rank 0 上是一个 Sequence 对象，这里是请求 A 的。后排一条是类上的两个属性（所有 Sequence 共用）；下面 10 张深灰名牌是 A 的字段，值随后填进名牌右边。隔行垫一条浅灰底：同一行就是同一个字段。右边的几块台面到派活时才用。',
       code: ['nanovllm/engine/sequence.py', 14, 16],
-      view: V_LEFT,
+      view: V(-12, -6.15, -2.2, 6.1),
       state: { who: 'A', layout: 1, tix: -1 },
       notes: [
         { at: nAt('nc'), title: 'A 的字段', text: '顺序按派活时打包的 6 元组排（第 10 步会看到），不是 __init__ 里的顺序。' },
@@ -721,7 +721,7 @@ export function deep(K, opts) {
       view: V_CARD,
       state: { ...S1B, v: V770, pieces: 6, bt: [0, 1, 2, 4], hot: ['nc', 'ns', 'n', 'last'], pieceHot: [5], fn: fn4('postprocess', '算完后记账') },
       notes: [
-        { at: pcAt('A', 6, 5), title: '追加 A#3', text: '767 → 768 → 769 → 770：每轮 decode 加 1（第 5 轮停一轮）。' },
+        { at: pcAt('A', 6, 5), title: '追加 A#3', text: '767 → 768（第 2 轮 prefill 收尾）→ 769 → 770：之后每轮 decode 加 1（第 5 轮停一轮）。' },
         { at: vAt('nc'), title: '已缓存 769', text: 'decode 阶段每次记账后都比 num_tokens 少 1：最新的那个要下一轮才算。' },
       ] },
     { title: '换例子：抢占前的 C',
