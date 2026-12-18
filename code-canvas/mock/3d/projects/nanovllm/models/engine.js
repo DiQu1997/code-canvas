@@ -227,7 +227,7 @@ export default function engine(K, { w, d, color, label, sub, threads }) {
       chevCol: new T.Color(ph === 'loop' ? PAPER : STEEL),
     };
     // 离散的部分直接换：计数台的字、完成次序点
-    const showCount = ph === 'loop' || (ph === 'ready' && st.step > 0);
+    const showCount = (ph === 'loop' || ph === 'ready') && st.step > 0; // 第 1 轮开始之前没有"第 0 轮"，计数台空着
     const on = new Set();
     if (showCount) on.add(stepSilk(st.step));
     if (ph === 'loop' && st.tokens != null) on.add(tokSilk(st.tokens));

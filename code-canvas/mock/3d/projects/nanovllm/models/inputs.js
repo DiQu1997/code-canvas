@@ -210,7 +210,7 @@ export default function inputs(K, opts) {
       text: '槽号 = 块号×256 + 块内位置：新 token 的 K/V 写进缓存的哪一格。',
       ref: ['nanovllm/engine/model_runner.py', 154, 160] },
     { at: [xPlate, BH + TRAY_H + PLATE_H, R.cu.z], title: '每条序列的起止',
-      text: '相邻两数夹出每条序列的起止（q 只数新算的，k 连缓存）；decode 改记各条总长。',
+      text: '相邻两数夹出每条序列的起止：q（查询）只数这一轮新算的，k（键）连缓存里的也算。',
       ref: ['nanovllm/engine/model_runner.py', 145, 146] },
     { at: [x0 + BW * 0.75, R.bt.y, R.bt.z], title: '块表带不带',
       text: 'prefill 要读的 K 比新算的多（前缀在缓存里）才带块表；短的补 -1。',

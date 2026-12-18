@@ -13,11 +13,11 @@
 //   空着的槽底（深色）           还没写入的槽
 //   条头旁的纸牌（S/A/B/C/D）    这一块装的是谁的 token（S = A、B、D 共用的系统提示）；块换主人只清记账，
 //                              不清显存：nanovllm/engine/block_manager.py:20-23
-//   条尾的数字                   已写的槽数
+//   条尾的数字                   这块现在的主人写了几个槽（前主人留下的旧 K/V 不画）
 //   墙顶压边和条头变成线程色      这一步写入了这一块：写入只认槽号，nanovllm/layers/attention.py:21-30, 59-63
 //
 // 状态 { rank: 0|1, fill: [5 个 0..256], who: [5 个 null|'S'|'A'|'B'|'C'|'D'], write: [块号…] }
-//   fill  每块已写的槽数，夹板按比例从条头铺到这里，条尾印数字
+//   fill  这块现在的主人写了几个槽（旧 K/V 不画），夹板按比例从条头铺到这里，条尾印数字
 //   who   每块装着谁的 token，印在纸牌上；null 时是半透明的空牌
 //   write 这一轮写入的地方：块号 = 整块（墙顶压边和条头变线程色）；[块号, 起, 止] = 只这几个槽（块内位置，从 0 数，止不含），
 //         在槽条顶上压一道线程色的短条、条头也亮；[] 时都不亮
@@ -179,11 +179,11 @@ export default function kvcache(K, { w, d, color, label, threads }) {
   const legend = [
     { at: [hx0 + headW / 2, headH, rowZ(0)],
       title: '一块 256 个槽',
-      text: '槽号 = 块号 × 256 + 块内位置。5 块共 1280 个槽，块 1 是槽 256–511。',
+      text: '槽号 = 块号 × 256 + 块内位置。演示 5 块【假设】共 1280 个槽，块 1 是槽 256–511。',
       ref: ['nanovllm/engine/model_runner.py', 154, 156] },
     { at: [x1, y0 + stackH * 0.5, rowZ(1)],
       title: '28 层 × K/V',
-      text: '每块里 28 层各有一份 K 和 V；每卡存 4 个 KV 头，每块每卡 14 MiB。',
+      text: '每块里 28 层【外部】各有一份 K 和 V；每卡存 4 个 KV 头，每块每卡 14 MiB。',
       ref: ['nanovllm/engine/model_runner.py', 112, 115] },
     { at: [bx0 + badgeW / 2, badgeH, rowZ(3)],
       title: '装着谁的',

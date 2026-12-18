@@ -127,7 +127,7 @@ export default function sequence(K, { w, d, color, label, sub }) {
       text: '这条请求的全部 token：提示词加已生成的。每 256 个占一个 KV 块，刻线就是块界。',
       ref: ['nanovllm/engine/sequence.py', 55, 57] },
     { at: [segX(0), CT + TH + 0.05, ZR[1] + TZ], title: '金色：已缓存',
-      text: 'num_cached_tokens：K/V 已经写进 GPU 缓存的 token 数，这些不用再算。',
+      text: '金色 = 已算定：这一段的 K/V 已写进 GPU 缓存，不用再算（num_cached_tokens）。',
       ref: ['nanovllm/engine/scheduler.py', 84, 84] },
     { at: [segX(2), CT + CH, ZR[1] + CZ], title: '块表',
       text: 'block_table：第 i 格记着第 i 段 token 存在哪个 KV 块；几条请求可以共用同一块。',

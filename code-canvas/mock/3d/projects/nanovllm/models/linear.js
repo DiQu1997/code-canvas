@@ -165,12 +165,12 @@ export default function linear(K, { w, d, color, label, sub, threads }) {
   const att = rows[0], mlp = rows[1];
   const legend = [
     { at: [CX0 + SW * 0.25, BASE + TH, att.zc],
-      title: 'qkv 按列切',
+      title: '切输出维：qkv',
       text: '输出维切两半，每卡 2048 行：q 1024、k 512、v 512，不通信。',
       ref: ['nanovllm/layers/linear.py', 117, 125] },
     { at: [RX0 + RW * 0.55, BASE + TH, att.zc - RD / 2 + HD / 2],
-      title: '行切出部分和',
-      text: 'o_proj 每卡只拿输入维的一半 (1024×1024)，乘出来的只是部分和。',
+      title: '切输入维得部分和',
+      text: 'o_proj（注意力最后一个矩阵）切输入维：每卡只留 (1024, 1024)，乘出来只是部分和。',
       ref: ['nanovllm/layers/linear.py', 139, 140] },
     { at: [CUPX, BASE + 2 * CUP, att.zc],
       title: '两卡相加',

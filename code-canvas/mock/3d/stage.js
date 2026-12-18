@@ -302,8 +302,8 @@ function apply(animate) {
   for (const leg of legs.filter((g) => g.i >= S - 1)) {
     const path = legCurve(leg.pts), cur = leg.i === S;
     if (!path.curves.length) continue;
-    marks.add(new THREE.Mesh(new THREE.TubeGeometry(path, 48 * path.curves.length, cur ? 0.07 : 0.045, 8),
-      new THREE.MeshBasicMaterial({ color: D.threads[leg.thread].color, transparent: true, opacity: cur ? 1 : 0.3 })));
+    marks.add(new THREE.Mesh(new THREE.TubeGeometry(path, 48 * path.curves.length, cur ? 0.045 : 0.03, 8),
+      new THREE.MeshBasicMaterial({ color: D.threads[leg.thread].color, transparent: true, opacity: cur ? 0.85 : 0.22 })));
   }
   // 当前落点：抬起来一点，脚下垫一圈线程颜色的光（几个线程一起动就有几处）
   const land = steps.length ? main.land : null, lands = now.map((g) => g.land);
