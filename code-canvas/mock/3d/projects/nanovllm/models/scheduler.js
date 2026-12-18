@@ -236,3 +236,543 @@ export default function scheduler(K, { w, d, color, label, sub, threads }) {
 
   return { group, top, stand: [STAND[0] * w / 4.6, STAND[1] * d / 3.0], set, legend };
 }
+
+// ───────────────────────── 进入内部：引擎第 1–5 步，调度器的五次决定 ─────────────────────────
+//
+// 画面：左列是正在跑的函数和它的局部变量，下面是"问 BlockManager"的窗口；右边从后往前四条道：
+//   waiting（等待队列）  scheduled_seqs（这一步的名单）  running（运行队列）  取出来的序列（decode 时 popleft / pop 出来、暂时不在任何队列里）
+//   前排一块墨色结果牌（右边算的东西用它），左列底下另一块（左边的局部变量用它）
+//
+// 部件 → 源码（nanovllm/engine/scheduler.py，另注明的除外）
+//   两条队列的托盘 + 每一头的操作牌   waiting / running 都是 deque（16-17）；用到的操作：append（23、51）、popleft（50、59）、
+//                                    appendleft（79）、pop（62）、extendleft（72）。这一步用到的那块牌亮成橙色
+//   白卡                              一条 Sequence：num_tokens / num_cached_tokens / block_table（sequence.py:23, 25, 28）
+//   套环 + "seq" 名牌                 局部变量 seq：prefill 时是 waiting[0]（31），decode 时是 popleft 出来的那条（59）
+//   名单托盘上的票                    scheduled_seqs（26、52、70）；票上的数 = 那条的 num_scheduled_tokens（46、67）
+//   名单右端的金牌 + 金色外框          返回值 (scheduled_seqs, is_prefill)（55、73）
+//   左列函数牌 + 橙色小人             schedule() 跑在 rank 0 进程的主线程（llm_engine.py:50）
+//   左列一行行深灰名牌 + 值格          num_batched_tokens（27）、remaining（32）、num_cached_blocks（36）、num_tokens（39、41）；
+//                                    预算 self.max_num_batched_tokens = 512（12；演示参数，config.py:9 默认 16384）
+//   BlockManager 窗口                 can_allocate / allocate / can_append / may_append 的问与答（36、45、60、69）——块账本身在 BlockManager 场景
+//
+// 颜色按 model-spec 第十一节。数据：story.md 第 7.4、7.6 节（A 767、B 530、C 10，预算 512，5 块），一个数都没改。
+export function deep(K, opts) {
+  const THREE = K.THREE, group = new THREE.Group();
+  const color = opts.color, CALL = opts.threads.caller, INK = K.INK;
+  const LGREY = '#e9ecef', GREY = '#ced4da', DGREY = '#868e96', NAME = '#495057', GOLD = '#e0b34a';
+  const PADC = '#f1f3f5', TRAYC = '#dee2e6', FNC = K.shade(color, 1.78);
+
+  // ── 尺寸
+  const W = 21.4, D = 15, FT = 0.12, PT = FT + 0.04, TT = PT + 0.05;      // 地板；台面顶；托盘顶
+  const LX = -7.3, LW = 6.6, LNX = -8.6, LVX = -5.35;                    // 左列：中心、宽；变量名牌、值格
+  const QX0 = -3.6, QX1 = 10.5, QCX = (QX0 + QX1) / 2, QW = QX1 - QX0;   // 右边四条道
+  const OLX = -2.3, ORX = 9.2, OPW = 2.45;                             // 左端 / 右端的操作牌
+  const CW = 2.7, CD = 2.0, SP = 2.95, sx = (i) => 0.5 + SP * i, SLX = sx(1), SLW = 8.6;   // 卡片和三个槽位
+  const WHZ = -7.0, WZ = -5.55, SHZ = -3.5, SZ = -2.25, RHZ = -0.95, RZ = 0.5, LZ = 3.45, MZ = 6.2;
+  const FNZ = -6.92, CNZ = -6.05, rowZ = (k) => -5.15 + 0.85 * k, CLZ = -1.15;
+  const BHZ = 0.42, BQZ = 1.62, BAZ = 4.0;
+
+  const put = (parent, obj, x, y, z) => { parent.add(K.at(obj, x, y, z)); return obj; };
+  const vis = (o, s) => { o.visible = s > 0.02; o.scale.setScalar(Math.max(s, 0.001)); };
+  const noShadow = (g) => { g.traverse((o) => { o.castShadow = false; }); return g; };
+  function dashRect(w, d, col, t = 0.06) {
+    const g = new THREE.Group(), DL = 0.24, GAP = 0.14;
+    const side = (len, horiz, off) => {
+      const n = Math.max(1, Math.round((len + GAP) / (DL + GAP))), step = len / n;
+      for (let i = 0; i < n; i++) {
+        const c = -len / 2 + (i + 0.5) * step, l = step - GAP;
+        const m = K.box(horiz ? l : t, 0.03, horiz ? t : l, col, 0.01, { edges: false });
+        g.add(horiz ? K.at(m, c, 0, off) : K.at(m, off, 0, c));
+      }
+    };
+    side(w, true, -d / 2); side(w, true, d / 2); side(d, false, -w / 2); side(d, false, w / 2);
+    return noShadow(g);
+  }
+  // 一块印着字的平板，原点在底面中心；lines 多于一行时各占一等份
+  function plate(lines, w, d, col, o = {}) {
+    const g = new THREE.Group(), h = o.h ?? 0.08, ink = o.ink || K.inkOn(col);
+    lines = [].concat(lines);
+    const n = lines.length;
+    const base = K.box(w, h, d, col, o.r ?? 0.05, o.opacity ? { opacity: o.opacity } : undefined);
+    g.add(base);
+    if (o.dash) g.add(K.at(dashRect(w - 0.08, d - 0.08, o.dash), 0, h + 0.005, 0));
+    lines.forEach((t, i) => g.add(K.at(K.silk(t, w - 0.14, (d - 0.06) / n, { ink, bold: o.bold }), 0, h + 0.012, (i - (n - 1) / 2) * (d - 0.06) / n)));
+    g.userData.tint = base;
+    return noShadow(g);
+  }
+  const cell = (t, w, col, d = 0.72) => plate(t, w, d, col, { h: 0.1 });
+  // 金牌（算定的值）：底下垫一圈墨色描边，免得和主色的淡琥珀混
+  function gold(lines, w, d) {
+    const g = new THREE.Group();
+    g.add(K.box(w + 0.12, 0.08, d + 0.12, INK, 0.07));
+    g.add(K.at(plate(lines, w, d, GOLD, { h: 0.1 }), 0, 0.04, 0));
+    return noShadow(g);
+  }
+  // 套环：垫在下面、四边露出来的一块薄板。userData.tint = 要改色的那块
+  function ring(w, d, h = 0.05) {
+    const g = new THREE.Group(), m = K.box(w, h, d, GREY, 0.1);
+    g.add(m); g.userData.tint = m;
+    return noShadow(g);
+  }
+  function arrow(len, col) {
+    const g = new THREE.Group(), sg = new THREE.BoxGeometry(0.075, 0.075, Math.max(len - 0.28, 0.01)), hg = new THREE.ConeGeometry(0.15, 0.3, 14);
+    sg.translate(0, 0, (len - 0.28) / 2);
+    hg.rotateX(Math.PI / 2); hg.translate(0, 0, len - 0.15);
+    g.add(K.solid(sg, col, { edges: false }), K.solid(hg, col, { edges: false }));
+    return noShadow(g);
+  }
+  function person() {
+    const g = new THREE.Group();
+    g.add(K.cyl(0.3, 0.66, CALL, { rTop: 0.14, seg: 20, edges: false }));
+    g.add(K.at(K.solid(new THREE.SphereGeometry(0.22, 20, 14), CALL, { edges: false }), 0, 0.85, 0));
+    return g;
+  }
+  // 一条序列的白卡：三行 —— 名字和 token 数 / 已缓存 / 块表。哪一行这一步被读写，就在那一行底下垫一条橙色
+  const LD = (CD - 0.1) / 3, lz = (k) => (k - 1) * LD;
+  function makeCard() {
+    const g = new THREE.Group(), base = K.box(CW, 0.12, CD, PAPER, 0.07);
+    g.add(base);
+    const strips = [0, 1, 2].map((k) => put(g, K.box(CW - 0.14, 0.02, LD - 0.06, CALL, 0.03, { edges: false }), 0, 0.12, lz(k)));
+    g.userData = { tint: base, strips, lines: [new Map(), new Map(), new Map()] };
+    return noShadow(g);
+  }
+  function updCard(g, texts, hot) {
+    const u = g.userData;
+    texts.forEach((t, k) => {
+      u.strips[k].visible = hot.includes(k);
+      for (const [s, m] of u.lines[k]) m.visible = s === t;
+      if (!u.lines[k].has(t)) {
+        const m = K.at(K.silk(t, CW - 0.18, LD - 0.02, { ink: INK, bold: k === 0 }), 0, 0.152, lz(k));
+        g.add(m); u.lines[k].set(t, m);
+      }
+    });
+  }
+  const cardText = (id, [n, c, bt]) => [`${id} · ${n} 个`, `已缓存 ${c}`, `块表 ${bt === '[]' ? '[ ]' : bt}`];
+
+  // ── 常驻：地板、台面、两条队列（托盘、名牌、两头的操作牌）
+  group.add(K.box(W, FT, D, K.shade(color, 1.88), 0.2));
+  for (const [x0, x1, z0, z1] of [[-10.6, -3.95, -7.4, -0.1], [-10.6, -3.95, 0.0, 7.4], [-3.75, 10.6, -7.4, 2.3], [-3.75, 10.6, 2.4, 7.4]]) {
+    put(group, noShadow(K.box(x1 - x0, PT - FT, z1 - z0, PADC, 0.12)), (x0 + x1) / 2, FT, (z0 + z1) / 2);
+  }
+  for (const [z, name] of [[WZ, 'waiting · 等待队列（deque，两头都能进出）'], [RZ, 'running · 运行队列（deque）']]) {
+    put(group, noShadow(K.box(QW, TT - PT, 2.2, TRAYC, 0.1)), QCX, PT, z);
+    put(group, plate(name, SLW, 0.5, NAME), SLX, PT, z === WZ ? WHZ : RHZ);
+  }
+  const OPS = {
+    'w.popleft': ['← popleft', OLX, WZ - 0.5], 'w.appendleft': ['appendleft →', OLX, WZ + 0.5], 'w.append': ['← append', ORX, WZ],
+    'r.popleft': ['← popleft', OLX, RZ - 0.5], 'r.extendleft': ['extendleft →', OLX, RZ + 0.5],
+    'r.append': ['← append', ORX, RZ - 0.5], 'r.pop': ['pop →', ORX, RZ + 0.5],
+  };
+
+  // ── 数据（story.md 第 7.6 节）：每条 [num_tokens, num_cached_tokens, block_table]
+  const C0 = { A: [767, 0, '[]'], B: [530, 0, '[]'], C: [10, 0, '[]'] };
+  const C1 = { ...C0, A: [767, 0, '[0,1,2]'] };                                       // 第 1 步 allocate(A) 之后
+  const C2 = { ...C0, A: [767, 512, '[0,1,2]'] };                                     // 第 1 步记账之后
+  const C2B = { ...C2, B: [530, 512, '[0,1,3]'] }, C2C = { ...C2B, C: [10, 0, '[4]'] };
+  const C3 = { A: [768, 767, '[0,1,2]'], B: [531, 530, '[0,1,3]'], C: [11, 10, '[4]'] };   // 第 2 步记账之后
+  const C4 = { A: [769, 768, '[0,1,2]'], B: [532, 531, '[0,1,3]'], C: [12, 11, '[4]'] };   // 第 3 步记账之后
+  const C4P = { ...C4, C: [12, 0, '[]'] }, C4A = { ...C4P, A: [769, 768, '[0,1,2,4]'] };
+  const C5 = { ...C4P, A: [770, 769, '[0,1,2,4]'] }, C5C = { ...C5, C: [12, 0, '[3]'] };
+
+  // ── 状态 → 画面。会变的东西都是"条目"：按名字建一次，之后只改显隐、位置、颜色（卡片还会换字）
+  // 状态字段（都可省）：
+  //   fn '…'               左列的函数牌 + 小人
+  //   W / R [名字…]         两条队列里各排着谁（从左往右）    L [[名字, 槽位]…]  取出来、暂时不在队列里的序列
+  //   c { 名字: [n, 已缓存, 块表] }    ch { 名字: [行…] }  卡片上这一步读写的行     hotCards [名字]  这一步挪的卡（套环变橙）
+  //   ghost [[名字, 槽位]]  运行队列里已经被删掉的序列（半透明 + 虚线边）
+  //   seq 名字 / seqHot     局部变量 seq 指着哪张卡（套环 + 名牌；这一步挪了它就变橙）
+  //   ops [..]             这一步用到的队列操作
+  //   S [[名字, 个数]…] / sHot [下标…] / sRing  名单和票；sRing = 这一步读 / 建了这张空名单    ret 'True' | 'False'  返回了
+  //   loc { nbt, rem, ncb, nt: [值, 橙] }   左列的局部变量     calcL / calcM [行…]  墨色结果牌
+  //   bm { q: [行…], a: [行…] }   BlockManager 窗口：问什么、答什么     banner 'hypo'
+  function build(s, want) {
+    const c = s.c || C0, ch = s.ch || {};
+    const pos = {};
+    (s.W || []).forEach((id, i) => (pos[id] = [sx(i), TT, WZ]));
+    (s.R || []).forEach((id, i) => (pos[id] = [sx(i), TT, RZ]));
+    (s.L || []).forEach(([id, i]) => (pos[id] = [sx(i), PT, LZ]));
+    for (const id of Object.keys(pos)) {
+      const p = pos[id];
+      want('card' + id, makeCard, [p[0], p[1] + 0.05, p[2]], { upd: (g) => updCard(g, cardText(id, c[id]), ch[id] || []) });
+    }
+    (s.ghost || []).forEach(([id, i]) => want('ghost' + id, () => plate([id + ' · 已结束', '移出运行队列'], CW, CD, LGREY, { h: 0.08, opacity: 0.45, dash: DGREY }), [sx(i), TT, RZ]));
+    if (s.seq && pos[s.seq]) {
+      const p = pos[s.seq];
+      want('seqring', () => ring(CW + 0.2, CD + 0.2), p, { col: s.seqHot ? CALL : GREY });
+      want('seqtag', () => plate('seq', 1.3, 0.55, NAME), [p[0] - CW / 2 + 0.65, p[1], p[2] + CD / 2 + 0.42]);
+    }
+    (s.hotCards || []).forEach((id) => want('hring' + id, () => ring(CW + 0.2, CD + 0.2), pos[id], { col: CALL }));
+    const lit = new Set(s.ops || []);
+    for (const [k, [t, x, z]] of Object.entries(OPS)) {
+      const on = lit.has(k);
+      want(`op|${k}|${on ? 1 : 0}`, () => plate(t, OPW, 0.88, on ? CALL : PAPER, { h: 0.06 }), [x, TT, z]);
+    }
+    // 名单
+    if (s.S) {
+      want('srow', () => {
+        const g = new THREE.Group();
+        put(g, K.box(QW, TT - PT, 1.8, TRAYC, 0.1), QCX, PT, SZ);
+        put(g, plate(['scheduled', '_seqs'], OPW, 1.5, NAME), OLX, TT, SZ);
+        put(g, K.silk('票：哪一条 + 这一步算几个（num_scheduled_tokens）', SLW, 0.58, { ink: NAME }), SLX, PT + 0.012, SHZ);
+        return noShadow(g);
+      }, [0, 0, 0]);
+      if (s.sRing) want('sring', () => ring(QW + 0.3, 2.1, 0.03), [QCX, PT, SZ], { col: CALL });
+      const sh = new Set(s.sHot || []);
+      s.S.forEach(([id, n], i) => want(`tik${i}|${id}|${n}|${sh.has(i) ? 1 : 0}`, () => plate([id, `算 ${n} 个`], CW, 1.5, sh.has(i) ? CALL : PAPER, { h: 0.1 }), [sx(i), TT, SZ]));
+      if (s.ret) {
+        want('retring', () => ring(QW + 0.3, 2.1, 0.03), [QCX, PT, SZ], { col: GOLD });
+        want('ret|' + s.ret, () => gold(['is_prefill', '= ' + s.ret], OPW - 0.1, 1.55), [ORX, TT, SZ]);
+      }
+    }
+    // 取出来的序列那条道
+    if (s.L) want('limbo', () => {
+      const g = new THREE.Group();
+      put(g, K.box(QW, 0.02, 2.3, LGREY, 0.1, { edges: false }), QCX, PT, LZ);
+      put(g, K.silk('从队列里', OPW, 0.6, { ink: NAME }), OLX, PT + 0.03, LZ - 0.35);
+      put(g, K.silk('取出来的', OPW, 0.6, { ink: NAME }), OLX, PT + 0.03, LZ + 0.35);
+      return noShadow(g);
+    }, [0, 0, 0]);
+    // 左列：函数牌 + 小人、局部变量
+    if (s.fn) {
+      want('fn|' + s.fn, () => plate(s.fn, 5.5, 0.75, FNC), [-6.85, PT, FNZ]);
+      want('man', person, [-10.05, PT, FNZ]);
+    }
+    if (s.loc) {
+      want('const', () => plate('self.max_num_batched_tokens = 512', LW, 0.6, LGREY, { ink: INK }), [LX, PT, CNZ]);
+      [['nbt', 'num_batched_tokens'], ['rem', 'remaining'], ['ncb', 'num_cached_blocks'], ['nt', 'num_tokens']].forEach(([k, name], i) => {
+        const v = s.loc[k];
+        if (!v) return;
+        want('lt' + k, () => plate(name, 3.9, 0.72, NAME), [LNX, PT, rowZ(i)]);
+        want(`lv${k}|${v[0]}|${v[1] ? 1 : 0}`, () => cell(v[0], 2.3, v[1] ? CALL : PAPER), [LVX, PT, rowZ(i)]);
+      });
+    }
+    if (s.calcL) want('calcL|' + s.calcL.join('|'), () => plate(s.calcL, LW, 1.8, INK), [LX, PT, CLZ]);
+    if (s.calcM) want('calcM|' + s.calcM.join('|'), () => plate(s.calcM, 7.9, 1.7, INK), [0.4, PT, MZ]);
+    // BlockManager 窗口
+    if (s.bm) {
+      want('bmhead', () => plate('问 BlockManager', LW, 0.55, NAME), [LX, PT, BHZ]);
+      want('bmq|' + s.bm.q.join('|'), () => plate(s.bm.q, LW - 0.3, 1.5, PAPER), [LX, PT, BQZ]);
+      want('bmarr', () => arrow(0.66, INK), [LX, PT + 0.06, 2.42]);
+      want('bma|' + s.bm.a.join('|'), () => gold(s.bm.a, LW - 0.3, 1.8), [LX, PT, BAZ]);
+    }
+    if (s.banner === 'hypo') {
+      want('hypoB', () => { const g = new THREE.Group(); g.add(K.box(5.4, 0.06, 1.75, INK, 0.08)); g.add(K.at(plate(['假设：第 4 步时运行队列', '的顺序是 [B, C, A]'], 5.25, 1.6, PAPER, { h: 0.06, dash: INK }), 0, 0.06, 0)); return noShadow(g); }, [7.65, PT, MZ]);
+      want('hypoF', () => dashRect(W - 0.25, D - 0.25, INK, 0.1), [0, PT + 0.01, 0]);
+    }
+  }
+
+  const items = new Map();
+  function place(it) { it.obj.position.set(it.p[0], it.p[1], it.p[2]); vis(it.obj, it.s); }
+  let gen = 0;
+  function set(state, animate) {
+    const wanted = new Map();
+    build(state || {}, (key, make, p, o = {}) => wanted.set(key, { make, p, ...o }));
+    for (const [key, w] of wanted) if (!items.has(key)) {
+      const it = { obj: w.make(), s: 0, p: w.p.slice(), col: null };
+      group.add(it.obj);
+      items.set(key, it);
+      place(it);
+    }
+    const plan = [];
+    for (const [key, it] of items) {
+      const w = wanted.get(key);
+      if (w && w.col && it.col !== w.col) { it.col = w.col; K.paint(it.obj.userData.tint, w.col); }
+      if (w && w.upd) w.upd(it.obj);
+      const s1 = w ? 1 : 0, p1 = w ? w.p : it.p;
+      plan.push({ it, s0: it.s, s1, p0: it.s < 0.02 ? p1 : it.p.slice(), p1 });
+    }
+    const step = (k) => { for (const q of plan) { q.it.s = q.s0 + (q.s1 - q.s0) * k; q.it.p = q.p0.map((v, j) => v + (q.p1[j] - v) * k); place(q.it); } };
+    const me = ++gen;
+    if (!animate) return step(1);
+    K.tween(480, (k) => { if (me === gen) step(k); });
+  }
+
+  // ── 标注锚点、镜头
+  const top = (x, z, dy = 0.15) => [x, PT + dy, z];
+  const cardAt = (row, i, line = 0) => top(sx(i) - 0.3, { w: WZ, r: RZ, l: LZ }[row] + lz(line), 0.3);
+  const tikAt = (i) => top(sx(i), SZ, 0.2), rowAt = (k) => top(LVX, rowZ(k), 0.2), opAt = (k) => top(OPS[k][1], OPS[k][2], 0.12);
+  const calcLAt = top(LX, CLZ), calcMAt = top(0.4, MZ), bmAt = top(LX, BAZ, 0.25), bmQAt = top(LX, BQZ), retAt = top(ORX, SZ, 0.25), fnAt = top(-6.85, FNZ);
+  const V_QL = [-10.6, -7.4, 2.0, -0.1], V_L = [-10.6, -7.4, -3.9, -0.1], V_LBM = [-10.6, -5.6, -3.9, 5.0], V_BMW = [-10.6, -6.7, 2.0, 5.0], V_LS = [-10.6, -5.6, 1.6, -0.2];
+  const V_Q = [-3.8, -7.35, 10.7, 2.3], V_SW = [-3.8, -7.35, 10.7, -1.2], V_RL = [-3.8, -3.3, 10.7, 7.1], V_DEC = [-3.8, -3.3, 10.7, 5.1], V_DL = [-10.6, -3.3, 2.0, 5.0], V_RM = [-3.8, -1.4, 10.7, 7.1];
+
+  // ── 每一步的底子
+  const FN = (k) => `schedule() · engine 第 ${k} 步`;
+  const ABC = ['A', 'B', 'C'];
+  const P1 = { fn: FN(1), W: ABC, c: C1, seq: 'A' };                                   // 第 1 步分完块之后
+  const P2 = { fn: FN(2), c: C2 };
+  const D3 = { fn: FN(3), W: [], c: C3, loc: { nbt: ['0'] } };
+  const D4 = { fn: FN(4), c: C4, loc: { nbt: ['0'] } };
+
+  const steps = [
+    { title: '开场：三条请求排队',
+      text: '建 LLMEngine 时建好调度器，它有两条双端队列（deque，左右两头都能进出）：waiting 放等着做 prefill（把提示词整段算一遍）的序列，running 放已经在逐个出 token（decode）的序列。generate 把 A（767 个 token）、B（530 个）、C（10 个）依次 add：append 接在等待队列右边，所以排头（最左）是 A。白卡上是这条序列有几个 token、已缓存几个（它们的 K/V 已经算好、存在显存的 KV 块里）、块表（存它 K/V 的那几块的块号）。',
+      code: ['nanovllm/engine/scheduler.py', 16, 23],
+      view: V_Q,
+      state: { W: ABC, c: C0, ops: ['w.append'], hotCards: ABC },
+      notes: [
+        { at: opAt('w.append'), title: '新请求从右边进', text: 'add 就是 waiting.append(seq)（第 23 行）。A、B、C 按这个顺序加进来。' },
+        { at: cardAt('w', 0), title: '排头在左边', text: '调度时从 waiting[0] 看起，也就是最左边的 A。' },
+        { at: opAt('r.pop'), title: '两头的操作牌', text: '每一头标着源码里对这一头用到的操作；这一步用到的亮成橙色。' },
+      ] },
+    { title: '第 1 步：schedule() 开张',
+      text: '引擎每一步开头，LLMEngine.step 先调 schedule()（llm_engine.py:50），问"这一步让谁算、各算几个"。两个局部变量：scheduled_seqs 是这一步挑中的序列，先是空列表；num_batched_tokens 是这一步已经排了几个 token，先是 0。预算 max_num_batched_tokens = 512：一步最多算这么多个 token（演示参数，默认 16384，config.py:9）。',
+      code: ['nanovllm/engine/scheduler.py', 25, 27],
+      view: V_QL,
+      state: { fn: FN(1), W: ABC, c: C0, loc: { nbt: ['0', 1] }, S: [], sRing: 1 },
+      notes: [
+        { at: fnAt, title: '谁在跑', text: 'rank 0 进程的主线程（调 generate 的那个线程）在跑 schedule()。' },
+        { at: rowAt(0), title: 'num_batched_tokens = 0', text: '这一步已经排了几个 token。' },
+        { at: tikAt(0), title: '空名单', text: 'scheduled_seqs = []：挑中的序列会一张张票似的排在这里。' },
+      ] },
+    { title: '看排头 A：剩 512',
+      text: 'while 的条件：等待队列不空，名单还不到 max_num_seqs 条（默认 512），进循环。seq = waiting[0]：只看排头，不把它取出来。remaining = 预算 512 − 已排的 0 = 512，不是 0，往下走。',
+      code: ['nanovllm/engine/scheduler.py', 30, 34],
+      view: V_QL,
+      state: { fn: FN(1), W: ABC, c: C0, seq: 'A', seqHot: 1, loc: { nbt: ['0'], rem: ['512', 1] }, S: [], calcL: ['remaining = 512 − 0 = 512', '不是 0 → 往下走'] },
+      notes: [
+        { at: cardAt('w', 0), title: 'seq = waiting[0]', text: '只是指着排头，A 还在等待队列里。' },
+        { at: rowAt(1), title: 'remaining = 512', text: '这一步还能排几个 token。' },
+        { at: calcLAt, title: '计算结果', text: '等于 0 就 break（第 33-34 行），这次不是。' },
+      ] },
+    { title: '命中 0 块，要算 767 个',
+      text: 'A 的块表是空的（还没分过块），先问 BlockManager.can_allocate(A)：开头有几块能直接用缓存里现成的 K/V（前缀缓存），剩下要的新块够不够。哈希表还是空的，命中 0 块；A 要 3 块、空闲 5 块，够，返回 0。块不够时返回 -1，这里就 break，这一步的 prefill 到此为止。接着 num_tokens = 767 − 0 × 256 = 767：命中的块不用再算，其余都要算。BlockManager 怎么判断，在它自己的场景里演。',
+      code: ['nanovllm/engine/scheduler.py', 35, 39],
+      view: V_LBM,
+      state: { fn: FN(1), W: ABC, c: C0, seq: 'A', loc: { nbt: ['0'], rem: ['512'], ncb: ['0', 1], nt: ['767', 1] }, S: [],
+        bm: { q: ['A 的块表是空的 → 问', 'can_allocate(A)'], a: ['返回 0', '开头命中 0 块 · 空闲块够'] } },
+      notes: [
+        { at: bmAt, title: '拿回的答案', text: 'num_cached_blocks = 0：A 开头没有能直接用的块。金色 = 算定的值。' },
+        { at: rowAt(2), title: 'num_cached_blocks = 0', text: '答案存进这个局部变量。' },
+        { at: rowAt(3), title: 'num_tokens = 767', text: '767 − 0 × 256：每块 256 个 token，命中几块就少算几块。' },
+      ] },
+    { title: '算不完，但它是第一条',
+      text: '剩下的预算 512 比 A 要算的 767 少，这一步算不完它。但第 42 行还要求名单里已经有人才 break：名单是空的，A 是这一批的第一条，放行——先算一部分，下一步接着算，这叫切块（chunked prefill）。源码注释写明只有第一条能被切；名单里已经有人时，这里就 break，后面的等下一步。',
+      code: ['nanovllm/engine/scheduler.py', 42, 43],
+      view: V_LS,
+      state: { fn: FN(1), W: ABC, c: C0, seq: 'A', loc: { nbt: ['0'], rem: ['512', 1], ncb: ['0'], nt: ['767', 1] }, S: [], sRing: 1,
+        calcL: ['512 < 767 → 真；名单是空的 → 假', '两个都真才 break → 放行，切块'] },
+      notes: [
+        { at: calcLAt, title: '比较结果', text: 'remaining < num_tokens 且 scheduled_seqs 不空，才 break。' },
+        { at: tikAt(0), title: '名单还空', text: '所以 A 可以被切开。B、C 就算轮到，也不能切。' },
+      ] },
+    { title: '一次给足 3 块',
+      text: 'A 的块表还空，调 allocate(A, 0)：BlockManager 按 A 的全长 767 个 token 一次给足 3 块（767 ÷ 256 向上取整），不是按这一步要算的 512 个。A 的块表变成 [0, 1, 2]。',
+      code: ['nanovllm/engine/scheduler.py', 44, 45],
+      view: V_BMW,
+      state: { fn: FN(1), W: ABC, c: C1, ch: { A: [2] }, seq: 'A', loc: { nbt: ['0'], rem: ['512'], ncb: ['0'], nt: ['767'] }, S: [],
+        bm: { q: ['A 的块表还是空的 →', 'allocate(A, 0)'], a: ['A 的块表 = [0, 1, 2]', '按全长 767 一次给 3 块'] } },
+      notes: [
+        { at: cardAt('w', 0, 2), title: '块表 [0, 1, 2]', text: '橙色 = 这一步写的那一行。' },
+        { at: bmAt, title: '按全长给', text: '下一步接着算的 255 个，块已经备好了。' },
+      ] },
+    { title: '这一步只算 512 个',
+      text: 'num_scheduled_tokens = min(num_tokens, remaining) = min(767, 512) = 512：A 这一步算 512 个，剩下 255 个下一步再算。这个数记在 A 身上（seq.num_scheduled_tokens），打包输入时按它取 token（model_runner.py:140）。num_batched_tokens = 0 + 512 = 512。',
+      code: ['nanovllm/engine/scheduler.py', 46, 47],
+      view: V_L,
+      state: { fn: FN(1), W: ABC, c: C1, seq: 'A', loc: { nbt: ['512', 1], rem: ['512'], ncb: ['0'], nt: ['767'] }, S: [],
+        calcL: ['A.num_scheduled_tokens', '= min(767, 512) = 512', 'num_batched_tokens = 0 + 512'] },
+      notes: [
+        { at: calcLAt, title: '取小的那个', text: '要算的和剩下的预算，哪个小就算几个。' },
+        { at: rowAt(0), title: 'num_batched_tokens = 512', text: '预算用光了。' },
+      ] },
+    { title: '没算完：留在排头',
+      text: '已缓存 0 + 这一步 512 = 512，不等于 767：A 的 prompt 还没算完，不出等待队列（不 popleft），状态还是 WAITING。但它进了这一步的名单：scheduled_seqs = [A]，票上记着 512。',
+      code: ['nanovllm/engine/scheduler.py', 48, 52],
+      view: V_QL,
+      state: { ...P1, loc: { nbt: ['512'], rem: ['512'], ncb: ['0'], nt: ['767'] }, S: [['A', 512]], sHot: [0],
+        calcL: ['已缓存 0 + 512 = 512 ≠ 767', '→ 不出等待队列，只进名单'] },
+      notes: [
+        { at: tikAt(0), title: '名单 [A]', text: '票上的 512 就是 A.num_scheduled_tokens。' },
+        { at: cardAt('w', 0), title: 'A 还在排头', text: '只有这一步把 prompt 算完的才移进运行队列（第 48-51 行）。' },
+      ] },
+    { title: '排头还是 A：剩 0，停',
+      text: '回到 while：A 没出队，排头还是它。remaining = 512 − 512 = 0，break。B、C 这一步连看都没被看到。',
+      code: ['nanovllm/engine/scheduler.py', 30, 34],
+      view: V_QL,
+      state: { ...P1, seqHot: 1, loc: { nbt: ['512'], rem: ['0', 1], ncb: ['0'], nt: ['767'] }, S: [['A', 512]],
+        calcL: ['remaining = 512 − 512 = 0', '= 0 → break'] },
+      notes: [
+        { at: rowAt(1), title: 'remaining = 0', text: '预算一个都不剩。' },
+        { at: cardAt('w', 1), title: 'B、C 没机会', text: '它们排在 A 后面，这一步轮不到。' },
+      ] },
+    { title: '返回 ([A], True)',
+      text: '名单不空，直接返回 (scheduled_seqs, True)：True 表示这是一个 prefill 批。后面 decode 那一段（第 57 行起）这一步根本不走：只要排上了 prefill，这一步就不做 decode。引擎把 A 的前 512 个 token 交给 GPU 去算。',
+      code: ['nanovllm/engine/scheduler.py', 54, 55],
+      view: V_SW,
+      state: { ...P1, loc: { nbt: ['512'], rem: ['0'], ncb: ['0'], nt: ['767'] }, S: [['A', 512]], ret: 'True' },
+      notes: [
+        { at: retAt, title: 'is_prefill = True', text: '金框里的名单和这块金牌，就是返回值。' },
+        { at: tikAt(0), title: '这一步只有 A', text: '一条吃满 512 的预算。' },
+      ] },
+    { title: '第 2 步：A 只剩 255 个',
+      text: '第 1 步算完记账（postprocess，第 84-87 行）：A 的已缓存 0 → 512，这一步采出的 token 扔掉，因为 prompt 还没算完。引擎第 2 步，schedule() 从头来：名单空、累计 0。排头还是 A，remaining = 512。A 已经有块表，不再问 BlockManager，走 else：num_tokens = 767 − 已缓存 512 = 255。',
+      code: ['nanovllm/engine/scheduler.py', 40, 41],
+      view: V_QL,
+      state: { ...P2, W: ABC, ch: { A: [1, 2] }, seq: 'A', seqHot: 1, loc: { nbt: ['0'], rem: ['512'], nt: ['255', 1] }, S: [],
+        calcL: ['A 有块表 → 不问 BlockManager', 'num_tokens = 767 − 512 = 255'] },
+      notes: [
+        { at: cardAt('w', 0, 1), title: '已缓存 512', text: '第 1 步算完的 512 个，K/V 已经在块 0、1 里。' },
+        { at: calcLAt, title: '只算剩下的', text: '有块表说明已经分过块：直接用已缓存数扣。' },
+      ] },
+    { title: 'A 算完：进运行队列',
+      text: '255 ≤ 512，不用切。num_scheduled_tokens = min(255, 512) = 255。已缓存 512 + 255 = 767，A 的 prompt 这一步就算完了：状态改成 RUNNING，从等待队列左边 popleft 出来，append 接到运行队列右边。它也进名单，票上记 255。',
+      code: ['nanovllm/engine/scheduler.py', 46, 51],
+      view: V_Q,
+      state: { ...P2, W: ['B', 'C'], R: ['A'], seq: 'A', seqHot: 1, ops: ['w.popleft', 'r.append'], S: [['A', 255]], sHot: [0],
+        loc: { nbt: ['255'], rem: ['512'], nt: ['255'] } },
+      notes: [
+        { at: opAt('w.popleft'), title: '从左边出等待', text: 'waiting.popleft()：出来的正是排头 A。' },
+        { at: opAt('r.append'), title: '从右边进运行', text: 'running.append(seq)：运行队列原来是空的。' },
+        { at: tikAt(0), title: '票上 255', text: 'A 的 prompt 只剩这么多。' },
+      ] },
+    { title: 'B：剩 257，命中 2 块',
+      text: '回到循环，排头变成 B。remaining = 512 − 255 = 257。B 没有块表，问 can_allocate(B)：B 开头 512 个 token 和 A 的一模一样（同一段系统提示），A 第 1 步算完后这两块已经登记进前缀缓存，命中 2 块；空闲块也够 B 再要的 1 块，返回 2。',
+      code: ['nanovllm/engine/scheduler.py', 31, 38],
+      view: V_BMW,
+      state: { ...P2, W: ['B', 'C'], R: ['A'], seq: 'B', seqHot: 1, S: [['A', 255]], loc: { nbt: ['255'], rem: ['257', 1], ncb: ['2', 1], nt: ['255'] },
+        bm: { q: ['B 的块表是空的 → 问', 'can_allocate(B)'], a: ['返回 2', '开头 2 块命中 A 算好的'] } },
+      notes: [
+        { at: rowAt(1), title: 'remaining = 257', text: '512 − 已排的 255。' },
+        { at: bmAt, title: '命中 2 块', text: 'B 开头 512 个 token 的 K/V，第 1 步替 A 算好了。' },
+        { at: rowAt(3), title: '还是上一轮的值', text: 'num_tokens 还留着 A 那一轮的 255，下一步才重算。' },
+      ] },
+    { title: 'B 只算 18 个',
+      text: 'num_tokens = 530 − 2 × 256 = 18：命中的 512 个不用再算。18 ≤ 257，放行；allocate(B, 2) 让 B 和 A 共用块 0、1，再给一块新的 3：B 的块表 [0, 1, 3]、已缓存 512。这一步算 18 个；512 + 18 = 530 算完，和 A 一样转 RUNNING：出等待、进运行、进名单。',
+      code: ['nanovllm/engine/scheduler.py', 39, 52],
+      view: V_Q,
+      state: { ...P2, c: C2B, W: ['C'], R: ['A', 'B'], ch: { B: [1, 2] }, seq: 'B', seqHot: 1, ops: ['w.popleft', 'r.append'], S: [['A', 255], ['B', 18]], sHot: [1] },
+      notes: [
+        { at: cardAt('r', 1, 2), title: '块表 [0, 1, 3]', text: '块 0、1 和 A 共用，只有块 3 是新的。' },
+        { at: tikAt(1), title: '票上 18', text: '530 − 512：只算 B 自己的问题那 18 个 token。' },
+      ] },
+    { title: 'C 也排上，返回',
+      text: '排头变成 C：remaining = 512 − 273 = 239；can_allocate(C) 返回 0（C 只有 1 块，没有能命中的），num_tokens = 10 ≤ 239，allocate 给块 4，算 10 个，算完进运行队列。等待队列空了，while 条件不成立，循环结束；名单不空 → 返回 ([A, B, C], True)。这一步一共 255 + 18 + 10 = 283 个 token。',
+      code: ['nanovllm/engine/scheduler.py', 44, 55],
+      view: V_Q,
+      state: { ...P2, c: C2C, W: [], R: ABC, ch: { C: [2] }, seq: 'C', seqHot: 1, ops: ['w.popleft', 'r.append'], S: [['A', 255], ['B', 18], ['C', 10]], sHot: [2], ret: 'True' },
+      notes: [
+        { at: cardAt('r', 2, 2), title: 'C 拿到块 4', text: '空闲块用光了：5 块全被 A、B、C 占着。' },
+        { at: retAt, title: '又是 prefill 批', text: '三条一起算，一共 283 个 token。' },
+      ] },
+    { title: '第 3 步：decode，取出 A',
+      text: '第 2 步算完记账：三条各接上一个新 token，A 768 个、B 531 个、C 11 个，prompt 都算完了。引擎第 3 步：等待队列空，prefill 的 while 一轮都不进；名单空，不返回，往下做 decode。decode 从运行队列左边 popleft 取出 A。取出来的序列此刻不在任何队列里，画在最前面这条道上。',
+      code: ['nanovllm/engine/scheduler.py', 54, 59],
+      view: V_DEC,
+      state: { ...D3, R: ['B', 'C'], L: [['A', 0]], seq: 'A', seqHot: 1, ops: ['r.popleft'], S: [] },
+      notes: [
+        { at: opAt('r.popleft'), title: '从左边取', text: 'seq = self.running.popleft()（第 59 行）。' },
+        { at: cardAt('l', 0), title: 'A 被取出来了', text: '运行队列里只剩 [B, C]。' },
+        { at: tikAt(0), title: '名单还空', text: '这一步没有 prefill，所以没在第 55 行返回。' },
+      ] },
+    { title: 'A 不用新块：走 else',
+      text: '内层 while 的条件是"不能追加"：问 can_append(A)。A 有 768 个 token，这一步要算的是最后那个（第 768 个）；768 % 256 = 0，它落在块 2 的最后一格，不要新块 → True，条件为假，循环一次都不进。Python 的 while … else：循环正常结束（没被 break 打断）就走 else。于是 A 排上：num_scheduled_tokens = 1，is_prefill = False，may_append 这次什么都不做，进名单。',
+      code: ['nanovllm/engine/scheduler.py', 60, 70],
+      view: V_DL,
+      state: { ...D3, R: ['B', 'C'], L: [['A', 0]], seq: 'A', S: [['A', 1]], sHot: [0],
+        bm: { q: ['能再写一个 token 吗？', 'can_append(A)'], a: ['True', '768 % 256 = 0：不要新块'] },
+        calcL: ['not True → 假：一次都不进', '没被 break → 走 else：排上'] },
+      notes: [
+        { at: bmAt, title: '能追加', text: '余数是 1 才说明新 token 落在一块新块的第一格（block_manager.py:103-104）。' },
+        { at: calcLAt, title: 'while … else', text: 'else 只在循环没被 break 时走。' },
+        { at: tikAt(0), title: '票上 1', text: 'decode 时每条只算 1 个 token。' },
+      ] },
+    { title: 'B、C 同样排上，放回',
+      text: 'B（531 % 256 = 19）、C（11 个）也不用新块，照此类推各排 1 个；运行队列取空了，循环结束。名单用 extendleft(reversed(...)) 放回运行队列左边：extendleft 是一个一个往左塞的，先倒过来，塞完才是原来的顺序 [A, B, C]。返回 ([A, B, C], False)：False = decode 批。decode 不看预算：这一段一次都没算 remaining（预算只在 prefill 循环里用，第 32 行），只受 max_num_seqs 限制（第 58 行）。',
+      code: ['nanovllm/engine/scheduler.py', 72, 73],
+      view: V_DEC,
+      state: { ...D3, R: ABC, L: [], hotCards: ABC, ops: ['r.extendleft'], S: [['A', 1], ['B', 1], ['C', 1]], sHot: [1, 2], ret: 'False' },
+      notes: [
+        { at: opAt('r.extendleft'), title: '从左边整批放回', text: '先塞 C、再塞 B、最后塞 A，A 又在最左。' },
+        { at: retAt, title: 'is_prefill = False', text: '这一步三条各算 1 个，一共 3 个 token。' },
+      ] },
+    { title: '第 4 步：A 要新块，没有',
+      text: '第 3 步记账后 A 769 个、B 532 个、C 12 个。引擎第 4 步还是 decode：popleft 取出 A，问 can_append(A)：769 % 256 = 1，新 token 是第 4 块的第 1 个，要一块新的；5 块全被 A、B、C 占着，空闲 0 块 → False。条件"不能追加"成立，进内层循环。',
+      code: ['nanovllm/engine/scheduler.py', 58, 60],
+      view: V_DL,
+      state: { ...D4, R: ['B', 'C'], L: [['A', 0]], ch: { A: [0] }, seq: 'A', seqHot: 1, ops: ['r.popleft'], S: [],
+        bm: { q: ['能再写一个 token 吗？', 'can_append(A)'], a: ['False', '769 % 256 = 1：要新块，空闲 0'] } },
+      notes: [
+        { at: cardAt('l', 0), title: 'A 769 个', text: '第 769 个 token 要写进一块新块。' },
+        { at: bmAt, title: '没有空块', text: '返回 False，while 的条件 not False 为真。' },
+      ] },
+    { title: '请队尾 C 下车',
+      text: '运行队列里还有 [B, C]，不空 → self.running.pop()：从右边取出队尾 C，交给 preempt。被请下车的是最后进来的 C，不是正在要块的 A，也不是 B。源码没写为什么挑队尾。【推断】让先来的请求先跑完。',
+      code: ['nanovllm/engine/scheduler.py', 61, 62],
+      view: V_RM,
+      state: { ...D4, R: ['B'], L: [['A', 0], ['C', 2]], seq: 'A', hotCards: ['C'], ops: ['r.pop'], S: [],
+        calcM: ['self.running = [B, C]，不空', '→ pop()：右边的队尾 C 出来'] },
+      notes: [
+        { at: opAt('r.pop'), title: '从右边取', text: 'pop() 取的是队尾，也就是最后进运行队列的那条。' },
+        { at: cardAt('l', 2), title: 'C 被取出来', text: '马上交给 preempt(C)。' },
+        { at: calcMAt, title: '先看还有没有别人', text: '运行队列空了才会抢占自己（第 63-65 行）。' },
+      ] },
+    { title: 'preempt(C)：退回等待',
+      text: 'preempt(C)：状态改回 WAITING、is_prefill 改回 True；deallocate(C) 把它的块全还给 BlockManager（块 4 回空闲队列，细节在 BlockManager 场景里），块表清空、已缓存归 0；最后 appendleft 插回等待队列最前面，下一步最先轮到它。C 已经生成的 2 个 token 留在它的 token 列表里，所以还是 12 个。',
+      code: ['nanovllm/engine/scheduler.py', 75, 79],
+      view: [-3.8, -7.35, 8.0, 5.1],
+      state: { ...D4, fn: 'preempt(C) · 在 schedule() 里调', c: C4P, W: ['C'], R: ['B'], L: [['A', 0]], ch: { C: [1, 2] }, hotCards: ['C'], seq: 'A', ops: ['w.appendleft'], S: [] },
+      notes: [
+        { at: opAt('w.appendleft'), title: '插回最前面', text: 'waiting.appendleft(seq)：下一步 prefill 先看它。' },
+        { at: cardAt('w', 0, 2), title: '块表清空', text: '已缓存归 0：下次要整段重算。' },
+      ] },
+    { title: '再问：A 能写了',
+      text: '内层 while 回到条件，再问 can_append(A)：块 4 刚还回来，空闲 1 ≥ 1 → True，条件为假，循环正常结束 → 走 else：A 排上 1 个。may_append(A) 见 769 % 256 = 1，从空闲队列取一块——正是块 4，A 的块表变成 [0, 1, 2, 4]。',
+      code: ['nanovllm/engine/scheduler.py', 60, 70],
+      view: V_DL,
+      state: { ...D4, c: C4A, W: ['C'], R: ['B'], L: [['A', 0]], ch: { A: [2] }, seq: 'A', seqHot: 1, S: [['A', 1]], sHot: [0],
+        bm: { q: ['再问一次', 'can_append(A)'], a: ['True', '空闲 1 块（块 4 刚还回来）'] },
+        calcL: ['not True → 假：循环结束', '没被 break → 走 else：排上'] },
+      notes: [
+        { at: cardAt('l', 0, 2), title: '块表 [0, 1, 2, 4]', text: 'may_append 拿到的就是 C 刚还回来的块 4。' },
+        { at: calcLAt, title: '这回走 else', text: '循环跑了一圈（抢占 C）后条件变假，没被 break。' },
+      ] },
+    { title: '假设：A 排在最后',
+      text: '假设（本例没有这件事）：第 4 步时运行队列的顺序是 [B, C, A]。B、C 先被取出、都不要新块，排上；最后取出 A，这时运行队列已经空了，没有别人可请，第 63-65 行就抢占 A 自己，然后 break——被 break 打断，while 的 else 不走，A 这一步不排上。规则是：先请运行队列的队尾走，一个都不剩了才请自己走。',
+      code: ['nanovllm/engine/scheduler.py', 60, 65],
+      view: V_RL,
+      state: { ...D4, R: [], L: [['B', 0], ['C', 1], ['A', 2]], seq: 'A', seqHot: 1, S: [['B', 1], ['C', 1]], banner: 'hypo',
+        calcM: ['A 要新块；self.running 已经空了', '→ preempt(A) 自己，break，跳过 else'] },
+      notes: [
+        { at: [7.65, PT + 0.15, MZ], title: '这是假设', text: '虚线框 = 假设。真实的第 4 步里 A 排在最前。' },
+        { at: cardAt('l', 2), title: 'A 自己被请走', text: 'A 退回等待队列，块全还回去；这一步只有 B、C。' },
+        { at: calcMAt, title: 'break 跳过 else', text: '所以 A 不会进名单。' },
+      ] },
+    { title: '回到真实：B 排上，返回',
+      text: '回到真实的第 4 步。A 排上后，外层循环再从运行队列 popleft 取出 B：532 % 256 = 20，不要新块，排上 1 个。运行队列取空，循环结束；名单 [A, B] 用 extendleft 放回运行队列左边，还是 [A, B]。返回 ([A, B], False)：这一步只有两条，C 在等待队列里等。',
+      code: ['nanovllm/engine/scheduler.py', 66, 73],
+      view: V_Q,
+      state: { ...D4, c: C4A, W: ['C'], R: ['A', 'B'], hotCards: ['A', 'B'], ops: ['r.extendleft'], S: [['A', 1], ['B', 1]], sHot: [1], ret: 'False' },
+      notes: [
+        { at: tikAt(1), title: 'B 也排上', text: 'B 的块表 [0, 1, 3] 最后一块还没写满。' },
+        { at: cardAt('w', 0), title: 'C 在等', text: '下一步一开头就轮到它。' },
+      ] },
+    { title: '记账：B 结束',
+      text: 'GPU 算完后 postprocess 给 A、B 各接上一个新 token：A 770 个；B 生成的 token 数到了 max_tokens = 3（演示参数）→ FINISHED，deallocate 还掉它的块，再从运行队列里 remove——从中间删，不是哪一头。运行队列只剩 [A]。',
+      code: ['nanovllm/engine/scheduler.py', 88, 92],
+      view: V_RM,
+      state: { fn: 'postprocess() · 第 4 步算完后', c: C5, W: ['C'], R: ['A'], ghost: [['B', 1]], ch: { A: [0, 1] },
+        calcM: ['B 生成了 3 个 = max_tokens 3', '→ FINISHED、还块、running.remove(B)'] },
+      notes: [
+        { at: top(sx(1), RZ, 0.2), title: 'B 不在了', text: '半透明 + 虚线边 = 已经不存在。它的块 3 回到空闲队列。' },
+        { at: cardAt('r', 0), title: 'A 770 个', text: '已缓存 769：这一步算的那 1 个也算进去了。' },
+      ] },
+    { title: '第 5 步：C 重算，A 停一步',
+      text: '引擎第 5 步：等待队列里有 C，先做 prefill。C 的块表空，can_allocate(C) 返回 0（B 刚还回的块 3 够用），num_tokens = 12：被抢占前生成的 2 个 token 还在，和 10 个 prompt 一起整段重算。allocate 给块 3，12 个全排上，算完转 RUNNING，进运行队列 [A, C]。名单不空 → 直接返回 ([C], True)：decode 那段这一步不走，A 停一步。',
+      code: ['nanovllm/engine/scheduler.py', 44, 55],
+      view: V_Q,
+      state: { fn: FN(5), c: C5C, W: [], R: ['A', 'C'], ch: { C: [2] }, seq: 'C', seqHot: 1, ops: ['w.popleft', 'r.append'], S: [['C', 12]], sHot: [0], ret: 'True',
+        loc: { nbt: ['12'], rem: ['512'], ncb: ['0'], nt: ['12'] } },
+      notes: [
+        { at: tikAt(0), title: '12 个全部重算', text: '原来的块 4 从没写满、没有哈希，也早给了 A，没有缓存可用。' },
+        { at: cardAt('r', 0), title: 'A 这一步不动', text: 'prefill 和 decode 不在同一步：排上了 prefill 就在第 55 行返回。' },
+        { at: retAt, title: 'is_prefill = True', text: '名单里只有 C。' },
+      ] },
+  ];
+
+  return {
+    group, size: [W, D], height: 1.3,
+    title: '每一步挑谁、各算几个',
+    intro: '引擎每一步开头先问调度器：这一步让哪些序列算、各算几个 token。数据是全局示例：A（767 个 token）、B（530 个，开头 512 个和 A 一样）、C（10 个）按 A、B、C 加入；演示把一步最多算的 token 数设成 512（默认 16384），KV 块假设只有 5 块。依次走引擎第 1–5 步：A 被切块、B 命中前缀缓存只算 18 个、decode、块不够时抢占 C、C 整段重算。本场景的约定：白卡 = 一条序列；名单上的票 = 挑中了它、这一步算几个；BlockManager 窗口只给答案，块账本身在 BlockManager 场景里演。',
+    steps, set,
+  };
+}

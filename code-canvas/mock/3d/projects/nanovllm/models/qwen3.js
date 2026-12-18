@@ -161,3 +161,552 @@ export default function qwen3(K, opts) {
 
   return { group, top: BASE, stand: [-w / 2 + 0.5, 1.75], set, legend };
 }
+
+// ───────────────────────── 进入内部：3 个 token 的向量怎么穿过 28 层，残差怎么单独带着走 ─────────────────────────
+//
+// 画面是一张工作台。后排是常驻的背景：左边 28 块层号牌（self.layers），中间函数牌 + rank 0 主线程小人，
+// 右边 positions 和旋转编码的 cos/sin 表（只在用到的几步出现）。中排两只"变量托盘"：hidden_states、residual。
+// 前排是这一步正在跑的算子："输入托盘 → 算子盒 → 输出托盘"，每一步换一组，用完就收。
+//
+// 部件 → 源码（nanovllm/ 下）
+//   托盘                 一个张量：深灰名牌 = 变量名，纸白条 = 里面装的是什么，3 道横条 = 3 行（A#1、B#1、C#1），
+//                        横条里的小格 = 头（q 8 个、k/v 4 个），灰色底条 = 形状
+//   hidden_states 托盘    Qwen3Model.forward / Qwen3DecoderLayer.forward 的 hidden_states   models/qwen3.py:178-183, 146-159
+//   residual 托盘         同上的 residual；第 0 层前是 None（虚线框）                       models/qwen3.py:179, 152-155
+//   算子盒（中灰）        RMSNorm、qkv_proj、q/k_norm、旋转编码、Attention、o_proj、gate_up、SiluAndMul、down_proj、lm_head
+//                        layers/layernorm.py:16-40，models/qwen3.py:77-87, 113-117，layers/rotary_embedding.py:6-48，layers/activation.py:8-11
+//   28 块层号牌 + 套环    for layer in self.layers：当前层套环（换层那一步橙），走过的层浅橙     models/qwen3.py:170, 180-181
+//   cos_sin_cache 表      旋转编码建好的表，按 positions 取行；28 层共用一张（get_rope 带 lru_cache） layers/rotary_embedding.py:29-35, 44-45, 51-59
+//   函数牌 + 橙色小人     正在跑的函数；rank 0 主线程。蓝色小人 = rank 1 主线程，只在两次 all_reduce 出现  layers/linear.py:154-155
+//
+// 颜色按 model-spec 第十一节：橙 = 这一步写的托盘 / 读的套环 / 这一步走的箭头；浅橙 = 走过的层；金 = 查出来的常量和最后的结果；
+// 墨色牌 = 计算结果，用完就收；深灰白字 = 变量名；半透明 + 虚线 = 还不存在 / 已丢掉 / 假设。
+// 数据：story.md 第 7.2 节（两卡、rank 0 视角）和第 7.7 节第 3 步（A#1、B#1、C#1，位置 767、530、10），没改一个数。
+export function deep(K, opts) {
+  const THREE = K.THREE, group = new THREE.Group();
+  const color = opts.color, CALL = opts.threads.caller, R1 = opts.threads.r1, INK = K.INK;
+  const LGREY = '#e9ecef', MGREY = '#adb5bd', DGREY = '#868e96', NAME = '#495057', GOLD = '#e0b34a', TRAIL = '#ffc9a8';
+  const PADC = '#f1f3f5', FNC = K.shade(color, 1.65), SEG2 = '#e9ecef', SEG3 = '#dee2e6';
+
+  // ── 尺寸
+  const W = 22, D = 14.6, FT = 0.12, PT = FT + 0.04, Y = PT + 0.36;   // 地板；台面顶；箭头高度
+  const A = -5.0, B = 0.6, C = 6.0, HT = -3.4, HB = HT + 3.16;        // 前排三列的中心 x；中排托盘的上沿、下沿
+  const IDS_X = -9.6, POS_X = 4.55, TAB_X = 8.75, TOPZ = -7.0;        // input_ids、positions、cos/sin 表
+  const gx = (i) => -6.6 + 0.68 * (i % 7), gz = (i) => -5.9 + 0.62 * Math.floor(i / 7);   // 层号牌
+  const FN = [0.3, -5.45], MAN = [2.95, -5.3];                        // 函数牌、小人
+
+  const put = (parent, obj, x, y, z) => { parent.add(K.at(obj, x, y, z)); return obj; };
+  const vis = (o, s) => { o.visible = s > 0.02; o.scale.setScalar(Math.max(s, 0.001)); };
+  const noShadow = (g) => { g.traverse((o) => { o.castShadow = false; }); return g; };
+  function dashRect(w, d, col, t = 0.06) {
+    const g = new THREE.Group(), DL = 0.24, GAP = 0.14;
+    const side = (len, horiz, off) => {
+      const n = Math.max(1, Math.round((len + GAP) / (DL + GAP))), step = len / n;
+      for (let i = 0; i < n; i++) {
+        const c = -len / 2 + (i + 0.5) * step, l = step - GAP;
+        const m = K.box(horiz ? l : t, 0.03, horiz ? t : l, col, 0.01, { edges: false });
+        g.add(horiz ? K.at(m, c, 0, off) : K.at(m, off, 0, c));
+      }
+    };
+    side(w, true, -d / 2); side(w, true, d / 2); side(d, false, -w / 2); side(d, false, w / 2);
+    return noShadow(g);
+  }
+  // 套环：一圈细边框（不是整块垫板，几只托盘挨着时不会连成一片）
+  function frame(w, d, col, t = 0.13) {
+    const g = new THREE.Group();
+    for (const [x, z, a, b] of [[0, -d / 2 + t / 2, w, t], [0, d / 2 - t / 2, w, t], [-w / 2 + t / 2, 0, t, d], [w / 2 - t / 2, 0, t, d]]) g.add(K.at(K.box(a, 0.06, b, col, 0.03, { edges: false }), x, 0, z));
+    return noShadow(g);
+  }
+  const silkOn = (s) => { s.renderOrder = 3; return s; };   // 字画在半透明板之后，免得被盖淡
+  // 一块印着字的平板，原点在底面中心；多行各占一等份。o.opacity 半透明，o.dash 虚线边
+  function plate(lines, w, d, col, o = {}) {
+    const g = new THREE.Group(), h = o.h ?? 0.08, ink = o.ink || K.inkOn(col);
+    lines = [].concat(lines);
+    const n = lines.length;
+    g.add(K.box(w, h, d, col, o.r ?? 0.05, o.opacity ? { opacity: o.opacity } : undefined));
+    if (o.dash) g.add(K.at(dashRect(w - 0.08, d - 0.08, o.dash), 0, h + 0.005, 0));
+    lines.forEach((t, i) => g.add(K.at(silkOn(K.silk(t, w - 0.14, (d - 0.06) / n, { ink })), 0, h + 0.012, (i - (n - 1) / 2) * (d - 0.06) / n)));
+    return noShadow(g);
+  }
+  const GH = { opacity: 0.45, dash: DGREY };
+  // 算子盒：中灰厚板，顶上印字；ghost = 假设里的算子
+  function opBox(lines, w, d, ghost) {
+    const g = new THREE.Group(), h = 0.28;
+    lines = [].concat(lines);
+    const n = lines.length;
+    g.add(K.box(w, h, d, MGREY, 0.08, ghost ? { opacity: 0.45 } : undefined));
+    if (ghost) g.add(K.at(dashRect(w - 0.08, d - 0.08, INK), 0, h + 0.005, 0));
+    lines.forEach((t, i) => g.add(K.at(silkOn(K.silk(t, w - 0.16, (d - 0.08) / n, { ink: INK })), 0, h + 0.012, (i - (n - 1) / 2) * (d - 0.08) / n)));
+    return noShadow(g);
+  }
+  // 张量托盘，原点 = 上沿中点。o: { name, inline, label, lab, segs, segCols, rowH, foot, w, ghost, read }
+  function tensor(o) {
+    const g = new THREE.Group(), w = o.w ?? 4.6, gh = o.ghost ? GH : {};
+    let z = 0;
+    if (o.name && !o.inline) {
+      const nw = o.nameW ?? Math.min(w, 0.27 * o.name.length + 0.6);
+      g.add(K.at(plate(o.name, nw, 0.55, NAME, gh), -w / 2 + nw / 2, 0, 0.275));
+      z = 0.6;
+    }
+    const label = [].concat(o.label), lh = o.labelH ?? (label.length > 1 ? 0.95 : 0.8);
+    if (o.name && o.inline) {
+      const nw = o.nameW ?? 0.9;
+      g.add(K.at(plate(o.name, nw, lh, NAME, gh), -w / 2 + nw / 2, 0, z + lh / 2));
+      g.add(K.at(plate(label, w - nw - 0.08, lh, o.lab || PAPER, gh), (nw + 0.08) / 2, 0, z + lh / 2));
+    } else g.add(K.at(plate(label, w, lh, o.lab || PAPER, gh), 0, 0, z + lh / 2));
+    z += lh + 0.06;
+    const rows = o.rows ?? 3, rh = o.rowH ?? 0.36;
+    const segs = Array.isArray(o.segs) ? o.segs : Array(o.segs || 1).fill(1 / (o.segs || 1));
+    for (let r = 0; r < rows; r++) {
+      let x = -w / 2;
+      segs.forEach((f, i) => {
+        const sw = w * f;
+        g.add(K.at(K.box(Math.max(0.05, sw - 0.06), 0.1, rh, (o.segCols && o.segCols[i]) || PAPER, 0.03, o.ghost ? { opacity: 0.45 } : undefined), x + sw / 2, 0, z + rh / 2));
+        x += sw;
+      });
+      z += rh + 0.04;
+    }
+    if (o.foot) {
+      const fh = 0.5;
+      if (Array.isArray(o.foot)) {
+        let x = -w / 2;
+        o.foot.forEach(([f, t]) => { const sw = w * f; g.add(K.at(plate(t, sw - 0.06, fh, LGREY, { ...gh, ink: INK }), x + sw / 2, 0, z + fh / 2)); x += sw; });
+      } else g.add(K.at(plate(o.foot, w, fh, LGREY, { ...gh, ink: INK }), 0, 0, z + fh / 2));
+      z += fh;
+    }
+    if (o.read) g.add(K.at(frame(w + 0.22, z + 0.2, CALL, 0.1), 0, 0, z / 2));
+    return noShadow(g);
+  }
+  // 一维的小数组（input_ids / positions）：名牌 + 3 个格子 + 形状
+  function vec(name, cells, read) {
+    const g = new THREE.Group(), w = 2.2;
+    g.add(K.at(plate(name, w, 0.55, NAME), 0, 0, 0.275));
+    cells.forEach((t, i) => g.add(K.at(plate(t, w - 0.2, 0.7, PAPER, { h: 0.1 }), 0, 0, 0.6 + 0.77 * i + 0.35)));
+    g.add(K.at(plate('(3,)', w, 0.45, LGREY, { ink: INK }), 0, 0, 0.6 + 2.31 + 0.225));
+    if (read) g.add(K.at(frame(w + 0.36, 3.72, CALL), 0, 0, 1.68));
+    return noShadow(g);
+  }
+  // cos_sin_cache：每行 = 一个位置；左格位置号，右边 cos 64 ‖ sin 64
+  const TROWS = ['0', '⋮', '10 ← C', '⋮', '530 ← B', '⋮', '767 ← A', '⋮'], HOTROW = { 2: 1, 4: 1, 6: 1 };
+  const trowZ = (r) => TOPZ + 1.56 + 0.6 * r + 0.28, TB = TOPZ + 1.56 + 0.6 * TROWS.length;
+  function table(mode) {
+    const g = new THREE.Group(), w = 4.0, iw = 1.5, hw = (w - iw - 0.08) / 2;
+    g.add(K.at(plate('cos_sin_cache', 3.0, 0.55, NAME), -w / 2 + 1.5, 0, 0.275));
+    g.add(K.at(plate(['(40960, 1, 128)', '每行：64 个 cos ‖ 64 个 sin'], w, 0.9, PAPER), 0, 0, 0.6 + 0.45));
+    TROWS.forEach((t, r) => {
+      const z = trowZ(r) - TOPZ, c = HOTROW[r] && mode === 'hot' ? CALL : HOTROW[r] && mode === 'trail' ? TRAIL : PAPER;
+      g.add(K.at(plate(t, iw, 0.56, LGREY, { ink: INK }), -w / 2 + iw / 2, 0, z));
+      if (t !== '⋮') for (const k of [0, 1]) g.add(K.at(K.box(hw - 0.06, 0.1, 0.5, c, 0.03), -w / 2 + iw + 0.08 + hw * (k + 0.5), 0, z));
+    });
+    if (mode === 'ring') g.add(K.at(frame(w + 0.36, TB - TOPZ + 0.36, CALL), 0, 0, (TB - TOPZ) / 2));
+    return noShadow(g);
+  }
+  // 箭头：平躺在台面上方的一片（从斜上方看，朝哪个方向都认得出箭头）
+  function arrow(dx, dz, col) {
+    const len = Math.hypot(dx, dz), HL = Math.min(0.42, len * 0.5), hw = 0.08, HW = 0.24, s = new THREE.Shape();
+    s.moveTo(0, -hw); s.lineTo(len - HL, -hw); s.lineTo(len - HL, -HW); s.lineTo(len, 0);
+    s.lineTo(len - HL, HW); s.lineTo(len - HL, hw); s.lineTo(0, hw); s.closePath();
+    const geo = new THREE.ExtrudeGeometry(s, { depth: 0.06, bevelEnabled: false });
+    geo.rotateX(-Math.PI / 2);
+    const m = K.solid(geo, col, { edges: false });
+    m.rotation.y = Math.atan2(-dz, dx);
+    return m;
+  }
+  function person(col) {
+    const g = new THREE.Group();
+    g.add(K.cyl(0.3, 0.66, col, { rTop: 0.14, seg: 20, edges: false }));
+    g.add(K.at(K.solid(new THREE.SphereGeometry(0.22, 20, 14), col, { edges: false }), 0, 0.85, 0));
+    return g;
+  }
+  // 横幅：墨色底 + 纸白面（dash = 假设，面上描虚线）
+  function banner(lines, w, d, dash) {
+    const g = new THREE.Group();
+    g.add(K.box(w, 0.06, d, INK, 0.08));
+    g.add(K.at(plate(lines, w - 0.16, d - 0.16, PAPER, { h: 0.06, dash: dash ? INK : null }), 0, 0.06, 0));
+    return noShadow(g);
+  }
+
+  // ── 常驻：地板、两块台面
+  group.add(K.box(W, FT, D, K.shade(color, 1.85), 0.2));
+  put(group, noShadow(K.box(W - 0.4, PT - FT, 3.4, PADC, 0.12)), 0, FT, -5.4);
+  put(group, noShadow(K.box(W - 0.4, PT - FT, 10.75, PADC, 0.12)), 0, FT, 1.775);
+
+  // ── 条目（按状态建，用名字认；名字里带着内容，内容变了就换一件）
+  function build(s, want) {
+    const J = (o) => JSON.stringify(o);
+    if (s.grid) {
+      want('gtab', () => plate('self.layers · 28 层（for layer in …）', 4.7, 0.45, NAME), [-4.56, PT, -6.55]);
+      for (let i = 0; i < 28; i++) {
+        const done = s.done != null && i < s.done, cur = s.layer === i;
+        want(`g${i}|${done ? 1 : 0}`, () => plate(String(i), 0.6, 0.52, done ? TRAIL : cur ? PAPER : LGREY, { ink: INK }), [gx(i), PT, gz(i)]);
+      }
+      if (s.layer != null) want('gring|' + (s.layerHot ? 1 : 0), () => frame(0.82, 0.7, s.layerHot ? CALL : DGREY, 0.1), [gx(s.layer), PT, gz(s.layer)]);
+    }
+    if (s.fn) {
+      want('fn|' + s.fn.join('|'), () => plate(s.fn, 4.6, 1.55, FNC), [FN[0], PT, FN[1]]);
+      want('man', () => person(CALL), [MAN[0], PT, MAN[1]]);
+    }
+    if (s.ids) want('ids|' + s.ids, () => vec('input_ids', ['A#1', 'B#1', 'C#1'], s.ids === 'read'), [IDS_X, PT, HT]);
+    if (s.pos) want('pos|' + s.pos, () => vec('positions', ['A：767', 'B：530', 'C：10'], s.pos === 'read'), [POS_X, PT, TOPZ]);
+    if (s.table) want('tab|' + s.table, () => table(s.table), [TAB_X, PT, TOPZ]);
+    if (s.H) {
+      const o = { name: 'hidden_states', foot: '(3, 1024)', label: s.H.label, lab: s.H.hot ? CALL : s.H.gold ? GOLD : PAPER, read: s.H.read };
+      want('H|' + J(o), () => tensor(o), [A, PT, HT]);
+    }
+    if (s.R) {
+      const o = s.R.none ? { name: 'residual', label: 'None', rows: 0, ghost: true }
+        : { name: 'residual', foot: '(3, 1024)', label: s.R.label, lab: s.R.hot ? CALL : PAPER, read: s.R.read, ghost: s.R.ghost };
+      want('R|' + J(o), () => tensor(o), [B, PT, HT]);
+    }
+    for (const it of s.items || []) {
+      const [t, x, z] = it;
+      if (t === 'op') want('op|' + J(it.slice(3)), () => opBox(it[3], it[4], it[5], it[6]), [x, PT, z]);
+      else if (t === 'ink') want('ink|' + J(it.slice(3)), () => plate(it[3], it[4], it[5], INK), [x, PT, z]);
+      else if (t === 'gold') want('gold|' + J(it.slice(3)), () => plate(it[3], it[4], it[5], GOLD, { h: 0.12 }), [x, PT, z]);
+      else if (t === 'ghost') want('ghost|' + J(it.slice(3)), () => plate(it[3], it[4], it[5], LGREY, GH), [x, PT, z]);
+      else if (t === 'ban') want('ban|' + J(it.slice(3)), () => banner(it[3], it[4], it[5], it[6]), [x, PT, z]);
+      else if (t === 'ten') want('ten|' + it[3] + '|' + J(it[4]), () => tensor(it[4]), [x, PT, z]);
+      else if (t === 'arr') want('arr|' + J(it), () => noShadow(arrow(it[3] - x, it[4] - z, it[5] || CALL)), [x, Y, z]);
+      else if (t === 'man') want('man|' + it[3], () => person(it[3]), [x, PT, z]);
+    }
+    if (s.hypo) want('hypoF', () => dashRect(W - 0.3, D - 0.3, INK, 0.1), [0, PT + 0.01, 0]);
+  }
+
+  const items = new Map();
+  function place(it) { it.obj.position.set(it.p[0], it.p[1], it.p[2]); vis(it.obj, it.s); }
+  let gen = 0;
+  function set(state, animate) {
+    const wanted = new Map();
+    build(state || {}, (key, make, p) => wanted.set(key, { make, p }));
+    for (const [key, w] of wanted) if (!items.has(key)) {
+      const it = { obj: w.make(), s: 0, p: w.p.slice() };
+      group.add(it.obj);
+      items.set(key, it);
+      place(it);
+    }
+    const plan = [];
+    for (const [key, it] of items) {
+      const w = wanted.get(key);
+      const s1 = w ? 1 : 0, p1 = w ? w.p : it.p;
+      plan.push({ it, s0: it.s, s1, p0: it.s < 0.02 ? p1 : it.p.slice(), p1 });
+    }
+    const step = (k) => { for (const q of plan) { q.it.s = q.s0 + (q.s1 - q.s0) * k; q.it.p = q.p0.map((v, j) => v + (q.p1[j] - v) * k); place(q.it); } };
+    const me = ++gen;
+    if (!animate) return step(1);
+    K.tween(480, (k) => { if (me === gen) step(k); });
+  }
+
+  // ── 前排要用的几样（位置一次算好，几步共用）
+  const top = (x, z, dy = 0.14) => [x, PT + dy, z];
+  const Hlab = top(A, HT + 1.0), Rlab = top(B, HT + 1.0);
+  const F_OP = 1.25, F_T = 2.6;                                          // 前排：单列算子盒的中心 z、它下面那只托盘的上沿
+  const QKV = { name: 'qkv', label: '(3, 2048)', segs: [0.5, 0.25, 0.25], segCols: [PAPER, SEG2, SEG3], foot: [[0.5, 'q · 1024'], [0.25, 'k · 512'], [0.25, 'v · 512']] };
+  const SMALL = { inline: true, w: 4.4, rowH: 0.32 };
+  const qT = (lab, extra = {}) => ({ ...SMALL, name: 'q', label: ['(3, 8, 128)', lab], segs: 8, ...extra });
+  const kT = (lab, extra = {}) => ({ ...SMALL, name: 'k', label: ['(3, 4, 128)', lab], segs: 4, ...extra });
+  const vT = (extra = {}) => ({ ...SMALL, name: 'v', label: ['(3, 4, 128)', '不归一化、不旋转'], segs: 4, ...extra });
+  const QZ = 0.5, KZ = 2.82, VZ = 5.14, TZ2 = 3.6;                       // q、k、v 的上沿；前排第二排托盘的上沿
+  const qkvR = B + 2.2, cL = C - 2.2;                                    // q/k/v 托盘的右沿、C 列的左沿
+  const O = (extra = {}) => ({ ...SMALL, w: 4.2, name: 'o', label: ['(3, 1, 8, 128)', '每条序列 1 个查询'], segs: 8, ...extra });
+  const FLAT = (extra = {}) => ({ w: 4.2, rowH: 0.32, label: ['o.flatten(1, -1)', '(3, 1024)'], segs: 8, ...extra });
+  const Y0 = (extra = {}) => ({ ...SMALL, w: 4.6, name: 'y', label: ['rank 0 的部分和', '(3, 1024)'], ...extra });
+  const GU = { name: 'gate_up', label: '(3, 3072)', segs: [0.5, 0.5], segCols: [PAPER, SEG2], foot: [[0.5, 'gate · 1536'], [0.5, 'up · 1536']] };
+  const XACT = (extra = {}) => ({ name: 'x', label: 'silu(gate) × up', foot: '(3, 1536)', w: 4.4, ...extra }), XZ = 2.85;
+  const cosP = ['gold', C, 1.0, 'cos (3, 1, 64)', 4.2, 0.85], sinP = ['gold', C, 2.05, 'sin (3, 1, 64)', 4.2, 0.85];
+  // 单列：上面的托盘 → 算子盒 → 下面的托盘
+  const down = (x) => [['arr', x, HB + 0.05, x, F_OP - 0.6], ['arr', x, F_OP + 0.6, x, F_T - 0.05]];
+  // 加残差 + 归一化的算子盒：横跨两只托盘下方
+  const ADD = (lines) => ['op', -2.2, 1.55, lines, 7.6, 1.6];
+  const toAdd = [['arr', -4.4, HB + 0.05, -4.4, 0.7], ['arr', -0.6, HB + 0.05, -0.6, 0.7]];
+  const addToR = ['arr', 1.0, 0.7, 1.0, HB + 0.05], addToH = ['arr', -5.8, 0.7, -5.8, HB + 0.05];
+
+  // ── 每一步的底子
+  const fnModel = ['Qwen3Model.forward', 'engine 第 3 步 · graph 回放'];
+  const fnLayer = (l, w) => ['Qwen3DecoderLayer.forward', '第 ' + l + ' 层 · ' + w];
+  const fnAttn = ['Qwen3Attention.forward', '第 0 层 · self_attn'];
+  const L0 = { grid: 1, layer: 0 };
+  const e = 'e', ne = 'norm(e)', a0 = 'a₀', ea = 'e + a₀', nea = 'norm(e + a₀)', m0 = 'm₀';
+  const ATT = { ...L0, fn: fnAttn, H: { label: ne }, R: { label: e } };
+  const MLP = { ...L0, fn: fnLayer(0, 'mlp'), R: { label: ea } };
+  const VW = [-7.5, -3.65, 3.1, 2.55, 1.0];                              // 两只托盘 + 它们下面的加法盒
+
+  const steps = [
+    { title: '进来 3 个 token',
+      text: '这是 engine 第 3 步（decode）里的一次模型前向。输入打包已经备好两样：input_ids 是 A、B、C 各自上一步刚采到的 token（A#1、B#1、C#1），positions 是它们在各自序列里的位置（767、530、10）。批大小 3，用按批大小 4 录好的 CUDA graph 回放：输入先抄进固定缓冲，再整段回放。录像会多算一行补位，最后只取前 3 行，画面只画真实的 3 行。',
+      code: ['nanovllm/engine/model_runner.py', 200, 211],
+      view: [-10.9, -7.2, 5.9, 0.1, 1.2],
+      state: { grid: 1, fn: fnModel, ids: 1, pos: 1 },
+      notes: [
+        { at: top(IDS_X, HT + 1.72), title: 'input_ids', text: 'decode 时每条序列只送 1 个 token，所以只有 3 行。' },
+        { at: top(POS_X, TOPZ + 1.72), title: 'positions', text: 'A 已有 767 个 token，新的 A#1 排在第 767 位（从 0 数）。它一路传进每层，到旋转编码才用。' },
+        { at: top(FN[0], FN[1]), title: '谁在跑', text: 'rank 0 主线程只调一次 graph.replay()，GPU 按录像逐个算子执行；rank 1 的卡同时做同样的事。代码里只有 Qwen3 这一个模型类，ModelRunner 直接建它（model_runner.py:31）。' },
+      ] },
+    { title: '词嵌入：查出 (3, 1024)',
+      text: 'hidden_states = embed_tokens(input_ids)：每个 token 号在词表里查出一行 1024 个数（hidden 1024），3 个 token 得到 (3, 1024)，记作 e。托盘里的 3 道横条就是这 3 行，从上到下是 A#1、B#1、C#1。词表切成两半放在两张卡上，各查各的再用 all_reduce 拼齐——细节在"词表并行"零件里。',
+      code: ['nanovllm/models/qwen3.py', 178, 178],
+      view: [-10.9, -3.65, -2.5, 2.4, 1.0],
+      state: { grid: 1, fn: fnModel, ids: 'read', H: { label: e, hot: 1 },
+        items: [['op', -9.5, 1.5, ['embed_tokens', '查表 · 细节在词表并行'], 2.8, 1.3], ['arr', -9.5, -0.0, -9.5, 0.8], ['arr', -8.05, 1.2, -6.6, HB + 0.05],
+          ['ink', A + 0.4, 1.6, ['每个 token 一行 1024 个数', '(3,) → (3, 1024)'], 3.8, 1.3]] },
+      notes: [
+        { at: Hlab, title: 'e', text: '嵌入结果的简称。之后的残差都从它开始往上加。' },
+        { at: top(-9.5, 1.5, 0.3), title: '查表', text: '一个 token 号对应表里的一行，取出来就是它的向量。' },
+      ] },
+    { title: '残差先是空，进第 0 层',
+      text: 'residual = None：残差这个变量先是空的（虚线框 = 还不存在）。然后 for 循环把 28 个解码层逐个走一遍。每层收三样：positions、hidden_states、residual；交回两样：新的 hidden_states 和新的 residual。现在 layer 指向第 0 层。',
+      code: ['nanovllm/models/qwen3.py', 179, 181],
+      view: [-7.5, -6.95, 3.1, 0.0, 1.0],
+      state: { ...L0, layerHot: 1, fn: fnModel, H: { label: e }, R: { none: 1 } },
+      notes: [
+        { at: top(B, HT + 1.0), title: 'residual = None', text: '第 0 层要靠它判断"前面还没有残差"。' },
+        { at: top(gx(0), gz(0)), title: 'layer = 第 0 层', text: '28 层结构相同、权重各一份；上一层交回的两样直接喂下一层。' },
+      ] },
+    { title: '第 0 层：残差 = 原输入',
+      text: '进第 0 层先看残差：是 None，走第 153 行。这一行同时给两个变量赋值：residual 指向原来的输入 e（同一个张量，不复制），hidden_states 换成 e 归一化后的结果。这一步先看残差：它把 e 留住，后面注意力和 MLP 都不碰它。',
+      code: ['nanovllm/models/qwen3.py', 152, 153],
+      view: VW,
+      state: { ...L0, fn: fnLayer(0, 'input_layernorm'), H: { label: e, read: 1 }, R: { label: e, hot: 1 },
+        items: [['arr', A + 2.35, HT + 1.0, B - 2.35, HT + 1.0], ['ink', -2.2, 1.45, ['residual 是 None', '→ residual = hidden_states（同一个 e）'], 7.6, 1.4]] },
+      notes: [
+        { at: Rlab, title: 'residual = e', text: '橙色 = 这一步写的。e 现在被两个名字指着。' },
+        { at: top(-2.2, 1.45, 0.12), title: '计算结果', text: '另一半（hidden_states 换成归一化结果）是下一步。' },
+      ] },
+    { title: 'RMSNorm：除以均方根',
+      text: 'input_layernorm 是 RMSNorm：每个 token 那一行 1024 个数，先算平方的均值 var，再整行乘 1/√(var + eps)，让这一行的均方根变成 1，最后逐维乘一个学到的权重 weight（1024 个数）。eps 防止除以 0（Qwen3 配置里是 1e-6）。中间转成 float32 算，算完转回原来的 bf16。结果还是 (3, 1024)，记作 norm(e)。',
+      code: ['nanovllm/layers/layernorm.py', 17, 26],
+      view: [-7.5, -3.65, 3.1, 3.8, 1.0],
+      state: { ...L0, fn: ['RMSNorm.rms_forward', '第 0 层 · input_layernorm'], H: { label: ne, hot: 1 }, R: { label: e },
+        items: [['op', A, 2.35, ['① 转成 float32', '② var = 每行平方的均值', '③ 整行乘 1/√(var + eps)', '④ 转回 bf16，乘 weight'], 4.6, 2.6],
+          ['arr', A - 1.4, HB + 0.05, A - 1.4, 1.0], ['arr', A + 1.4, 1.0, A + 1.4, HB + 0.05], ['ink', B, 1.75, ['var：每行一个数', '形状 (3, 1)'], 4.4, 1.3]] },
+      notes: [
+        { at: top(A, 2.35, 0.3), title: '四步', text: '只看一行：1024 个数平方、取平均、加 eps 开方取倒数、乘回去，再乘权重。' },
+        { at: top(B, 1.75), title: 'var (3, 1)', text: 'A#1、B#1、C#1 各自一个均值，各归一化各的。' },
+        { at: Hlab, title: 'hidden_states = norm(e)', text: '第 153 行左边那一半。residual 还是 e。' },
+      ] },
+    { title: 'QKV 投影：(3, 2048)',
+      text: '进注意力。qkv_proj 一次把 q、k、v 三个投影一起算：本卡的权重有 2048 行，(3, 1024) 乘过去得到 (3, 2048)。2048 = 8 个头 × 128（q）+ 4 个 KV 头 × 128（k）+ 4 × 128（v）——全模型 16 个头、8 个 KV 头，两卡各管一半。这一步两卡不通信，细节在"并行线性层"零件里。',
+      code: ['nanovllm/models/qwen3.py', 77, 77],
+      view: [-7.5, -3.65, -2.5, 6.0, 1.0],
+      state: { ...ATT, H: { label: ne, read: 1 },
+        items: [['op', A, F_OP, ['qkv_proj：乘本卡的权重', '细节在并行线性层'], 4.6, 1.1], ...down(A), ['ten', A, F_T, 'qkv', { ...QKV, lab: CALL }]] },
+      notes: [
+        { at: top(A - 1.15, F_T + 2.92), title: 'q 1024 · k 512 · v 512', text: 'q 8 个头、k 和 v 各 4 个头，每个头 128 维。' },
+        { at: top(A, F_OP, 0.3), title: '一次算三个', text: '三个投影的权重拼成一张，乘一次就够。' },
+      ] },
+    { title: '切开，再分成头',
+      text: 'split 按 [1024, 512, 512] 把每行切成三段：q、k、v。再用 view 把一行拆成"头"：q 是 8 个头 × 128 维 → (3, 8, 128)；k、v 各 4 个头 → (3, 4, 128)。只是换个看法，数据不动。每卡 8 个查询头共用 4 个 KV 头：两个查询头配一个 KV 头。',
+      code: ['nanovllm/models/qwen3.py', 78, 81],
+      view: [-7.5, 0.3, 3.0, 7.2, 1.0],
+      state: { ...ATT,
+        items: [['ten', A, F_T, 'qkv', { ...QKV, read: 1 }], ['ten', B, QZ, 'q', qT('刚切出来', { lab: CALL })], ['ten', B, KZ, 'k', kT('刚切出来', { lab: CALL })], ['ten', B, VZ, 'v', vT({ lab: CALL })],
+          ['arr', A + 2.35, 3.3, B - 2.25, QZ + 0.5], ['arr', A + 2.35, 3.9, B - 2.25, KZ + 0.5], ['arr', A + 2.35, 4.5, B - 2.25, VZ + 0.5]] },
+      notes: [
+        { at: top(B - 1.2, QZ + 1.5), title: '8 个头', text: '全模型 16 个头按卡数平分，所以头数和 KV 头数都要能被卡数整除（qwen3.py:31, 34）；Config 还限定卡数 1–8（config.py:23）。' },
+        { at: top(B - 1.2, KZ + 1.5), title: 'k：4 个 KV 头', text: 'Qwen3-0.6B 有 8 个 KV 头（外部：模型配置），两卡各 4 个。' },
+      ] },
+    { title: 'q、k 各自再归一化',
+      text: 'Qwen3 特有的一步：q、k 在每个头里再做一次 RMSNorm（和前面同一个类，只是长度是 head_dim 128），v 不做。条件是 qkv 没有偏置——Qwen3 的配置 attention_bias = false，所以建了 q_norm、k_norm（第 68-70 行）。形状不变。',
+      code: ['nanovllm/models/qwen3.py', 82, 84],
+      view: [-1.9, 0.3, 8.3, 5.2, 1.0],
+      state: { ...ATT,
+        items: [['ten', B, QZ, 'q', qT('归一化后', { lab: CALL })], ['ten', B, KZ, 'k', kT('归一化后', { lab: CALL })], ['ten', B, VZ, 'v', vT()],
+          ['op', C, 2.6, ['q_norm / k_norm', '每个头的 128 个数', '各做一次 RMSNorm'], 4.2, 2.6], ['arr', cL - 0.05, QZ + 1.0, qkvR + 0.1, QZ + 1.0], ['arr', cL - 0.05, KZ + 1.0, qkvR + 0.1, KZ + 1.0]] },
+      notes: [
+        { at: top(B + 0.4, QZ + 0.48), title: 'q 归一化后', text: '8 个头 × 3 行 = 24 次 RMSNorm，每次 128 个数。' },
+        { at: top(B + 0.4, VZ + 0.48), title: 'v 不动', text: 'v 不参与点积，不做这一步。' },
+      ] },
+    { title: '按位置查 cos/sin 表',
+      text: '旋转位置编码（RoPE）按位置给 q、k 转一个角度。cos_sin_cache 是建模型时算好的表：每个位置一行，前 64 个是 cos、后 64 个是 sin，共 40960 行（模型支持的最大位置数，外部：模型配置）。按 positions [767, 530, 10] 取出 3 行，切成 cos、sin 各 (3, 1, 64)。中间那个 1 是给"头"留的：同一个 token 的所有头用同一行。',
+      code: ['nanovllm/layers/rotary_embedding.py', 44, 45],
+      view: [3.2, -7.25, 11.0, 2.6, 1.2],
+      state: { ...ATT, fn: ['RotaryEmbedding.forward', '第 0 层 · rotary_emb'], pos: 'read', table: 'hot',
+        items: [['arr', POS_X + 1.2, TOPZ + 1.6, TAB_X - 2.1, TOPZ + 1.6], cosP, sinP, ['arr', 7.4, TB + 0.05, 7.4, 0.5]] },
+      notes: [
+        { at: top(TAB_X + 0.75, trowZ(6)), title: '第 767 行', text: 'A#1 的位置。B#1 取第 530 行，C#1 取第 10 行。' },
+        { at: top(C, 1.0), title: 'cos、sin', text: '金色 = 查出来的常量。表在建模型时就算好了，前向里只查不算。' },
+      ] },
+    { title: '转一转 q 和 k',
+      text: 'apply_rotary_emb 把每个头的 128 维劈成前后两半 x1、x2，用同一位置的 cos、sin 做一次二维旋转，再拼回去。同一个 token 的 8 个 q 头（k 是 4 个）用同一组角度；位置不同角度就不同，注意力就能从 q、k 的点积里读出两个 token 隔得多远。形状不变，v 不转。',
+      code: ['nanovllm/layers/rotary_embedding.py', 6, 14],
+      view: [-1.9, 0.3, 8.3, 5.2, 1.0],
+      state: { ...ATT, fn: ['RotaryEmbedding.forward', '第 0 层 · rotary_emb'],
+        items: [['ten', B, QZ, 'q', qT('已旋转', { lab: CALL })], ['ten', B, KZ, 'k', kT('已旋转', { lab: CALL })], ['ten', B, VZ, 'v', vT()], cosP, sinP,
+          ['ink', C, 4.1, ['x1 = 前 64 维，x2 = 后 64 维', 'y1 = x1·cos − x2·sin', 'y2 = x2·cos + x1·sin'], 4.4, 1.8], ['arr', cL + 0.1, 1.2, qkvR + 0.1, 1.2], ['arr', cL + 0.1, 2.3, qkvR + 0.1, KZ + 0.6]] },
+      notes: [
+        { at: top(C, 4.1), title: '二维旋转', text: '每对 (x1[i], x2[i]) 转一个角度；64 对的转速各不相同。' },
+        { at: top(B + 0.4, KZ + 0.48), title: 'k 也转', text: '转过的 k 接着写进 KV 缓存，以后别的 token 读到它时已带着位置。' },
+      ] },
+    { title: '28 层共用一张表',
+      text: '这张表全模型只有一份。每层的 Qwen3Attention 建的时候都调 get_rope(128, 128, 40960, θ)（qwen3.py:56-61），而 get_rope 带了 lru_cache：参数和上次一样，就直接返回上次建好的对象。所以 28 层的 rotary_emb 是同一个对象、同一张表：40960 × 128 个 float32 = 20 MiB。',
+      code: ['nanovllm/layers/rotary_embedding.py', 51, 59],
+      view: [3.2, -7.25, 11.0, 2.9, 1.2],
+      state: { ...ATT, fn: ['get_rope（建模型时）', '28 层各调一次，参数相同'], pos: 1, table: 'ring',
+        items: [['ink', C, 1.7, ['@lru_cache(1)：参数一样', '→ 返回同一个对象', '28 层 → 1 张表，20 MiB'], 4.4, 2.3]] },
+      notes: [
+        { at: top(TAB_X, -3.0, 0.2), title: '只有一张', text: '建表时显式用 float32，没跟着模型变成 bf16（rotary_embedding.py:29-30）。' },
+        { at: top(C, 1.7), title: '计算结果', text: 'lru_cache(1) 只记最近一次调用；28 次调用参数相同，第 2 次起都命中。' },
+      ] },
+    { title: '注意力：(3, 1, 8, 128)',
+      text: 'self.attn(q, k, v)：先把这 3 个新 token 的 k、v 写进 KV 缓存（槽 767、786、1034），再用 flash_attn_with_kvcache 算：q 加一维变成 (3, 1, 8, 128)——每条序列 1 个查询——按块表和各自长度 [768, 531, 11] 读回全部历史 K/V。输出 o 和这个 q 同形：(3, 1, 8, 128)。细节在"Attention"零件里。',
+      code: ['nanovllm/layers/attention.py', 71, 75],
+      view: [-1.9, 0.3, 8.3, 7.2, 1.0],
+      state: { ...ATT, fn: ['Attention.forward', '第 0 层 · decode 分支'],
+        items: [['ten', B, QZ, 'q', qT('已旋转', { read: 1 })], ['ten', B, KZ, 'k', kT('已旋转', { read: 1 })], ['ten', B, VZ, 'v', vT({ read: 1 })],
+          ['op', C, 1.7, ['Attention：先写 k、v', '进槽 767 / 786 / 1034', '再按块表读全部历史', '细节在 Attention 零件'], 4.4, 2.4],
+          ['arr', qkvR + 0.25, QZ + 1.0, cL - 0.05, QZ + 1.0], ['arr', qkvR + 0.25, KZ + 1.0, cL - 0.05, 2.3], ['arr', qkvR + 0.25, VZ + 1.0, cL - 0.05, 2.75],
+          ['arr', C, 2.95, C, TZ2 - 0.05], ['ten', C, TZ2, 'o', O({ lab: CALL })]] },
+      notes: [
+        { at: top(C, 1.7, 0.3), title: '先写后读', text: '新 token 的 k、v 得先进缓存，注意力才看得到它自己。' },
+        { at: top(C + 0.4, TZ2 + 0.48), title: 'o (3, 1, 8, 128)', text: '3 条序列 × 1 个查询 × 8 个头 × 128 维。' },
+      ] },
+    { title: '展平成 (3, 1024)',
+      text: 'o.flatten(1, -1) 把第 1 维往后的都压平：1 × 8 × 128 = 1024，变成 (3, 1024)——8 个头的输出首尾相接排成一行。同样只是换个看法。q、k、v 到这里用完了，收掉。',
+      code: ['nanovllm/models/qwen3.py', 86, 87],
+      view: [-1.9, 3.1, 8.3, 6.1, 1.0],
+      state: { ...ATT,
+        items: [['ten', C, TZ2, 'o', O({ read: 1 })], ['ten', B, TZ2, 'flat', FLAT({ lab: CALL })], ['arr', C - 2.3, TZ2 + 0.7, B + 2.2, TZ2 + 0.7]] },
+      notes: [
+        { at: top(B, TZ2 + 0.48), title: '(3, 1024)', text: '每行还是 8 段，只是不再分维度：一行 1024 个数。' },
+      ] },
+    { title: 'o_proj：本卡的部分和',
+      text: 'o_proj 按行切在两张卡上：这张卡只有自己那 8 个头的输出，就只乘权重里对应的那一半（每卡 1024 × 1024）。算出的 y 形状已是 (3, 1024)，但只是部分和：另外 8 个头的贡献在 rank 1 的卡上。Qwen3 的 o_proj 没有偏置，第 153 行的偏置参数是 None。',
+      code: ['nanovllm/layers/linear.py', 152, 153],
+      view: [-7.5, 0.3, 3.0, 6.0, 1.0],
+      state: { ...ATT, fn: ['RowParallelLinear.forward', '第 0 层 · o_proj'],
+        items: [['ten', B, TZ2, 'flat', FLAT({ read: 1 })], ['op', A, 4.45, ['o_proj：乘本卡的权重', '(1024, 1024)'], 4.2, 1.3], ['arr', B - 2.25, 4.45, A + 2.15, 4.45],
+          ['arr', A, 3.75, A, 2.8], ['ten', A, 0.6, 'y0', Y0({ lab: CALL })]] },
+      notes: [
+        { at: top(A + 0.4, 1.08), title: '部分和', text: '另一半 8 个头 × 另一半权重，在 rank 1 上同时算。' },
+        { at: top(A, 4.45, 0.3), title: '按行切', text: '权重按输入维切开，每卡取自己那 1024 列（细节在并行线性层）。' },
+      ] },
+    { title: 'all_reduce：两卡相加 → a₀',
+      text: 'all_reduce 让两张卡把各自的 y 加起来，加完两边拿到同一个完整结果，记作 a₀（第 0 层注意力的输出）。这是本层第一次卡间通信，走 NCCL；会合的是两张 GPU，两个主线程都不在这里等（rank 0 只在最后把采样结果拷回 CPU 时等）。self_attn 返回，hidden_states 换成 a₀。',
+      code: ['nanovllm/layers/linear.py', 154, 156],
+      view: [-7.5, -3.65, 4.1, 4.5, 1.2],
+      state: { ...L0, fn: ['RowParallelLinear.forward', '第 0 层 · o_proj'], H: { label: a0, hot: 1 }, R: { label: e },
+        items: [['ten', A, 0.6, 'y0', Y0({ read: 1 })], ['ten', B, 0.6, 'y1', Y0({ label: ['rank 1 的部分和', '(3, 1024)'] })], ['man', 3.55, 1.65, R1],
+          ['arr', A, 0.45, A, HB + 0.1], ['arr', B - 1.0, 0.45, A + 2.0, HB + 0.1], ['ink', -2.2, 3.7, ['all_reduce：两卡的 y 相加', '两边都得到 a₀，完整的 (3, 1024)'], 7.6, 1.2]] },
+      notes: [
+        { at: top(B + 0.4, 1.08), title: 'rank 1 的那一半', text: '蓝色小人 = rank 1 的主线程，它那张卡上算的是另外 8 个头。' },
+        { at: Hlab, title: 'hidden_states = a₀', text: 'residual 还是 e，注意力一路没碰它。' },
+      ] },
+    { title: '先把残差加上',
+      text: '第 157 行：post_attention_layernorm(hidden_states, residual)。带着 residual 调用时走 add_rms_forward：先把注意力输出 a₀ 和残差 e 逐个相加（转成 float32 加），这个和存成新的残差 e + a₀。这就是"残差连接"：每段的输出加回主干上。',
+      code: ['nanovllm/layers/layernorm.py', 34, 36],
+      view: VW,
+      state: { ...L0, fn: ['RMSNorm.add_rms_forward', '第 0 层 · post_attention_layernorm'], H: { label: a0, read: 1 }, R: { label: ea, hot: 1 },
+        items: [ADD(['① x = a₀ + e', '② residual = x（存回 bf16）']), ...toAdd, addToR] },
+      notes: [
+        { at: Rlab, title: 'residual = e + a₀', text: '新的残差。旧的 e 没人再指着，就丢了。' },
+        { at: top(-2.2, 1.55, 0.3), title: '一个函数里', text: '加法和下一步的归一化写在同一个 @torch.compile 函数里。' },
+      ] },
+    { title: '再归一化',
+      text: '同一个函数接着对这个和做 RMSNorm（和第 0 层开头一样的四步），结果交给 hidden_states：norm(e + a₀)。函数一次交回两样：归一化结果和新残差。',
+      code: ['nanovllm/layers/layernorm.py', 37, 40],
+      view: VW,
+      state: { ...L0, fn: ['RMSNorm.add_rms_forward', '第 0 层 · post_attention_layernorm'], H: { label: nea, hot: 1 }, R: { label: ea },
+        items: [ADD(['③ var = x 每行平方的均值', '④ 乘 1/√(var + eps)，再乘 weight']), addToH] },
+      notes: [
+        { at: Hlab, title: 'hidden_states = norm(e + a₀)', text: '归一化的是加完残差的和，不是 a₀ 本身。' },
+      ] },
+    { title: 'gate_up：(3, 3072)',
+      text: '进 MLP。第一个矩阵 gate_up_proj 把 gate、up 两个投影并在一起算：本卡的权重 3072 行 = gate 1536 + up 1536（全模型 MLP 中间维 3072，两卡各一半）。(3, 1024) → (3, 3072)。按列切，不通信。',
+      code: ['nanovllm/models/qwen3.py', 113, 114],
+      view: [-7.5, -3.65, -2.5, 6.0, 1.0],
+      state: { ...MLP, H: { label: nea, read: 1 },
+        items: [['op', A, F_OP, ['gate_up_proj：乘本卡的权重', '细节在并行线性层'], 4.6, 1.1], ...down(A), ['ten', A, F_T, 'gu', { ...GU, lab: CALL }]] },
+      notes: [
+        { at: top(A - 1.15, F_T + 2.92), title: 'gate · up', text: '前一半当"阀门"，后一半是要放过去的值。' },
+      ] },
+    { title: 'SiLU(gate) × up',
+      text: 'SiluAndMul 把 3072 切成前后两半：前一半 gate 过 SiLU（x · sigmoid(x)：负数压向 0，正数基本放行），再逐个乘后一半 up，得到 (3, 1536)。gate 像一排按元素的阀门，决定 up 的每一维放多少过去。',
+      code: ['nanovllm/layers/activation.py', 8, 11],
+      view: [-7.5, 0.3, 3.0, 6.0, 1.0],
+      state: { ...MLP, fn: ['SiluAndMul.forward', '第 0 层 · mlp'], H: { label: nea },
+        items: [['ten', A, F_T, 'gu', { ...GU, read: 1 }], ['op', B, 1.3, ['切成两半：gate、up', 'silu(gate) × up'], 4.4, 1.4], ['arr', A + 2.4, 3.2, B - 2.3, 1.5], ['arr', B, 2.05, B, XZ - 0.05],
+          ['ten', B, XZ, 'act', XACT({ lab: CALL })]] },
+      notes: [
+        { at: top(B, XZ + 1.0), title: '(3, 1536)', text: '代码里这个结果又叫 x（Qwen3MLP.forward 第 115 行）。' },
+      ] },
+    { title: 'down_proj：回到 (3, 1024)',
+      text: 'down_proj 和 o_proj 一样按行切：每卡用自己的 1536 维乘出 (3, 1024) 的部分和，再 all_reduce 两卡相加——本层第二次、也是最后一次卡间通信。结果记作 m₀（第 0 层 MLP 的输出），交给 hidden_states。',
+      code: ['nanovllm/models/qwen3.py', 116, 117],
+      view: [-7.5, -3.65, 4.1, 5.9, 1.2],
+      state: { ...MLP, fn: ['Qwen3MLP.forward', '第 0 层 · mlp'], H: { label: m0, hot: 1 },
+        items: [['ten', B, XZ, 'act', XACT({ read: 1 })], ['op', B, 1.3, ['down_proj：乘本卡的权重', '再 all_reduce 两卡相加'], 4.4, 1.4], ['arr', B, XZ - 0.1, B, 2.05],
+          ['arr', B - 2.25, 1.0, A + 1.6, HB + 0.1], ['man', 3.55, 1.3, R1]] },
+      notes: [
+        { at: Hlab, title: 'hidden_states = m₀', text: 'residual 还是 e + a₀：MLP 一路没碰它。' },
+        { at: top(3.55, 1.3, 0.9), title: 'rank 1', text: '另一半 1536 维在 rank 1 的卡上，all_reduce 时会合。' },
+      ] },
+    { title: '本层返回：m₀ 没加进残差',
+      text: '第 0 层到此结束，交回两样：hidden_states = m₀，residual = e + a₀。注意：MLP 的输出 m₀ 没有加回残差。照"残差连接"的写法，这一层末尾应该是 e + a₀ + m₀；这里把这次加法推迟了——交给下一层的第一个归一化去做。',
+      code: ['nanovllm/models/qwen3.py', 158, 159],
+      view: [-7.5, -3.65, 3.1, 3.5, 1.0],
+      state: { ...MLP, fn: fnLayer(0, 'return'), H: { label: m0, read: 1 }, R: { label: ea, read: 1 },
+        items: [['ink', -2.2, 1.35, ['return (hidden_states, residual)', '= (m₀, e + a₀)'], 8.6, 1.4], ['ghost', B, 2.85, 'residual 里还没有 m₀', 4.6, 0.8]] },
+      notes: [
+        { at: Rlab, title: '还是 e + a₀', text: '少了 m₀。这不是漏了，是推迟了。' },
+        { at: top(B, 2.85), title: '欠着一次加法', text: '虚线 = 还不存在：e + a₀ + m₀ 这个和此刻没人算过。' },
+      ] },
+    { title: '第 1 层：加法在这里补上',
+      text: '第 1 层开头，residual 不再是 None，走第 155 行：input_layernorm(m₀, e + a₀) 用的就是前面那个 add_rms_forward——先加：residual = e + a₀ + m₀，欠的那次加法在这里补上；再归一化，交给 hidden_states。从这层起，每层开头都这样。',
+      code: ['nanovllm/models/qwen3.py', 154, 155],
+      view: [-7.5, -6.95, 3.1, 2.55, 1.0],
+      state: { grid: 1, layer: 1, layerHot: 1, done: 1, fn: fnLayer(1, 'input_layernorm'), H: { label: 'norm(e + a₀ + m₀)', hot: 1 }, R: { label: 'e + a₀ + m₀', hot: 1 },
+        items: [ADD(['input_layernorm(m₀, e + a₀)', '先加，再归一化']), ...toAdd, addToR, addToH] },
+      notes: [
+        { at: top(gx(1), gz(1)), title: 'layer = 第 1 层', text: '浅橙 = 走过的层。' },
+        { at: Rlab, title: 'e + a₀ + m₀', text: '到这里第 0 层的两段输出才都进了残差。' },
+      ] },
+    { title: '假设：本层末尾就加上',
+      text: '假设（源码不是这样）：照教科书写法，第 0 层末尾自己算 x = e + a₀ + m₀ 交出去，第 1 层开头只做归一化。第 1 层拿到的同样是 norm(e + a₀ + m₀)，数学上一样。nano-vllm 推迟这次加法，让"加残差"和"归一化"进同一个编译过的函数（layernorm.py:28）。【推断】省掉单独做加法时把 (3, 1024) 整张多读写一遍；代价是最后还得补一次（qwen3.py:182）。',
+      code: ['nanovllm/layers/layernorm.py', 28, 40],
+      view: [-7.5, -3.65, 3.1, 5.6, 1.0],
+      state: { ...MLP, fn: fnLayer(0, 'return'), hypo: 1, H: { label: m0 }, R: { label: ea },
+        items: [['ban', -2.2, 1.0, ['假设：每层末尾自己把 m₀ 加回残差（源码不是这样）'], 9.8, 0.9, true],
+          ['ink', A, 3.6, ['真实写法：第 1 层开头', 'add_rms(m₀, e + a₀)', '→ norm(e + a₀ + m₀)'], 4.6, 2.6],
+          ['ghost', B, 2.75, ['假设：第 0 层就交出', 'x = e + a₀ + m₀'], 4.6, 1.4], ['op', B, 4.65, ['第 1 层只做 norm(x)', '→ norm(e + a₀ + m₀)'], 4.6, 1.4, true]] },
+      notes: [
+        { at: top(B, 2.75), title: '假设的 x', text: '虚线 = 假设，源码里不存在这个张量。' },
+        { at: top(B, 4.65, 0.3), title: '两边一样', text: '第 1 层拿到的都是 norm(e + a₀ + m₀)，只是加法挪了地方。' },
+      ] },
+    { title: '跳过：28 层照此类推',
+      text: '跳过中间：第 1–27 层结构一样、权重各不相同，每层用上一层交回的 (hidden_states, residual)，开头补上一层欠的加法，末尾再欠一次。走完第 27 层（最后一层）：hidden_states = m₂₇，residual = e + a₀ + m₀ + … + a₂₇，还差 m₂₇。期间每层两次 all_reduce，28 层共 56 次。',
+      code: ['nanovllm/models/qwen3.py', 180, 181],
+      view: [-7.5, -6.95, 3.1, 2.55, 1.0],
+      state: { grid: 1, layer: 27, layerHot: 1, done: 27, fn: fnLayer(27, 'return'), H: { label: 'm₂₇', hot: 1 }, R: { label: 'e + a₀ + m₀ + … + a₂₇', hot: 1 },
+        items: [['ban', -2.2, 1.45, ['跳过：第 1–27 层照此类推', '每层：归一化 → 注意力 → 归一化 → MLP'], 9.0, 1.7]] },
+      notes: [
+        { at: top(gx(27), gz(27)), title: '第 27 层', text: '最后一层。28 块牌都走过了。' },
+        { at: Rlab, title: '还差 m₂₇', text: '最后一层 MLP 的输出还没进残差。' },
+      ] },
+    { title: '最后的 norm：补上 m₂₇',
+      text: '循环结束，最后一个归一化 self.norm 同样带着残差调用：先把还欠着的 m₂₇ 加上，再归一化。返回的第二样（新残差）用 _ 接住、不再用，所以 residual 托盘收成虚线。28 层推迟的加法到这里全部补齐，forward 返回 (3, 1024)。这也是录好的 CUDA graph 的结尾。',
+      code: ['nanovllm/models/qwen3.py', 182, 183],
+      view: VW,
+      state: { grid: 1, done: 28, fn: ['Qwen3Model.forward', '最后的 norm'], H: { label: 'norm(e + … + m₂₇)', hot: 1 }, R: { label: '_：不再用', ghost: 1 },
+        items: [ADD(['self.norm(m₂₇, residual)', '先补上 m₂₇，再归一化']), ...toAdd, addToH] },
+      notes: [
+        { at: Hlab, title: '模型的输出', text: '每个 token 一行 1024 个数，交给输出层。' },
+        { at: Rlab, title: '_', text: '加完的和只用来归一化，不再交出去。' },
+      ] },
+    { title: '交给输出层：logits',
+      text: '模型前向到此为止；第 212 行在 graph 外接着调 compute_logits：lm_head 给每个 token 算词表里每个词的分数。每卡先算自己那半张词表 (3, 75968)，再 gather 到 rank 0 拼成 (3, 151936)。lm_head 的权重就是词嵌入那张表（qwen3.py:202-203）。细节在"词表并行"零件里，之后交给采样器。',
+      code: ['nanovllm/models/qwen3.py', 212, 216],
+      view: [-7.5, -3.65, -2.5, 6.0, 1.0],
+      state: { grid: 1, done: 28, fn: ['Qwen3ForCausalLM.compute_logits', 'graph 外 · rank 0 收齐'], H: { label: 'norm(e + … + m₂₇)', gold: 1, read: 1 },
+        items: [['op', A, F_OP, ['lm_head：和词嵌入共用权重', '细节在词表并行'], 4.6, 1.1], ...down(A),
+          ['ten', A, F_T, 'logits', { name: 'logits', label: '每行：每个词一个分数', lab: GOLD, foot: '(3, 151936) · 只在 rank 0' }]] },
+      notes: [
+        { at: top(A, F_T + 1.0), title: 'logits', text: '金色 = 算定的结果。rank 1 的半张分数已 gather 过来，rank 1 自己拿到 None。' },
+      ] },
+  ];
+
+  return {
+    group, size: [W, D], height: 1.2,
+    title: '一个 token 穿过 28 层',
+    intro: '这是 engine 第 3 步（decode）里的一次模型前向：输入打包送来 A、B、C 各 1 个新 token（A#1、B#1、C#1，位置 767、530、10），看它们的向量怎么穿过 28 层解码层，最后交给输出层算分数、再交给采样器。尺寸是两卡时 rank 0 这张卡上的：每卡 8 个注意力头、4 个 KV 头，head_dim 128，hidden 1024，MLP 每卡 1536。数学点到为止：每个算子一句话加形状。本场景的约定：托盘 = 一个张量，3 道横条 = 3 个 token 各一行，横条里的小格 = 头；e、a₀、m₀ 是嵌入结果、第 0 层注意力输出、第 0 层 MLP 输出的简称。',
+    steps, set,
+  };
+}
