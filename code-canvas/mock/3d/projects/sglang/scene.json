@@ -1,0 +1,570 @@
+{
+ "title": "SGLang",
+ "subtitle": "一个推理服务引擎：三个进程围成一圈，调度器一边排下一步、GPU 一边算上一步",
+ "repo": "sgl-project/sglang",
+ "commit": "adda3cac78",
+ "howto": [
+  [
+   "板子",
+   "一块板 = 一个进程。"
+  ]
+ ],
+ "not_covered": "（待写）",
+ "threads": {
+  "caller": {
+   "label": "你的线程（主进程）",
+   "color": "#ff5c00",
+   "home": "app"
+  },
+  "sched": {
+   "label": "Scheduler 主线程",
+   "color": "#1971c2",
+   "home": "loop"
+  },
+  "detok": {
+   "label": "Detokenizer 主线程",
+   "color": "#2f9e44",
+   "home": "detok"
+  }
+ },
+ "boards": [
+  {
+   "id": "M",
+   "label": "主进程 · 你的 Python 进程",
+   "x": 0,
+   "z": 0,
+   "w": 13.2,
+   "d": 16,
+   "h": 0.4,
+   "color": "#243049"
+  },
+  {
+   "id": "S",
+   "label": "Scheduler 进程",
+   "x": 18.8,
+   "z": 0,
+   "w": 32.6,
+   "d": 16,
+   "h": 0.4,
+   "color": "#243049"
+  },
+  {
+   "id": "D",
+   "label": "Detokenizer 进程",
+   "x": 0,
+   "z": -13.6,
+   "w": 13.2,
+   "d": 9.2,
+   "h": 0.4,
+   "color": "#243049"
+  }
+ ],
+ "zones": [
+  {
+   "id": "libM",
+   "on": "M",
+   "label": "sglang",
+   "sub": "一个库 · 跑在你的进程里",
+   "x": 4.4,
+   "z": 0.6,
+   "w": 8.2,
+   "d": 14.8,
+   "h": 0.22,
+   "color": "#3f5a8c",
+   "labelAt": {
+    "x": 4.8,
+    "z": 12.6,
+    "w": 7.4,
+    "d": 2.4
+   }
+  },
+  {
+   "id": "libS",
+   "on": "S",
+   "label": "sglang",
+   "sub": "调度 · 记忆 · 模型",
+   "x": 19.4,
+   "z": 0.6,
+   "w": 31.4,
+   "d": 14.8,
+   "h": 0.22,
+   "color": "#3f5a8c",
+   "labelAt": {
+    "x": 26.4,
+    "z": 12.4,
+    "w": 4.8,
+    "d": 2.6
+   }
+  },
+  {
+   "id": "libD",
+   "on": "D",
+   "label": "sglang",
+   "sub": "只做反分词",
+   "x": 0.6,
+   "z": -13.0,
+   "w": 12.0,
+   "d": 8.0,
+   "h": 0.22,
+   "color": "#3f5a8c",
+   "labelAt": {
+    "x": 8.6,
+    "z": -12.6,
+    "w": 3.6,
+    "d": 2.2
+   }
+  }
+ ],
+ "parts": [
+  {
+   "id": "app",
+   "kind": "pad",
+   "on": "M",
+   "label": "你的代码",
+   "sub": "Engine() · generate()",
+   "x": 0.7,
+   "z": 5.6,
+   "w": 3.2,
+   "d": 4.8,
+   "color": "#e9ecef",
+   "model": "app"
+  },
+  {
+   "id": "engine",
+   "kind": "chip",
+   "on": "libM",
+   "label": "Engine",
+   "sub": "起进程 · 同步变异步",
+   "x": 5.0,
+   "z": 1.2,
+   "w": 7.0,
+   "d": 4.2,
+   "color": "#495057",
+   "model": "engine"
+  },
+  {
+   "id": "tok_mgr",
+   "kind": "chip",
+   "on": "libM",
+   "label": "TokenizerManager",
+   "sub": "分词 · 等待单",
+   "x": 5.0,
+   "z": 6.2,
+   "w": 7.0,
+   "d": 5.8,
+   "color": "#e8590c",
+   "model": "tok_mgr"
+  },
+  {
+   "id": "loop",
+   "kind": "chip",
+   "on": "libS",
+   "label": "调度循环",
+   "sub": "event_loop_overlap",
+   "x": 20.0,
+   "z": 1.2,
+   "w": 5.8,
+   "d": 4.6,
+   "color": "#f59f00",
+   "model": "loop"
+  },
+  {
+   "id": "admit",
+   "kind": "chip",
+   "on": "libS",
+   "label": "准入与预算",
+   "sub": "PrefillAdder",
+   "x": 20.0,
+   "z": 6.6,
+   "w": 5.8,
+   "d": 4.0,
+   "color": "#e67700",
+   "model": "admit"
+  },
+  {
+   "id": "result",
+   "kind": "chip",
+   "on": "libS",
+   "label": "结果处理",
+   "sub": "先发 · 后放",
+   "x": 20.0,
+   "z": 11.4,
+   "w": 5.8,
+   "d": 3.6,
+   "color": "#d9480f",
+   "model": "result"
+  },
+  {
+   "id": "batch",
+   "kind": "chip",
+   "on": "libS",
+   "label": "ScheduleBatch",
+   "sub": "把请求拼成张量",
+   "x": 26.6,
+   "z": 1.2,
+   "w": 4.6,
+   "d": 6.0,
+   "color": "#868e96",
+   "model": "batch"
+  },
+  {
+   "id": "radix",
+   "kind": "chip",
+   "on": "libS",
+   "label": "前缀树",
+   "sub": "UnifiedRadixCache",
+   "x": 32.0,
+   "z": 1.2,
+   "w": 7.2,
+   "d": 6.6,
+   "color": "#2f9e44",
+   "model": "radix"
+  },
+  {
+   "id": "lru",
+   "kind": "chip",
+   "on": "libS",
+   "label": "锁与逐出",
+   "sub": "LRU · 无锁叶子",
+   "x": 32.0,
+   "z": 8.6,
+   "w": 7.2,
+   "d": 2.8,
+   "color": "#5c940d",
+   "model": "lru"
+  },
+  {
+   "id": "kv",
+   "kind": "chip",
+   "on": "libS",
+   "label": "KV 池与分配器",
+   "sub": "拿行 · 拿槽 · 还",
+   "x": 32.0,
+   "z": 12.0,
+   "w": 7.2,
+   "d": 3.0,
+   "color": "#0c8599",
+   "model": "kv"
+  },
+  {
+   "id": "worker",
+   "kind": "chip",
+   "on": "libS",
+   "label": "模型执行",
+   "sub": "ForwardBatch · CUDA graph",
+   "x": 40.0,
+   "z": 1.2,
+   "w": 5.0,
+   "d": 5.0,
+   "color": "#7048e8",
+   "model": "worker"
+  },
+  {
+   "id": "sampler",
+   "kind": "chip",
+   "on": "libS",
+   "label": "采样",
+   "sub": "贪心 = argmax",
+   "x": 40.0,
+   "z": 7.0,
+   "w": 5.0,
+   "d": 2.6,
+   "color": "#fab005",
+   "model": "sampler"
+  },
+  {
+   "id": "qwen3",
+   "kind": "chip",
+   "on": "libS",
+   "label": "Qwen3",
+   "sub": "28 层 · RadixAttention",
+   "x": 45.6,
+   "z": 1.2,
+   "w": 4.6,
+   "d": 8.4,
+   "color": "#364fc7",
+   "model": "qwen3"
+  },
+  {
+   "id": "detok",
+   "kind": "chip",
+   "on": "libD",
+   "label": "Detokenizer",
+   "sub": "token → 文字",
+   "x": 1.2,
+   "z": -12.4,
+   "w": 7.0,
+   "d": 6.8,
+   "color": "#2b8a3e",
+   "model": "detok"
+  },
+  {
+   "id": "pipe",
+   "kind": "res",
+   "on": "ground",
+   "label": "启动 Pipe",
+   "sub": "只在开机用两次",
+   "x": 14.3,
+   "z": 1.4,
+   "w": 3.4,
+   "d": 2.2,
+   "color": "#dee2e6",
+   "model": "pipe"
+  },
+  {
+   "id": "ipc_req",
+   "kind": "res",
+   "on": "ground",
+   "label": "① 请求管",
+   "sub": "ZMQ PUSH→PULL",
+   "x": 14.3,
+   "z": 7.4,
+   "w": 3.4,
+   "d": 2.6,
+   "color": "#ffa8a8",
+   "model": "ipc"
+  },
+  {
+   "id": "ipc_tok",
+   "kind": "res",
+   "on": "ground",
+   "label": "② 出 token 管",
+   "sub": "ZMQ PUSH→PULL",
+   "x": 19.6,
+   "z": -4.4,
+   "w": 3.4,
+   "d": 2.6,
+   "color": "#ffa8a8",
+   "model": "ipc"
+  },
+  {
+   "id": "ipc_str",
+   "kind": "res",
+   "on": "ground",
+   "label": "③ 回文本管",
+   "sub": "ZMQ PUSH→PULL",
+   "x": 6.6,
+   "z": -3.4,
+   "w": 3.4,
+   "d": 2.6,
+   "color": "#ffa8a8",
+   "model": "ipc"
+  },
+  {
+   "id": "gpu",
+   "kind": "shelf",
+   "on": "ground",
+   "label": "GPU · cuda:0（H100）",
+   "x": 19.4,
+   "z": 19.0,
+   "w": 31.4,
+   "d": 10.4,
+   "color": "#2b8a3e",
+   "model": "gpu",
+   "flat": "far"
+  },
+  {
+   "id": "weights",
+   "kind": "gmem",
+   "on": "gpu",
+   "label": "权重",
+   "sub": "Qwen3-0.6B",
+   "x": 20.0,
+   "z": 20.6,
+   "w": 4.6,
+   "d": 4.6,
+   "color": "#d8b4a0",
+   "model": "weights"
+  },
+  {
+   "id": "kvbuf",
+   "kind": "gmem",
+   "on": "gpu",
+   "label": "KV 池",
+   "sub": "k_buffer / v_buffer",
+   "x": 25.2,
+   "z": 20.6,
+   "w": 9.0,
+   "d": 4.6,
+   "color": "#66d9e8",
+   "model": "kvbuf"
+  },
+  {
+   "id": "r2t",
+   "kind": "gmem",
+   "on": "gpu",
+   "label": "req_to_token",
+   "sub": "每条请求一行槽号",
+   "x": 34.8,
+   "z": 20.6,
+   "w": 6.4,
+   "d": 4.6,
+   "color": "#99e9f2",
+   "model": "r2t"
+  },
+  {
+   "id": "fmap",
+   "kind": "gmem",
+   "on": "gpu",
+   "label": "FutureMap",
+   "sub": "下一步的输入 token",
+   "x": 41.8,
+   "z": 20.6,
+   "w": 3.4,
+   "d": 4.6,
+   "color": "#ffd43b",
+   "model": "fmap"
+  },
+  {
+   "id": "graphs",
+   "kind": "gmem",
+   "on": "gpu",
+   "label": "CUDA graph",
+   "sub": "录好的前向",
+   "x": 45.8,
+   "z": 20.6,
+   "w": 4.4,
+   "d": 4.6,
+   "color": "#b197fc",
+   "model": "graphs"
+  },
+  {
+   "id": "rails",
+   "kind": "gmem",
+   "on": "gpu",
+   "label": "三条 CUDA 流",
+   "sub": "schedule · forward · copy",
+   "x": 20.0,
+   "z": 25.8,
+   "w": 30.2,
+   "d": 3.0,
+   "color": "#8ce99a",
+   "model": "rails"
+  },
+  {
+   "id": "disk",
+   "kind": "shelf",
+   "on": "ground",
+   "label": "磁盘 · 模型目录",
+   "x": 27.0,
+   "z": -12.6,
+   "w": 22.0,
+   "d": 6.0,
+   "color": "#fffaf0",
+   "model": "modeldir",
+   "flat": "far"
+  },
+  {
+   "id": "cfg",
+   "kind": "file",
+   "on": "disk",
+   "label": "config.json",
+   "x": 28.0,
+   "z": -10.8,
+   "w": 3.2,
+   "d": 2.6,
+   "color": "#dee2e6",
+   "model": "cfgfile"
+  },
+  {
+   "id": "tok",
+   "kind": "file",
+   "on": "disk",
+   "label": "分词器",
+   "x": 32.0,
+   "z": -10.8,
+   "w": 3.6,
+   "d": 2.6,
+   "color": "#dee2e6",
+   "model": "tokfile"
+  },
+  {
+   "id": "safet",
+   "kind": "file",
+   "on": "disk",
+   "label": "*.safetensors",
+   "x": 36.6,
+   "z": -11.0,
+   "w": 11.4,
+   "d": 3.4,
+   "color": "#d8b4a0",
+   "model": "safetensors"
+  }
+ ],
+ "links": [
+  {
+   "from": "M",
+   "to": "pipe",
+   "at": 1.9,
+   "d": 1.2
+  },
+  {
+   "from": "pipe",
+   "to": "S",
+   "at": 1.9,
+   "d": 1.2
+  },
+  {
+   "from": "M",
+   "to": "ipc_req",
+   "at": 7.9,
+   "d": 1.6
+  },
+  {
+   "from": "ipc_req",
+   "to": "S",
+   "at": 7.9,
+   "d": 1.6
+  },
+  {
+   "from": "S",
+   "to": "ipc_tok",
+   "at": 20.4,
+   "d": 1.6
+  },
+  {
+   "from": "ipc_tok",
+   "to": "D",
+   "at": -3.9,
+   "d": 1.6
+  },
+  {
+   "from": "D",
+   "to": "ipc_str",
+   "at": 7.4,
+   "d": 1.6
+  },
+  {
+   "from": "ipc_str",
+   "to": "M",
+   "at": 7.4,
+   "d": 1.6
+  },
+  {
+   "from": "S",
+   "to": "gpu",
+   "at": 30.0,
+   "d": 8.0
+  },
+  {
+   "from": "disk",
+   "to": "S",
+   "at": 36.0,
+   "d": 3.6
+  }
+ ],
+ "lessons": [
+  {
+   "title": "认识 SGLang",
+   "intro": "（待写）",
+   "callouts": [
+    {
+     "at": "app",
+     "title": "你的代码",
+     "text": "待写"
+    }
+   ],
+   "steps": []
+  }
+ ]
+}
