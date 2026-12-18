@@ -187,7 +187,7 @@ export default function kvcache(K, { w, d, color, label, threads }) {
       ref: ['nanovllm/engine/model_runner.py', 112, 115] },
     { at: [bx0 + badgeW / 2, badgeH, rowZ(3)],
       title: '装着谁的',
-      text: 'S 是几条请求共用的系统提示。块换主人只重置记账，旧 K/V 不清。',
+      text: 'S 是几条请求共用的系统提示。块换主人只重置记账，旧 K/V 不清（这里不画）。',
       ref: ['nanovllm/engine/block_manager.py', 20, 23] },
     { at: [x0 + L * 0.75, y0 + stackH, rowZ(4) + chD / 2 + wallT / 2],
       title: '写入只认槽号',

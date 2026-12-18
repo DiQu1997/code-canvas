@@ -229,7 +229,7 @@ export default function scheduler(K, { w, d, color, label, sub, threads }) {
     { at: at(KX, portTop + 0.02, (KZ0 + KZ1) / 2), title: '请队尾下车',
       text: 'decode 时块不够，就把运行队列的队尾退回等待队列最前面，让出它的块。', ref: ['nanovllm/engine/scheduler.py', 60, 62] },
     { at: at(COL[0], COL_Y + COL_H, COL[1]), title: '预算 512',
-      text: '每轮最多算 512 个 token（演示参数）；只有这一批的第一条可以分段算。', ref: ['nanovllm/engine/scheduler.py', 42, 46] },
+      text: '每轮最多算 512 个（演示参数）；只有第一条能分段算，其余放不下就等下一轮。', ref: ['nanovllm/engine/scheduler.py', 42, 46] },
     { at: at(TRAY.x1 - 0.08, trayTop, TZ), title: '这一轮的名单',
       text: '挑中的序列和各算几个；排上任何 prefill 就直接返回，不做 decode。', ref: ['nanovllm/engine/scheduler.py', 54, 55] },
   ];
@@ -723,7 +723,7 @@ export function deep(K, opts) {
       state: { ...D4, fn: 'preempt(C) · 在 schedule() 里调', c: C4P, W: ['C'], R: ['B'], L: [['A', 0]], ch: { C: [1, 2] }, hotCards: ['C'], seq: 'A', ops: ['w.appendleft'], S: [] },
       notes: [
         { at: opAt('w.appendleft'), title: '插回最前面', text: 'waiting.appendleft(seq)：下一轮 prefill 先看它。' },
-        { at: cardAt('w', 0, 2), title: '块表清空', text: '已缓存归 0：下次要整段重算。' },
+        { at: cardAt('w', 0, 2), title: '块表清空', text: '已缓存归 0：下次重新 prefill（C 只有 1 块，整段重算）。' },
       ] },
     { title: '再问：A 能写了',
       text: '内层 while 回到条件，再问 can_append(A)：块 4 刚还回来，空闲 1 ≥ 1 → True，条件为假，循环结束，没被 break 打断 → 走 else：A 排上 1 个。may_append(A) 见 769 % 256 = 1，从空闲队列取一块——正是块 4，A 的块表变成 [0, 1, 2, 4]。要是运行队列里已经没有别人可请，第 63-65 行就抢占 A 自己再 break，else 不走，A 这一轮不排上；本例没走到那里。',

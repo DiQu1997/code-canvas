@@ -575,12 +575,12 @@ export function deep(K, opts) {
     { title: '记下第几卡，建空权重',
       text: '再往上到 LinearBase：记下 tp_rank（这是第几张卡：你的进程是 0，第二个进程是 1）和 tp_size（共几张卡），然后建 weight——一个 (2048, 1024) 的空张量，每张卡只建自己那一半大小。最后把这个类自己的装载函数挂到 weight 上，装权重时 loader 按名字找到参数、调它（loader.py:21-23）。linear.py 里还有一个不切的 ReplicatedLinear（:37-51），Qwen3 没用到。',
       code: ['nanovllm/layers/linear.py', 22, 26],
-      view: secView('A'),
+      view: secView('A', -0.6, 9.4),   // 偏向左边的变量；和上一步不同镜头，页面才会在新牌子长好之后再摆编号
       state: { fn: BOOT('qkv_proj'), built: 'A', shape: 'A', vars: [['tp_rank', '0', '1', 1], ['tp_size', '2', '2'], ['weight_loader', null, null], ['', 'QKV 版的装载函数', 'QKV 版的装载函数', 1]] },
       notes: [
-        { at: varAt('A', 1, 0), title: 'tp_rank = 1', text: '两个进程跑同一段代码，只有这个数不一样；后面"取哪一半"全靠它。' },
+        { at: top(SX.A + 2.85, varZ(1, 0) - 0.36), title: 'tp_rank = 1', text: '两个进程跑同一段代码，只有这个数不一样；后面"取哪一半"全靠它。' },
         { at: bandAt('A', 0, 0), title: '空的', text: 'q、k、v 三段的位置已经定了，装载时一段段填。' },
-        { at: top(c1('A'), varZ(1, 3)), title: 'weight_loader', text: 'QKV 版的装载函数，知道 q、k、v 各放哪一段。' },
+        { at: top(SX.A + 3.45, varZ(1, 3)), title: 'weight_loader', text: 'QKV 版的装载函数，知道 q、k、v 各放哪一段。' },
       ] },
     { title: 'o_proj 切输入维',
       text: 'o_proj 把注意力的输出（16 个头 × 128 = 2048 维）变回 1024 维，是 RowParallelLinear，也就是切输入维：2048 ÷ 2 = 1024，每卡 weight (1024, 1024)；tp_dim = 1，装载时沿 weight 的第 1 维取。输出维不切，每张卡都输出完整的 1024 维——但只用了一半的输入。Qwen3 给它写死了 bias=False（qwen3.py:52）。',
@@ -686,12 +686,12 @@ export function deep(K, opts) {
     { title: 'qkv：各算各的，不通信',
       text: 'F.linear(x, weight)：x (3, 1024) 乘本卡 weight 的转置，得到 (3, 2048)。本卡 weight 的第 [0, 1024) 维出 q、[1024, 1536) 出 k、[1536, 2048) 出 v，所以结果一刀切开就是 q (3, 1024)、k (3, 512)、v (3, 512)（qwen3.py:78），也就是 8 个 q 头、4 个 KV 头。两张卡算的是不同的头，用不着对方的结果：不通信。',
       code: ['nanovllm/layers/linear.py', 72, 73],
-      view: secView('A'),
+      view: secView('A', 0.4, 10.4),   // 偏向右边的输出；和上一步不同镜头，页面才会在新牌子长好之后再摆编号
       state: { ...FWD, xin: [X3], outs: { s: 'A', kind: 'col', hot: 1 },
         calc: { s: 'A', L: ['每卡：x (3, 1024) · Wᵀ', '→ (3, 2048)，不通信'] } },
       notes: [
         { at: outAt('A', 0, 0), title: '一个输出维 → 一列输出', text: 'weight 的哪几个输出维，就出结果的哪几列：q 在前 1024 列。' },
-        { at: outAt('A', 1, 1), title: 'k (3, 512)', text: '4 个 KV 头 × 128。' },
+        { at: top(c3('A') + 1.25, bandZ('A', 1, 1)), title: 'k (3, 512)', text: '4 个 KV 头 × 128。' },
       ] },
     { title: '头对头：天然对上',
       text: 'q、k、v 先进注意力（细节见 Attention 零件）：每张卡只拿自己那 8 个 q 头、4 个 KV 头算，用不着另一张卡的头。rank 0 得到头 0–7 的输出，展平成 o (3, 1024)；rank 1 是头 8–15。o_proj 切输入维时，rank 0 装的正好是输入维 0–1023——乘的就是头 0–7 那 1024 维；rank 1 是 1024–2047，对头 8–15。前一个切输出维、后一个切输入维，切在同一处：前者的输出天然就是后者要的那一半输入，中间不用交换。',

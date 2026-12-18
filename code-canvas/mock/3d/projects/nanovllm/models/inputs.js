@@ -844,12 +844,12 @@ export function deep(K, opts) {
     { title: '存进全局 Context',
       text: 'set_context 用这一轮的数组新建一个 Context，赋给模块级的全局变量 _CONTEXT（context.py:21-23），并记下 is_prefill = True。input_ids、positions 不进 Context，直接 return 给模型；注意力层和输出层要用的东西，自己去 Context 里取（attention.py:60，embed_head.py:57）。为什么用全局变量、不当参数传？源码没写。【推断】这样模型的前向只收 (input_ids, positions) 两个参数，录 CUDA graph 和普通调用都用同一个签名。',
       code: ['nanovllm/engine/model_runner.py', 169, 170],
-      view: VARR,
+      view: V(xL, ZR.slot - 0.6, XR1, ZR.pos + 1.1),   // 下面多留一点给框外那两行的编号；和上一步不同镜头，页面才会在框和名牌长好之后再摆编号
       state: { ...S2, seqs: { head: HEAD2 }, phys: PH2, rows: { ...RALL2, bt: BT2('p'), pre: ['True', 'o'] }, gpu: ['ids', 'pos', 'cuq', 'cuk', 'slot', 'bt'], ctx: 'set' },
       notes: [
         { at: at(XR1 - 0.05, ZH), title: '每个进程一份', text: '_CONTEXT 是模块里的全局变量。rank 1 在自己的进程里存了一份一样的。' },
         { at: rowAt('pre', 0), title: 'is_prefill = True', text: '注意力层据此走 prefill 那条路。' },
-        { at: rowAt('ids', 1), title: '框外的两条', text: 'input_ids、positions 直接 return 给 run，run 拿它们调 run_model。' },
+        { at: at(sx(2) + SW / 2 - 0.05, ZR.pos + DR / 2 - 0.05), title: '框外的两条', text: 'input_ids、positions 直接 return 给 run，run 拿它们调 run_model。' },
       ] },
     { title: '换到第 3 轮：decode',
       text: '跳到第 3 轮：三条序列各采到了 1 个新 token（A#1、B#1、C#1），这一轮每条只算这 1 个，走 prepare_decode。一个循环填三样：input_ids 只放每条的 last_token；positions 放 len(seq) − 1——新 token 是序列的最后一个，位置就是长度减一：767、530、10；context_lens 放 len(seq)：768、531、11，也就是新 token 要读的 K 的个数（含它自己），取代了 prefill 里的 cu_seqlens_k。decode 用不到 cu_seqlens 和两个最大值。',

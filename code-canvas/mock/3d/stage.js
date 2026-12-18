@@ -439,7 +439,7 @@ function cards(items, keepClear = []) {
     const el = document.createElement('div');
     el.className = 'card';
     el.style.setProperty('--c', color);
-    el.innerHTML = `<b>${esc(title)}</b><p>${esc(text)}</p>` + (ref ? `<small>${esc(ref[0])}:${ref[1]}${ref[2] > ref[1] ? '–' + ref[2] : ''}</small>` : '');
+    el.innerHTML = `<b>${esc(title)}</b><p>${esc(text)}</p>` + (ref ? `<small>${esc(ref[0].split('/').pop())}:${ref[1]}${ref[2] > ref[1] ? '–' + ref[2] : ''}</small>` : '');
     $('#cards').appendChild(el);
     return el;
   };
@@ -569,7 +569,7 @@ function pinsSvg(W, H) {
     const spots = [];
     anchors.forEach(([ax, ay]) => {
       let best = null;
-      for (const dist of [46, 66, 90, 120]) for (let k = 0; k < 16; k++) {
+      for (const dist of [46, 66, 90, 120, 160, 210]) for (let k = 0; k < 16; k++) {
         const t = (k / 16) * Math.PI * 2 - Math.PI / 4, x = ax + Math.cos(t) * dist, y = ay + Math.sin(t) * dist;
         if (x < 16 || y < 16 || x > W - 16 || y > H - 16) continue;
         if (keep.some(([l, tp, r, b]) => x > l && x < r && y > tp && y < b)) continue;
@@ -609,7 +609,7 @@ function pinsSvg(W, H) {
 
 // ---------- 画一帧 ----------
 const tickers = Object.values(P).filter((p) => p.model && p.model.tick);
-let queued = false, spin = false;
+let queued = false, spin = false, wasAnim = false;
 function draw() {
   if (queued) return;
   queued = true;
@@ -629,6 +629,10 @@ function draw() {
       if (k >= 1) fly = null;
     }
     const moving = hops.length > 0, busy = K.runTweens(now);
+    // 动画刚停的那一帧：内部场景的编号圆圈要按最终画面重新找空地（动画开头那一帧新东西还没长出来，会落到它们身上）
+    const anim = moving || !!fly || busy || spin;
+    if (wasAnim && !anim) pinCache.key = '';
+    wasAnim = anim;
     renderer.shadowMap.needsUpdate = shadowStale || busy || moving || spin;
     shadowStale = busy || moving || spin; // 动画的最后一帧之后再补算一次
     for (const p of tickers) if (p.body.visible) p.model.tick(now / 1000);

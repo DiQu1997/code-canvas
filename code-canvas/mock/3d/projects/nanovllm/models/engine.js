@@ -182,7 +182,7 @@ export default function engine(K, { w, d, color, label, sub, threads }) {
   const [lx, lz] = onRing(0);
   const legend = [
     { at: [lx, yT + 0.03, lz], title: '主循环',
-      text: '没做完就再转一圈 step：挑人 → 上 GPU 算 → 记账。',
+      text: '没做完就再跑一轮 step：挑人 → 上 GPU 算 → 记账。',
       ref: ['nanovllm/engine/llm_engine.py', 49, 53] },
     { at: [CX + HR * 0.62, yH, CZ - HR * 0.35], title: '第几轮',
       text: '主循环调一次 step() 叫一轮；每轮返回 token 数：prefill 记总数，decode 记负的条数。',
@@ -744,7 +744,7 @@ export function deep(K, opts) {
       state: { ...BUILT, cfgHot: [C.budget, C.nseqs, C.eos, C.bs, C.nb], memHot: [4], ...FNI },
       notes: [
         { at: memAt(4), title: 'self.scheduler', text: '里面有等待、运行两个队列（generate 时在左前方出现）和管 5 个 KV 块的 BlockManager。' },
-        { at: cfgAt(C.budget), title: '预算 512', text: '只管 prefill：一轮里 prefill 排上的 token（提示词，或被抢占后整段重算的）加起来不超过它（scheduler.py:32）。' },
+        { at: cfgAt(C.budget), title: '预算 512', text: '只管 prefill：一轮里 prefill 排上的 token（提示词，或被抢占后重新 prefill 的）加起来不超过它（scheduler.py:32）。' },
         { at: cfgAt(C.nb), title: '5 块', text: 'BlockManager 按这个数建 5 个空块（块管理零件里演）。' },
       ] },
     { title: '登记退出时收工',

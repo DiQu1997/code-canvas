@@ -108,7 +108,7 @@ export default function cfgfile(K, { w, d, color, label, threads }) {
     legend: [
       { at: onPage(pw / 2 - 0.18 - valW / 2, yS, rowZ(1)),
         title: '28 层',
-        text: '模型按这里的层数一层层建出来：28 个解码层叠在一起。',
+        text: '模型按这里的层数一层层建出来：28 个解码层【外部：模型配置】叠在一起。',
         ref: ['nanovllm/models/qwen3.py', 170, 170] },
       { at: onPage(lx + 0.3 + keyW / 2, yS, rowZ(2)),
         title: '先读它',

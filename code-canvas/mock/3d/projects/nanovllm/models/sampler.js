@@ -317,7 +317,7 @@ export function deep(K, opts) {
   //   tlist / trow / tcol 1|2    CPU 温度列表 / GPU 上的 (3,) / 竖成的一列（2 = 这一步写或读，橙）
   //   L / P / E  值的名字（VALS）  三张表 A 行的值；xHot A 行这一步写（橙）、xRing 这一步读（橙环）；q2 / e2 是假设（虚线）
   //   Ln / LnHot / Pn / PnHot    名牌小字；这一步换了所指 / 内容（橙环）
-  //   S '1' | '0'（0 = 假设）、Sring   sample_tokens     tok 1|2  CPU 的 token_ids（2 = 定了，金）
+  //   S '1' | '0'（0 = 假设）、SHot、Sring   sample_tokens（SHot = 这一步刚写出，橙；之后金）     tok 1|2  CPU 的 token_ids（2 = 定了，金）
   //   arr ['tl' | 'tok']   这一步的数据流向（橙）
   //   vm { z, d, lines } / vc [行] / vs [行]  墨色计算牌：GPU 表间 / CPU / 假设的参数卡旁
   //   sp 'real' | 'zero'（spRing 这一步读）  nok  不存在的 top_k / top_p   hist  已删掉的贪心分支
@@ -395,7 +395,7 @@ export function deep(K, opts) {
     // sample_tokens
     if (s.S) {
       want('sname', () => nameP(['sample_tokens', '(3,)'], 2.4), [RC_X, PT, BZ[2].hd]);
-      want('sA|' + s.S, () => (s.S === '0' ? ghost('0', RCW, AD) : goldc('1', RCW, AD)), [RC_X, PT, BZ[2].A]);
+      want(`sA|${s.S}|${s.SHot ? 1 : 0}`, () => (s.S === '0' ? ghost('0', RCW, AD) : s.SHot ? cell('1', RCW, CALL, AD) : goldc('1', RCW, AD)), [RC_X, PT, BZ[2].A]);
       for (const r of ['B', 'C']) want('s' + r, () => faded(RCW, RD), [RC_X, PT, BZ[2][r]]);
       if (s.Sring) want('sring', () => ring(RCW + 0.28, AD + 0.28), [RC_X, PT, BZ[2].A], CALL);
     }
@@ -598,9 +598,9 @@ export function deep(K, opts) {
       text: 'argmax(dim=-1) 在每一行里找最大那一格的下标（从 0 数）。A 行 [0.313, 0.739, 0.071, 0.013] 里最大的是 0.739，下标 1——选中的是概率只有 0.148 的词 1，而不是最可能的词 0：这是抽样，不是挑最大概率（贪心）。B、C 两行同样各出一个下标。结果 sample_tokens 形状 (3,)，还在 GPU 上，forward 把它返回。',
       code: ['nanovllm/layers/sampler.py', 11, 12],
       view: V([-10.3, -2.6, 1.5, 3.2]),
-      state: { fn: FN_SMP, ...DONE, PRing: 1, vm: VM_AM },
+      state: { fn: FN_SMP, ...DONE, SHot: 1, PRing: 1, vm: VM_AM },
       notes: [
-        { at: rcAt(2), title: 'sample_tokens', text: '一行一个下标；A 行是 1。金色 = 已算定、之后不再变。' },
+        { at: rcAt(2), title: 'sample_tokens', text: '一行一个下标；A 行是 1。橙色 = 这一步刚写出；下一步起它定了，画成金色。' },
         { at: vmAt(M2), title: '比较结果', text: '四个数里 0.739 最大。' },
         { at: cellAt(2, 0), title: '最可能的这次没选上', text: '概率 0.783 的词 0，这次被噪声压下去了。' },
       ] },

@@ -207,7 +207,7 @@ export default function loader(K, opts) {
       ref: ['nanovllm/utils/loader.py', 25, 28] },
     { at: [CX, BEDY + 0.01, ZB1 - 0.06],
       title: '只留本卡一半',
-      text: '整份切两半：rank 0 留前一半，rank 1 留后一半，另一半不拷。',
+      text: '线性层和词表整份切两半，rank 0 留前、rank 1 留后；归一化权重整份拷。',
       ref: ['nanovllm/layers/linear.py', 126, 128] },
   ];
 

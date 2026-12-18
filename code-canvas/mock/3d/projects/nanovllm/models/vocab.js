@@ -254,7 +254,7 @@ export default function vocab(K, opts) {
 //   "三种绿"小图例                                  查表这半摆在左站台 rank 0 一侧；打分这半只在换段那步摆在右边空地上
 //   rank 0 查表的两道刻痕 + 各自的短线和行号牌       行 0、行 872 挨得太近，牌子一左一右分开标
 //
-// 颜色按 model-spec 第十一节：橙 = 这一步读或写的；浅橙 = 前几步碰过的；金 = 算定的值；墨色牌 = 比较 / 计算结果，用完就收；
+// 颜色按 model-spec 第十一节：橙 = 这一步读或写的（刚算出的值在写出它的那一步也是橙）；浅橙 = 前几步碰过的；金 = 算定的值（下一步起）；墨色牌 = 比较 / 计算结果，用完就收；
 // 深灰白字 = 变量名牌；半透明 + 虚线边 = 本卡没有 / 空位 / None / 假设。三种绿是零件主色的深浅：深绿 = 区域名，浅绿 = 函数牌，亮绿 = weight。
 // 数据：story.md 第 7 节——C 的开头两个 token 151644、872【外部】，第 2 轮 cu_seqlens_q = [0, 255, 273, 283]，第 3 轮 decode，第 1 轮 A 分段算。
 const VOC = 151936, PER = VOC / 2;
@@ -333,14 +333,8 @@ export function deep(K, opts) {
   }
   const cell = (t, w, col, d = 0.8) => plate(t, w, d, col, { h: 0.1 });
   const ghost = (t, w, d) => plate(t, w, d, LGREY, { h: 0.06, opacity: 0.45, dash: DGREY });
-  function ring(w, d, col, h = 0.05) { return noShadow(K.box(w, h, d, col, 0.08)); }
-  // 金色的值；hot = 这一步刚算出来，底下垫一圈橙
-  function goldv(t, w, d, hot) {
-    const g = new THREE.Group();
-    if (hot) g.add(ring(w + 0.2, d + 0.2, CALL));
-    g.add(plate(t, w, d, GOLD, { h: 0.12 }));
-    return noShadow(g);
-  }
+  // 算出的值：hot = 这一步刚写出，画橙色；下一步起它定了，画金色（第十一节：橙不累积，金 = 之后不再变）
+  const goldv = (t, w, d, hot) => plate(t, w, d, hot ? CALL : GOLD, { h: 0.12 });
   function greenKey(w, d) {   // 三种绿：零件主色的深浅，各代表什么；色块本身就是样子
     const g = new THREE.Group(), rd = (d - 0.2) / 4;
     g.add(K.box(w, 0.06, d, PAPER, 0.06));
@@ -786,7 +780,7 @@ export function deep(K, opts) {
       state: { ...E_LOOK, tag: 0, y: ['sum', 'sum'], ar: 2, hot: ['y0', 'y1'], dim: ['x', 'm', 'l'], ink: [[...laneE, ['0 + 词151644 → 词151644', '词872 + 0 → 词872']]] },
       notes: [
         { at: top(Y_X + 1.6, 0, 0.32), title: 'all_reduce', text: '会合的是两张 GPU 上的内核，不是两个小人【外部：NCCL 对 CPU 是异步的】：主线程把这次相加排进 GPU 就往下走。' },
-        { at: top(-0.42, EZ[0].row[0]), title: '两边一样', text: '上下两张表现在完全相同：都是完整的两个向量。' },
+        { at: top(-0.42, EZ[0].row[0]), title: '两边一样', text: '上下两张表现在完全相同：都是完整的两个向量。橙色 = 这一步刚写出；下一步起它定了，画成金色。' },
         { at: top(-9.65, 0), title: '计算结果', text: '每行都是"真向量 + 0"。' },
       ] },
     { title: '假设：不清零就相加',
@@ -907,13 +901,13 @@ export function deep(K, opts) {
     { title: '跳回第 1 轮：分段算中途',
       text: '换例子：第 1 轮。A 的提示词有 767 个，超过本例每轮 512 个的预算【演示参数】，分两轮算（分段算），这一轮只算前 512 个。cu_seqlens_q = [0, 512]，last_indices = [511]，照样算出 1 行整张词表的分数，rank 0 照样采样出一个 token。但记账时 A 已算 512 < 767，prefill 还没完，这个 token 被扔掉（第 86-87 行），不追加到 A 后面。',
       code: ['nanovllm/engine/scheduler.py', 83, 87],
-      view: [3.7, -7.2, 13.9, 0.9],
-      state: { ...H_BASE, tag: 'h1', H: { mode: 'chunk', cu: 2, hid: 1, li: 2, strip: 2, x: 2, lg: 2, cat: 2 },
+      view: [2.9, -7.4, 14.0, 1.8],   // 换了例子，镜头也挪一下（和上一步同一个镜头时，页面会在新东西长出来之前就摆好编号）
+      state: { ...H_BASE, tag: 'h1', H: { mode: 'chunk', cu: 2, hid: 1, li: 2, strip: 2, x: 2, lg: 2, cat: 1 },
         banner: { kind: 'jump', p: [11.1, -2.25, 5.2, 1.7], lines: ['换例子：第 1 轮', 'A 分段算，只算 512 个'] },
         ink: [[6.05, -2.25, 4.4, 1.7, ['采样出的 token 扔掉', '512 < 767：没算完']]] },
       notes: [
         { at: top(HC_X - 1.1, HZ[0].col[0][1]), title: '只有 1 行', text: 'A 这一轮只算到位置 511（从 0 数）。' },
-        { at: top(LB_X + LB_W / 2, HZ[0].row[0]), title: '算了也白算', text: '分数照算、照样采样，只是 scheduler 记账时不要这个 token。' },
+        { at: top(LB_X + 0.7, HZ[0].row[0] - STR_D / 2 - 0.05), title: '算了也白算', text: '分数照算、照样采样，只是 scheduler 记账时不要这个 token。' },
         { at: top(6.05, -1.25), title: '为什么扔', text: '它预测的是位置 512，可那里本来就是 A 提示词里的 token。' },
       ] },
   ];

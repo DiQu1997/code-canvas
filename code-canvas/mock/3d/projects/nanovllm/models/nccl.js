@@ -142,7 +142,7 @@ export default function nccl(K, { w, d, color, label, sub, threads }) {
     legend: [
       { at: [0, hubTop, zc],                                       // 汇合圆台
         title: '汇合建组',
-        text: '在 localhost:2333 汇合建组；TCP 只管汇合，数据走 NCCL。',
+        text: 'TCP（localhost:2333）只让两个进程找到彼此【外部】；张量走 NCCL。',
         ref: ['nanovllm/engine/model_runner.py', 26, 26] },
       { at: [bayX, bayTop, zc],                                    // 右托盘中央
         title: '部分和相加',
