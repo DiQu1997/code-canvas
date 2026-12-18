@@ -163,7 +163,7 @@ export default function sampler(K, opts) {
       text: '每个词各抽一个指数分布的随机数，概率除以它；下限 1e-10 防止除以 0。',
       ref: ['nanovllm/layers/sampler.py', 11, 11] },
     { at: [xF, fTop, zF], title: '取最大＝抽样',
-      text: '除完取最大，各词被选中的机会正好等于它的概率【外部：数学结论】。',
+      text: '概率各除以一个随机噪声再取最大，各词被选中的机会正好等于它的概率【外部：数学结论】。',
       ref: ['nanovllm/layers/sampler.py', 11, 11] },
     { at: [tileX(1), tileY, tileZ], title: '拷回 CPU',
       text: '只有 rank 0 调用；.tolist() 拷回 CPU，要等 GPU 算完。',

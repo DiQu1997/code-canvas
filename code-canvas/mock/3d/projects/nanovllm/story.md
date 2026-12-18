@@ -706,6 +706,7 @@ token id 都是**示意**（真实 id 由分词器决定）。命名：系统提
 - 卡数 2、预算 512、B/C 的 max_tokens 3/8 → 【演示参数】；5 个 KV 块、S 恰好 512 个 token、示意的 token id、假想显存数、采样噪声 → 【假设】；"不提前采到结束符"→【假设】。
 - Qwen3-0.6B 的尺寸（28 层、16/8 头、hidden 1024、词表 151936、40960、bf16、tie_word_embeddings）、HF 张量名、151644/151645/872 → 【外部】。
 - PyTorch / NCCL / flash-attn / torch.compile / Triton 的行为、"指数噪声取最大 = 按概率抽样"→【外部】。
+  但代码里直接调用的张量 API 的字面语义（view、narrow、chunk、unsqueeze、广播、contiguous、.float() 另做副本、softmax 本身的定义）不用标——读者看代码就看得到；要标的是代码里看不见的行为：异步执行、通信流怎么排、编译后的内核、flash-attn / NCCL 内部、模型配置里的数。
 - "真实块数是几百到几千" → 【推断】。源码没写理由的"为什么" → 【推断】或"源码没说"。
 - decode 走 CUDA graph **有条件**：没开 enforce_eager 且批不超过 512（model_runner.py:197）。
 - C 重算没有缓存可借的原因：C 只有 1 块，而最后一块从不查缓存（block_manager.py:62）；何况块 4 从没写满、没有哈希，也早给了 A。

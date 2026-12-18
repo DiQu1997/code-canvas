@@ -543,13 +543,13 @@ function pinsSvg(W, H) {
   const anchors = notes.map((nt) => toScreen(new THREE.Vector3(...nt.at)));
   const key = deep.id + deep.i + anchors.map((a) => a.map(Math.round).join(',')).join(';');
   if (key !== pinCache.key) {
-    const S = 4; // 缩小 4 倍再取像素，够用也快
+    const S = 2; // 缩小 2 倍再取像素：缩到 4 倍时细小的字会糊成一片"空地"，编号圆圈就落到数字上
     shot.width = Math.ceil(W / S); shot.height = Math.ceil(H / S);
     shotCtx.drawImage(renderer.domElement, 0, 0, shot.width, shot.height);
     const px = shotCtx.getImageData(0, 0, shot.width, shot.height).data;
     // 一个圆圈大小的方块里颜色起伏多大：越小越像空地
     const busy = (x, y) => {
-      const cx = Math.round(x / S), cy = Math.round(y / S), r = 4;
+      const cx = Math.round(x / S), cy = Math.round(y / S), r = 8; // 看圆圈周围 ±16 像素：圆圈半径 11，再留一点边
       let n = 0, sum = [0, 0, 0], sq = 0;
       const vals = [];
       for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) {
