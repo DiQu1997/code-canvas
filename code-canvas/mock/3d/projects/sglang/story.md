@@ -80,7 +80,7 @@ SGLang 是一个 **LLM 推理服务引擎**：给 Python 程序（`sglang.Engine
   "线上默认是同接口、同算法的 Rust 实现；本演示用到的匹配 / 分裂 / 插入 / LRU 逐出，两种实现预期结果相同（仓库有跨后端测试，但我们没有逐条证明）"。
   测试范围照实说：`test/registered/unit/mem_cache/test_rust_tree_core_integration.py` 里大量用例用 `@pytest.mark.parametrize("backend", ...)`
   让两种后端各跑一遍（如 `:127`、`:525`、`:4622`）；逐步比对两边结果的随机操作序列测试 `test_joint_eviction_matches_the_python_tree_core`
-  （`:626-689`）建的是 Full + SWA 窗口、joint_lru 逐出的缓存（`:606-623, 630`），**不是本演示的"只有 FULL 组件 + 默认 LRU"**。**不说"已证明等价"**。
+  （`:626-692`）建的是 Full + SWA 窗口、joint_lru 逐出的缓存（`:606-623, 630`），**不是本演示的"只有 FULL 组件 + 默认 LRU"**。**不说"已证明等价"**。
   已知差别：前缀比较 Python 是倍增窗口 + 二分、Rust 是逐个比（`rust/sglang-radix-tree/src/node.rs:1038-1050`），访问计数 Python 是浮点、
   Rust 是整数 tick——预期先后相同（未证明）。非 Linux 机器上 SGLang 自己回落到 Python 核（`mem_cache/unified_cache/tree_core_registry.py:78-79`），
   本机脚本就是这样跑到 Python 核的。
@@ -207,7 +207,7 @@ SGLang 的 TP=2 在画面上只多一块"跟着做同样事"的板和两条线�
 | 资源 | 里面有什么 | 谁建、谁用 |
 |---|---|---|
 | **GPU 显存 · 权重** | Qwen3-0.6B，bf16，约 5.96 亿参数 ≈ 1.2 GB【外部 / 推断：按尺寸算】；`tie_word_embeddings`，lm_head 就是词嵌入（`models/qwen3.py:814-815`） | Scheduler 进程里 `ModelRunner.initialize → load_model` 读进 GPU（`model_executor/model_runner.py:869-880, 1633-`）；每次前向都读 |
-| **GPU 显存 · KV 池** | `k_buffer[层]`、`v_buffer[层]`，28 层，每层 `[槽数 + 1, 8, 128]` bf16；K、V 是同一块分配的两半；第 0 个槽位是占位槽（`mem_cache/memory_pool.py:2966-2977, 3036-3056`）。每 token 每层 2×8×128×2 = 4 KiB，28 层 ≈ 112 KiB【推断：按形状算】。真实 H100 上有几十万个槽【推断】；演示【假设】32 个可用槽 → 每层 33 行 | `kv_cache_configurator` 在 `init_memory_pools` 里建（`managers/scheduler.py:1343`）；FA3 每层先写（`store`，`layers/attention/flashattention_backend.py:2054-2067`、`:2801-2811`）、后按 page_table 读 |
+| **GPU 显存 · KV 池** | `k_buffer[层]`、`v_buffer[层]`，28 层，每层 `[槽数 + 1, 8, 128]` bf16；K、V 是同一块分配的两半；第 0 个槽位是占位槽（`mem_cache/memory_pool.py:2966-2977, 3036-3056`）。每 token 每层 2×8×128×2 = 4 KiB，28 层 ≈ 112 KiB【推断：按形状算】。真实 H100 上有几十万个槽【推断】；演示【假设】32 个可用槽 → 每层 33 个槽位 | `kv_cache_configurator` 在 `init_memory_pools` 里建（`managers/scheduler.py:1343`）；FA3 每层先写（`store`，`layers/attention/flashattention_backend.py:2054-2067`、`:2801-2811`）、后按 page_table 读 |
 | **GPU 显存 · req_to_token** | int32 表 `[max_running_requests + 1, row_width]`，行 0 占位（`mem_cache/memory_pool.py:526-536`）；row_width = 模型上下文长度 + decode 预留（`mem_cache/allocation_sizing.py:118-124`）。演示【假设】可用行 1–4，画的时候只画前 17 列 | 调度器侧写（kv）；FA3 读成 page_table（`flashattention_backend.py:1646-1648`；decode 图回放前抄进静态缓冲 `:3711-3758`） |
 | **GPU 显存 · 分配器的 free_pages** | int64 张量 `[1..槽数]`（`mem_cache/allocator/token.py:42-46`） | 调度器侧取头部、拼尾部（kv） |
 | **GPU 显存 · FutureMap** | `output_tokens_buf`、`new_seq_lens_buf`，各 5 格 int64（按行号编号，格 0 对应占位行，`managers/overlap_utils.py:337-367`） | `init_overlap` 建（`managers/scheduler.py:2028-2033`）；forward 轨道上采样后写、下一步 decode 读 |
@@ -270,7 +270,7 @@ intro：从你写下 `sglang.Engine(model_path="Qwen/Qwen3-0.6B")` 开始，到 
 | 8 | 蓝 | worker | 建 TpModelWorker → ModelRunner：先建 `forward_stream`（板外 forward 轨道出现），再 `load_model` 把 Qwen3-0.6B 的权重读进 GPU（板外"权重"亮起） | `model_executor/model_runner.py:869-880` |
 | 9 | 蓝 | kv | 分池：真实配置下按剩余显存算槽数（只需知道）；演示【假设】`max_total_tokens=32`、`max_running_requests=4`：建 `req_to_token` 5 行（行 0 占位）、`free_slots=[1,2,3,4]`；每层 `k_buffer/v_buffer` 33 个槽位（含占位的槽 0）；分配器 `free_pages=[1..32]`（槽 0 占位） | `mem_cache/memory_pool.py:526-536` |
 | 10 | 蓝 | worker / qwen3 | 建 FA3 注意力后端（它存下 `req_to_token` 的引用，以后靠它出 page_table）；录 CUDA graph：真实配置下 prefill 分段图 58 个桶、decode 图 36 个批大小，decode 图从最大批往下逐个录，共用一个显存池；采样不在图里。【假设下推断，未实跑】在 32 槽、4 行的小池子下，decode 批大小表会被截成 [1, 2, 4]；prefill 桶表不按池子裁，32 槽的引擎能不能照样录 8192 的桶没验证 | `model_executor/runner/decode_cuda_graph_runner.py:1412-1417` |
-| 11 | 蓝 | loop / radix | `init_streams` 单开 `schedule_stream`（板外 schedule 轨道出现，`managers/scheduler.py:1364`）——`init_model_worker` 到此结束。回到 `__init__` 后才建前缀树（`build_kv_cache`，`:697-741`）：`UnifiedRadixCache` + Python 版 `UnifiedTreeCore`（线上默认是 Rust 版），`reset` 只留一个根节点，key 为空、lock_ref=1（根永远"被锁"，不会被逐出） | `mem_cache/unified_cache/unified_tree_core.py:584-590` |
+| 11 | 蓝 | loop / radix | `init_streams` 单开 `schedule_stream`（板外 schedule 轨道出现，`managers/scheduler.py:1364`）；`init_model_worker` 后面还有 forward 流预热、取 worker 信息等收尾（`:1365-1430`）。它返回、回到 `__init__` 之后才建前缀树（`build_kv_cache`，`:697-741`）：`UnifiedRadixCache` + Python 版 `UnifiedTreeCore`（线上默认是 Rust 版），`reset` 只留一个根节点，key 为空、lock_ref=1（根永远"被锁"，不会被逐出） | `mem_cache/unified_cache/unified_tree_core.py:584-590` |
 | 12 | 蓝 | loop / future | 起看门狗线程（板角小灯亮，`managers/scheduler.py:801`）；然后 `init_overlap` 建 `copy_stream` 和 FutureMap（GPU 上 5 格，按行号编号，格 0 对应占位行）。板外三条轨道齐了 | `managers/scheduler.py:2028-2033` |
 | 13 | 蓝→橙 | engine / loop | Scheduler 构造完，从 Pipe 回 `{"status":"ready", "max_total_num_tokens":32, "max_req_len":32, "max_req_input_len":26, …}`【假设下推断：这几个数是按源码公式推的，32 槽的引擎没跑过】，然后进 `run_event_loop` → `event_loop_overlap`：蓝色小人开始绕着 loop 零件空转 | `managers/scheduler.py:8219-8230` |
 | 14 | 橙 | engine | 橙色小人醒来：把 `max_req_len / max_req_input_len` 抄给 TokenizerManager，起 `SubprocessWatchdog` 线程（板 M 角上的小灯亮），回到 `__init__` 拿到本线程的 asyncio 循环存成 `self.loop`。`Engine()` 返回 | `entrypoints/engine.py:1490-1506` |
@@ -310,7 +310,7 @@ A 一共 8 次前向（1 次 prefill + 7 次 decode）、产出 8 个 token；�
 | 1 | 蓝 | loop | **轮 A2**：上一批 A·P 是 prefill → A 移进 `running_reqs`；运行批是空的 → **运行批直接换成 A·P 这个对象**；等待队列空，没有新 prefill → 走 decode；A 有 1 步在途、`0+1 < 8`，不剔 | `managers/scheduler.py:5082-5090` |
 | 2 | 蓝 | batch→kv | `check_decode_mem`：要 1 槽、空 22，够；ratio 衰减一步 0.7 → 0.698997；`prepare_for_decode`：拿槽 **11**、写 `req_to_token[4, 10] = 11`；`seq_lens = seq_lens + 1` → [11]——**换一个新张量、不原地改**，因为已发射的 A·P 那次前向借用的还是旧张量 [10]（ForwardBatch 和 ScheduleBatch 共用同一个张量；在途队列里的 `copy()` 快照只带 `seq_lens_cpu`）。此刻 GPU 可能还在算 A·P | `managers/schedule_batch.py:1766-1774` |
 | 3 | 蓝（发起）→GPU·forward | future / worker / qwen3 | 发射 A·D1：`input_ids` 是 None → 在 forward 轨道上从 `output_tokens_buf[[4]]` 取出 12095（GPU→GPU，CPU 一直不知道这个数）；回放 **批大小 1 的 decode 图**：写槽 11、按 `req_to_token[4, :11]` 读 11 个槽；argmax → 25521 → 覆盖 `buf[4]`。A·D1 在 forward 轨道上排在 A·P 后面 | `managers/overlap_utils.py:176-177` |
-| 4 | 蓝 | result | 处理 A·P：在 `copy_done.synchronize()` 上等——**只等 A·P 的拷贝**，不等正在跑的 A·D1；`next_token_ids.tolist()` → `A.output_ids = [12095]`；没结束；非流式、`1 % 50 ≠ 0` → 不发包 | `managers/scheduler_components/batch_result_processor.py:445-446` |
+| 4 | 蓝 | result | 处理 A·P：在 `copy_done.synchronize()` 上等——**只等 A·P 的拷贝**，不等刚发射的 A·D1；`next_token_ids.tolist()` → `A.output_ids = [12095]`；没结束；非流式、`1 % 50 ≠ 0` → 不发包 | `managers/scheduler_components/batch_result_processor.py:445-446` |
 | 5 | 蓝 | radix | `checkpoint_kv_cache(A)`：把 prompt 的 10 个 token 插进树 → 新节点 **N_A[1–10]**；锁从根换到 N_A（lock_ref 1，protected 10）；`A.prefix_len = 10`。从此后来的请求就能命中 A 的 prompt。同时 GPU 多半在算 A·D1 | `mem_cache/common.py:292-301` |
 | 6 | 蓝 | loop | **轮 A3–A8** 每轮同一套：排并发射 A·D(k−1)（槽 12、13、…、17，`seq_lens` 12…17），再处理 A·D(k−2)（`output_ids` 一轮多一个，到 A8 结束时 7 个）；ratio 每轮衰减一步，到 0.692977。A8 发射的 A·D7 是 A 的最后一次前向（输入 4226、位置 16、槽 17，产出 13） | `managers/scheduler.py:2536-2548` |
 | 7 | 蓝 | loop | **轮 A9**：`_reqs_finishing_inflight`——A 有 1 步在途、`7+1 ≥ 8`，这一步提交后就凑满 8 个 → 从运行批剔除；运行批空 → **不发射**。按长度结束**没有多跑的一步** | `managers/scheduler.py:5998-6002` |
@@ -438,7 +438,7 @@ Scheduler 忙轮询可能在两轮里分别收到它们，"同一轮到达"就�
   不是因为 C 这一轮要的 2 个新槽不够，而是账本已经替 B 预留了 11（2 个新槽 + 1 页余量 + 将来的 8 个输出）。
   下一轮（24 槽的 B2）C 还会再试一次：运行批被换成 B 的 prefill 批这个新对象，`batch_is_full` 是 False；这时 B 在跑，建账本时替它预留
   `(8 − 0) × new_token_ratio 0.7 = 5.6`（`prefill_admission.py:324-330, 406-416`），余额 = 空 5 + 可逐出 9 − 5.6 = **8.4**，11 < 8.4 不成立 → 再拒，
-  并把 `batch_is_full` 置真（`:1286-1288`）；此后每轮 prefill 一开头就返回（`managers/scheduler.py:5364-5367`），直到 B 结束被剔出运行批。
+  并把 `batch_is_full` 置真（`managers/scheduler.py:5669-5671`）；此后每轮 prefill 一开头就返回（`managers/scheduler.py:5364-5367`），直到 B 结束被剔出运行批。
   **这是全书唯一真用到 new_token_ratio 的地方。**【本机验证：算式 `r2_budget.py --with-24`】
 
 **槽与行的分配顺序**（`mem_cache/memory_pool.py:580-595`；`mem_cache/allocator/token.py:56-75`）
@@ -577,7 +577,7 @@ B、C 的 `text` 见 7.3，`cached_tokens` 各为 8【推断：`cached_tokens +=
 - **用的数据**：7.5 的 A1–A10 各轮；7.6 的 FutureMap 逐轮值（A 在格 4）。
 - **要画的变量**：三条轨道（schedule / forward / copy）上的方块 A·P、A·D1…A·D7；在途队列（**2 格**：每轮先 push 本步、后 pop 上一步，`managers/scheduler.py:2541, 2546-2548`，轮中有 2 项、轮末只剩 1 项）；`A.output_ids`（CPU）和 `buf[4]`（GPU）两条并排的带子，本演示下 CPU 那条落后一格；`A.inflight_steps` 计数；`seq_lens` 数字；`copy_done` 事件灯；FutureMap 5 格（格 0 灰）。
 - **步骤骨架**
-  1. 初始：等待 [A]，在途空，FutureMap 五格未初始化（`managers/scheduler.py:1551-1571`；`managers/overlap_utils.py:361-367`）
+  1. 初始：等待 [A]，在途空，FutureMap 五格未初始化（`managers/scheduler.py:1551-1571`；`managers/overlap_utils.py:358-364`）
   2. A1：排 A·P（准入、分配，见 admit / batch / kv）（`managers/scheduler.py:5110`）
   3. A1：发射：forward 轨道先 `wait_stream(schedule_stream)`（`:6261`）
   4. A1：forward 轨道上 H2D 10 个 id、前向（worker 黑盒）、采样（`managers/overlap_utils.py:149-174`；`managers/scheduler.py:6290-6292`）
@@ -597,7 +597,7 @@ B、C 的 `text` 见 7.3，`cached_tokens` 各为 8【推断：`cached_tokens +=
   18. A9：先交 output_streamer，后 release（`managers/scheduler_components/request_retirer.py:212-225`）
   19. A10：没批、没上一步 → `on_idle`，ratio 重置（`managers/scheduler.py:2549-2551, 6967`）
   20. 对照卡：`event_loop_normal` 的同一段——排、跑、等、处理串行，轨道上每次前向之间都有空白（`:2455-2490`）
-- **最值得讲**：① 本演示（纯文本、默认环境变量，`should_process_last_batch_early` 恒为 False，`managers/scheduler.py:2515-2519, 2558-2582`）下，`output_ids`（CPU）比 `buf[4]`（GPU）晚一步，但下一步要的正是 GPU 上那个数，所以 CPU 不用等；同一条 forward 轨道按顺序执行，保证先写后读【推断：同一 CUDA 流按序执行，外部】。② 第 8 个 token 从没被前向——调度器在排批前就知道"在途那一步会凑满 8 个"；只有 EOS / 停止串这类事先不知道的结束才会多发起一条 decode，那时它的 K/V 在释放时被丢掉、不进树（`mem_cache/common.py:514-529`），它的结果因请求已不在名单上被跳过（`managers/scheduler_components/batch_result_processor.py:1402-1405`）。③ `buf` 按**行号**存，不按批里的位置：行号在请求一生中不变，批的成员和顺序会变；格 0 对应占位行，CUDA graph 补出来的行读写它无害（`managers/overlap_utils.py:338-339`）。
+- **最值得讲**：① 本演示（纯文本、默认环境变量，`should_process_last_batch_early` 恒为 False，`managers/scheduler.py:2515-2519, 2558-2582`）下，`output_ids`（CPU）比 `buf[4]`（GPU）晚一步，但下一步要的正是 GPU 上那个数，所以 CPU 不用等；同一条 forward 轨道按顺序执行，保证先写后读【推断：同一 CUDA 流按序执行，外部】。② 第 8 个 token 从没被前向——调度器在排批前就知道"在途那一步会凑满 8 个"；只有 EOS / 停止串这类事先不知道的结束才会多发起一条 decode，那时它的 K/V 在释放时被丢掉、不进树（`mem_cache/common.py:514-529`），它的结果因请求已不在名单上被跳过（`managers/scheduler_components/batch_result_processor.py:1402-1405`）。③ `buf` 按**行号**存，不按批里的位置：行号在请求一生中不变，批的成员和顺序会变；格 0 对应占位行，CUDA graph 补出来的那几条读写它无害（`managers/overlap_utils.py:338-339`）。
 - 【假设】步：无（第 20 步是对照卡，不是假设）。
 
 ### 8.2 admit · 预算账本
@@ -644,7 +644,7 @@ B、C 的 `text` 见 7.3，`cached_tokens` 各为 8【推断：`cached_tokens +=
   11. B2：merge：运行批空 → 运行批**就是** BC·P 这个对象（`managers/scheduler.py:5086-5087`）；若运行批非空，`merge_batch` 拼接 `req_pool_indices / seq_lens`（`managers/schedule_batch.py:1932-1997`）
   12. `prepare_for_decode`：`forward_mode = DECODE`（`:1730`）
   13. `alloc_for_decode` → 两条各 1 槽 [22, 23]（`:1766`）
-  14. `seq_lens = seq_lens + 1` → [11, 11]：新张量；已发射的 BC·P 那次前向借用的旧 [10, 10] 不受影响（ForwardBatch 借用同一个张量，`model_executor/forward_batch_info.py:513, 1140`；在途队列里的 `copy()` 快照只带 `seq_lens_cpu`，`:2038`）（`:1771-1774`）
+  14. `seq_lens = seq_lens + 1` → [11, 11]：新张量；已发射的 BC·P 那次前向借用的旧 [10, 10] 不受影响（ForwardBatch 借用同一个张量，`model_executor/forward_batch_info.py:513, 1140`；在途队列里的 `copy()` 快照只带 `seq_lens_cpu`，`managers/schedule_batch.py:2038`）（`managers/schedule_batch.py:1771-1774`）
   15. `input_ids` 仍是 None，forward 入口 gather `buf[[3, 4]]` → [26194, 21718]（`managers/overlap_utils.py:176-177`）
   16. B7：先 `check_decode_mem` 要 2 槽（不够就找树要，交 lru）再 `prepare_for_decode`，拿到 [32, 11]（`managers/scheduler.py:6007, 6091`）
   17. B9：`filter_batch(reqs_to_exclude=[B, C])` → reqs 空，直接清空返回，不还任何槽（`managers/schedule_batch.py:1839-1866`）
@@ -686,7 +686,7 @@ B、C 的 `text` 见 7.3，`cached_tokens` 各为 8【推断：`cached_tokens +=
 
 - **讲哪件事**：锁是一条路径上的计数；evictable / protected 两本账只在 0↔1 时挪；逐出只挑无锁、没有带值孩子的叶子，按最久没用的先走，够了就停。
 - **用的数据**：7.5 的 A9 → B9（锁用 B1–B2，逐出用 B7）；两步【假设】用 `r3_out_seq24.txt` 与 `r3_out_lru.txt`。
-- **要画的变量**：每个节点头顶的 `lock_ref`、`t`；两个账本数字 `evictable / protected`；`evictable_device_leaves`（一圈高亮的叶子）；堆（按 t 排的一列）；`free_pages` 一排。
+- **要画的变量**：每个节点头顶的 `lock_ref`、访问先后的名次；两个账本数字 `evictable / protected`；`evictable_device_leaves`（一圈高亮的叶子）；堆（按访问先后排的一列，最旧的在顶）；`free_pages` 一排。
 - **步骤骨架**
   1. A9 后：全树无锁，evictable 17、protected 0（账来自建节点时，`mem_cache/unified_cache/unified_tree_core.py:1765-1767`）
   2. B1：B 定价时进临时锁（`managers/scheduler_components/prefill_admission.py:1312, 1131-1145`）：从 N_shared 往根走（根不加）；N_shared 0→1，账 evictable −8、protected +8 → 9 / 8（`mem_cache/unified_cache/components/full.py:309-321`）；提交 `req.lock`（`prefill_admission.py:1667`）1→2；退出临时锁 2→1。账只在第一下挪
@@ -772,7 +772,7 @@ B、C 的 `text` 见 7.3，`cached_tokens` 各为 8【推断：`cached_tokens +=
   5. RoPE：按 positions [10, 10] 旋转 q、k（`layers/qk_norm.py:245`）
   6. 进 `RadixAttention`：k、v 变形成 `(2, 8, 128)`；decode 不在 prefill 图作用域 → 直接交后端（`layers/radix_attention.py:193-200, 256-258`）
   7. 后端分发：DECODE → `forward_decode`（`layers/attention/base_attn_backend.py:427-433`）
-  8. **写**：`KVWriteLoc.loc = out_cache_loc = [22, 23]` → `k_buffer[层][22] = k[0]`、`v_buffer[层][22] = v[0]`；C 写 23（`layers/attention/flashattention_backend.py:2801-2811`；真正写 `k_buffer[层][loc]` 的是 `mem_cache/memory_pool.py:3481-3491` → CUDA 上的 `store_cache` 内核 `:272-282`）
+  8. **写**：`KVWriteLoc.loc = out_cache_loc = [22, 23]` → `k_buffer[层][22] = k[0]`、`v_buffer[层][22] = v[0]`；C 写 23（`layers/attention/flashattention_backend.py:2801-2811`；真正写 `k_buffer[层][loc]` 的是 `mem_cache/memory_pool.py:3481-3491` →（JIT 内核可用时）CUDA 上的 `store_cache` 内核 `:272-282`）
   9. 取元数据：`page_table` 的第 0 条 = `req_to_token[3, :11]`；`cache_seqlens[0] = 11`（回放前已填好，`flashattention_backend.py:3711-3758`）
   10. **读**：`flash_attn_with_kvcache(q (2,16,128), k_cache=k_buffer[层], v_cache, page_table, cache_seqlens=[11,11], causal)`（`flashattention_backend.py:3035-3047`）
   11. 两级寻址画出来：B 的位置 0–7 → 槽 1–8（A·P 写的）、位置 8、9 → 槽 18、19（BC·P 写的）、位置 10 → 槽 22（第 8 步刚写的）
@@ -800,7 +800,7 @@ B、C 的 `text` 见 7.3，`cached_tokens` 各为 8【推断：`cached_tokens +=
   8. `_on_step_processed`：`inflight_steps` 减 1（`managers/scheduler.py:5964-5972`）
   9. A3：pop A·D1；`synchronize`；`output_ids.extend([25521])`；没结束 → decode 中间步什么 KV 操作都不做（`batch_result_processor.py:1341-1343, 1445-1448`）
   10. A4–A8：同上，`output_ids` 长到 7
-  11. A9：A 已被剔出运行批，但仍在 `running_reqs`（filter 只改批、不动名单）→ 本行照常提交（`managers/scheduler.py:5998-5999`）
+  11. A9：A 已被剔出运行批，但仍在 `running_reqs`（filter 只改批、不动名单）→ 这一条照常提交（`managers/scheduler.py:5998-5999`）
   12. 第 8 个 13 → `len ≥ 8` → `FINISH_LENGTH(length=8)`，`finished_len=8`（`managers/req.py:1529-1535`）
   13. `release_ops` 排 `_release_finished_req(A, cache=True)`（`batch_result_processor.py:1772-1785, 1878-1897`）
   14. 先 `stream_output([A])`：打包 8 个 id 发出（`:1515-1521`；`managers/scheduler_components/output_streamer.py:587-593`）
