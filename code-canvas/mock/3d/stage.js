@@ -39,6 +39,12 @@ function dashedRect(w, d, color) {
   return line;
 }
 
+// 模型自己坐标里的一个点（站位、图例锚点），按零件的 rot 转到零件摆好之后的方向
+function turned(def, x, y, z) {
+  const r = -(def.rot || 0) * Math.PI / 180, c = Math.cos(r), s = Math.sin(r);
+  return [x * c + z * s, y, -x * s + z * c];
+}
+
 function addPart(def) {
   const y0 = baseY[def.on] ?? 0;
   const group = new THREE.Group(), body = new THREE.Group(); // body 会被隐藏 / 抬起，插座留在原地
@@ -48,13 +54,16 @@ function addPart(def) {
   if (def.kind === 'mark') {
     body.add(K.at(K.silk(def.label, def.w, def.d, { ink: '#8a7f6a' }), 0, 0.012, 0));
   } else {
-    model = (MODELS[def.model] || MODELS.slab).default(K, { w: def.w, d: def.d, h: def.h, color: def.color, label: def.label, sub: def.sub, flat: def.flat, threads: threadColors });
+    // rot：零件绕竖轴转 90° 的倍数（模型的 +x 转到世界的 +z 是 90）。w、d 写的是转完之后占的地方，所以转 90 / 270 时模型拿到的宽深要对调
+    const quarter = (def.rot || 0) % 180 !== 0;
+    model = (MODELS[def.model] || MODELS.slab).default(K, { w: quarter ? def.d : def.w, d: quarter ? def.w : def.d, h: def.h, color: def.color, label: def.label, sub: def.sub, flat: def.flat, threads: threadColors });
+    model.group.rotation.y = -(def.rot || 0) * Math.PI / 180;
     body.add(model.group);
     top = model.top;
   }
   if (def.socket) group.add(K.at(dashedRect(def.w + 0.16, def.d + 0.16, D.parts.some((q) => q.id === def.on && q.kind === 'shelf') ? 0x9a8f7a : 0xaab4c8), 0, 0.02, 0));
   world.add(group);
-  const [sx, sz] = (model && model.stand) || [0, 0];
+  const [sx, , sz] = turned(def, ...((model && model.stand) ? [model.stand[0], 0, model.stand[1]] : [0, 0, 0]));
   P[def.id] = { def, group, body, model, home: group.position.clone(), top: new THREE.Vector3(def.x + def.w / 2 + sx, y0 + top, def.z + def.d / 2 + sz) };
   body.userData.partId = def.id;
   if (FIXED.includes(def.kind)) baseY[def.id] = y0 + top; // 别的零件可以摆在它上面
@@ -422,7 +431,7 @@ const prev = () => (deep ? (deep.i > 0 ? enter(deep.id, deep.i - 1, false) : app
 let cardEls = [];
 function anchorOf(c) {
   if (c.pos) return c.pos.clone();
-  if (c.part) return c.part.group.position.clone().add(new THREE.Vector3(c.local[0], c.local[1] + c.part.body.position.y, c.local[2]));
+  if (c.part) { const [x, y, z] = turned(c.part.def, ...c.local); return c.part.group.position.clone().add(new THREE.Vector3(x, y + c.part.body.position.y, z)); }
   if (c.at[0] === '@') return T[c.at.slice(1)].position.clone().setY(T[c.at.slice(1)].position.y + 0.6);
   return P[c.at].top.clone();
 }

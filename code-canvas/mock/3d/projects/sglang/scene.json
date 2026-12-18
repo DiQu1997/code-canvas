@@ -387,7 +387,8 @@
     "on": true,
     "mode": "",
     "bs": 0,
-    "bucket": 0
+    "bucket": 0,
+    "real": 0
    }
   },
   {
@@ -485,7 +486,7 @@
    "label": "② 出 token 管",
    "sub": "ZMQ PUSH→PULL",
    "x": 19.6,
-   "z": -4.4,
+   "z": -7.2,
    "w": 3.4,
    "d": 2.6,
    "color": "#ffa8a8",
@@ -493,7 +494,8 @@
    "state": {
     "ends": 2,
     "pkt": ""
-   }
+   },
+   "rot": 180
   },
   {
    "id": "ipc_str",
@@ -501,16 +503,17 @@
    "on": "ground",
    "label": "③ 回文本管",
    "sub": "ZMQ PUSH→PULL",
-   "x": 6.6,
-   "z": -3.4,
-   "w": 3.4,
-   "d": 2.6,
+   "x": 7.0,
+   "z": -3.9,
+   "w": 2.6,
+   "d": 3.4,
    "color": "#ffa8a8",
    "model": "ipc",
    "state": {
     "ends": 2,
     "pkt": ""
-   }
+   },
+   "rot": 90
   },
   {
    "id": "gpu",
@@ -731,7 +734,7 @@
   {
    "from": "ipc_tok",
    "to": "D",
-   "at": -3.9,
+   "at": -6.7,
    "d": 1.6
   },
   {
@@ -800,7 +803,130 @@
      "text": "收到一批 token 编号，变回文字，发回你的进程。没包时睡在管口。"
     }
    ],
-   "steps": []
+   "steps": [],
+   "state": {
+    "app": {
+     "call": "genBC"
+    },
+    "engine": {
+     "phase": "run"
+    },
+    "tok_mgr": {
+     "loop": true,
+     "tickets": [
+      "B",
+      "C"
+     ]
+    },
+    "loop": {
+     "round": "B2",
+     "phase": "process",
+     "running": [
+      "B",
+      "C"
+     ],
+     "inflight": [
+      "BC·D1"
+     ]
+    },
+    "batch": {
+     "mode": "decode",
+     "reqs": [
+      "B",
+      "C"
+     ],
+     "seq": [
+      11,
+      11
+     ]
+    },
+    "result": {
+     "doing": "commit",
+     "outs": {
+      "B": 1,
+      "C": 1
+     }
+    },
+    "radix": {
+     "stage": "BC",
+     "lockShared": 2
+    },
+    "lru": {
+     "evictable": 9,
+     "protected": 12
+    },
+    "kv": {
+     "free": [
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31,
+      32
+     ],
+     "freeRows": [
+      1,
+      2
+     ]
+    },
+    "worker": {
+     "real": 4
+    },
+    "kvbuf": {
+     "own": "AAAAAAAAAAAAAAAAABBCCBC........."
+    },
+    "r2t": {
+     "rows": {
+      "3": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6,
+       7,
+       8,
+       18,
+       19,
+       22
+      ],
+      "4": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6,
+       7,
+       8,
+       20,
+       21,
+       23
+      ]
+     },
+     "who": {
+      "3": "B",
+      "4": "C"
+     }
+    },
+    "fmap": {
+     "buf": [
+      null,
+      null,
+      null,
+      13,
+      13
+     ]
+    },
+    "rails": {
+     "fwd": [
+      "BC·D1"
+     ]
+    }
+   }
   },
   {
    "title": "开机",
@@ -883,7 +1009,8 @@
      "on": false,
      "mode": "",
      "bs": 0,
-     "bucket": 0
+     "bucket": 0,
+     "real": 0
     },
     "qwen3": {
      "on": false,
@@ -1178,6 +1305,13 @@
        {
         "ends": 2
        }
+      ],
+      [
+       "set",
+       "tok",
+       {
+        "read": true
+       }
       ]
      ],
      "cards": []
@@ -1199,6 +1333,13 @@
        {
         "phase": "waitready"
        }
+      ],
+      [
+       "set",
+       "tok",
+       {
+        "read": false
+       }
       ]
      ],
      "cards": []
@@ -1207,7 +1348,7 @@
      "thread": "sched",
      "at": "worker",
      "title": "读权重进 GPU",
-     "text": "蓝色小人先建 forward 流（GPU 上跑模型的那条指令队列），再把 Qwen3-0.6B 的权重从磁盘读进显存。",
+     "text": "蓝色小人先读 config.json 和分词器（Scheduler 自己也要一份分词器，用来认结束符），建 forward 流（GPU 上跑模型的那条指令队列），再把 Qwen3-0.6B 的权重从磁盘读进显存。",
      "code": [
       "python/sglang/srt/model_executor/model_runner.py",
       869,
@@ -1237,6 +1378,13 @@
       [
        "set",
        "cfg",
+       {
+        "read": true
+       }
+      ],
+      [
+       "set",
+       "tok",
        {
         "read": true
        }
@@ -1289,6 +1437,27 @@
        "worker",
        {
         "mode": ""
+       }
+      ],
+      [
+       "set",
+       "safet",
+       {
+        "read": false
+       }
+      ],
+      [
+       "set",
+       "cfg",
+       {
+        "read": false
+       }
+      ],
+      [
+       "set",
+       "tok",
+       {
+        "read": false
        }
       ],
       [
@@ -1975,7 +2144,8 @@
        {
         "mode": "prefill",
         "bs": 1,
-        "bucket": 12
+        "bucket": 12,
+        "real": 10
        }
       ],
       [
@@ -3071,6 +3241,9 @@
       3
      ]
     },
+    "worker": {
+     "real": 10
+    },
     "kvbuf": {
      "own": "AAAAAAAAAA......................"
     },
@@ -3585,7 +3758,8 @@
        {
         "mode": "prefill",
         "bs": 2,
-        "bucket": 4
+        "bucket": 4,
+        "real": 4
        }
       ],
       [
@@ -4689,6 +4863,9 @@
       31,
       32
      ]
+    },
+    "worker": {
+     "real": 10
     },
     "kvbuf": {
      "own": "AAAAAAAAAAAAAAAAA..............."
