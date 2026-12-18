@@ -64,7 +64,7 @@ export default function weights(K, { w, d, color, label, sub }) {
   const other = new T.Group();
   group.add(other);
   add(ghost(halfW, H, z1 - z0, color), 0, trayH, (z0 + z1) / 2, other);
-  const otherTag = [0, 1].map((r) => add(K.silk('在 GPU ' + (1 - r), halfW - 0.4, 0.6, { ink: K.INK }), 0, trayH + H + 0.012, -0.2, other));
+  const otherTag = [0, 1].map((r) => add(K.silk('另一半在 GPU ' + (1 - r), halfW - 0.4, 0.6, { ink: K.INK }), 0, trayH + H + 0.012, -0.2, other));
 
   // 前沿名牌（左边），右边空出来给小人站
   const nameW = 3.5, nameD = hd - z1 - 0.2;

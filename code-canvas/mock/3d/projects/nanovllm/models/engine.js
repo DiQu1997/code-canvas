@@ -130,7 +130,7 @@ export default function engine(K, { w, d, color, label, sub, threads }) {
     }
     return counters.get(key);
   };
-  const stepSilk = (n) => counterOf('s' + n, '第 ' + n + ' 步', HR * 1.75, HR * 0.72, -HR * 0.2);
+  const stepSilk = (n) => counterOf('s' + n, '第 ' + n + ' 轮', HR * 1.75, HR * 0.72, -HR * 0.2);
   const tokSilk = (t) => counterOf('t' + t, '返回 ' + String(t).replace('-', '−'), HR * 1.3, HR * 0.46, HR * 0.5);
 
   // ---- 结果字典：右后方三格抽屉柜，格子按 seq_id 1、2、3 ----

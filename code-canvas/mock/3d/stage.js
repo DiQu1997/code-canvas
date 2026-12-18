@@ -517,12 +517,15 @@ function layout() {
     const d = `M${px.toFixed(1)} ${py.toFixed(1)}L${b.ax.toFixed(1)} ${b.ay.toFixed(1)}`, c = `cx="${b.ax.toFixed(1)}" cy="${b.ay.toFixed(1)}"`;
     svg += `<path class="under" d="${d}"/><path d="${d}" stroke="${b.c.color}"/><circle ${c} r="5.5" fill="#fffdf8"/><circle ${c} r="3.5" fill="${b.c.color}"/>`;
   }
-  // 每一步落点上的编号：当前这一步顶在小人头上，走过的贴着落点
-  const { legs } = !deep && lesson().steps.length ? replay(S) : { legs: [] }, seen = {};
-  for (const leg of legs) {
-    const k = (seen[leg.land] = (seen[leg.land] || 0) + 1), cur = leg.i === S, end = leg.pts[leg.pts.length - 1];
-    const [x, y] = toScreen(end.clone().setY(end.y + (cur ? 1.3 : 0.3))), bx = x + (k - 1) * (sm ? 14 : 19);
-    svg += `<g opacity="${cur ? 1 : 0.6}"><circle cx="${bx.toFixed(1)}" cy="${y.toFixed(1)}" r="${(cur ? 11 : 9) * (sm ? 0.75 : 1)}" fill="${D.threads[leg.thread].color}" stroke="#fff" stroke-width="2"/><text x="${bx.toFixed(1)}" y="${(y + 4).toFixed(1)}">${leg.i + 1}</text></g>`;
+  // 每一步落点上的编号：当前这一步顶在小人头上，醒目；走过的只在每个零件上留最近的那一个，小而淡，
+  // 而且当前这一步落脚的零件上不留旧号——同一个零件来回走十几趟时，旧号叠成一摞会盖住当前这一步
+  const { legs } = !deep && lesson().steps.length ? replay(S) : { legs: [] };
+  const now = legs.filter((g) => g.i === S), here = new Set(now.map((g) => g.land)), last = {};
+  for (const g of legs) if (g.i < S && !here.has(g.land)) last[g.land] = g;
+  for (const leg of [...Object.values(last), ...now]) {
+    const cur = leg.i === S, end = leg.pts[leg.pts.length - 1];
+    const [x, y] = toScreen(end.clone().setY(end.y + (cur ? 1.3 : 0.3)));
+    svg += `<g opacity="${cur ? 1 : 0.45}"><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(cur ? 11 : 7.5) * (sm ? 0.75 : 1)}" fill="${D.threads[leg.thread].color}" stroke="#fff" stroke-width="2"/><text x="${x.toFixed(1)}" y="${(y + 4).toFixed(1)}"${cur ? '' : ' style="font-size:9px"'}>${leg.i + 1}</text></g>`;
   }
   if (deep) svg += pinsSvg(W, H);
   $('#leads').setAttribute('viewBox', `0 0 ${W} ${H}`);
