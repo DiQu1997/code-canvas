@@ -232,13 +232,13 @@ export default function kv(K, { w, d, color, label, sub, threads }) {
       text: '还回的槽号接在队尾，所以用过一阵后队列是乱序的，如 32, 11, 12…',
       ref: ['python/sglang/srt/mem_cache/allocator/token.py', 65, 75] },
     { at: [mx, QY + CH, mz],
-      title: '开机是 1…32',
-      text: '开机时队列是 1 到 32【假设】；槽 0 留给补齐用的假请求，不进队列。',
+      title: '开机全是空闲',
+      text: '开机时队列是 1…32【假设】；槽 0 留给补齐的 token 位写，不进队列。',
       ref: ['python/sglang/srt/mem_cache/allocator/token.py', 42, 46] },
     { at: [lx, RY + RH, lz],
       title: '空闲行',
       text: '一条请求占表里一行；行号从尾部拿、还到尾部。【假设】可用行 1–4。',
-      ref: ['python/sglang/srt/mem_cache/memory_pool.py', 572, 595] },
+      ref: ['python/sglang/srt/mem_cache/memory_pool.py', 582, 595] },
   ];
 
   return { group, top: BASE, stand: [w / 2 - 0.42, (ZF + ZB) / 2], set, legend };

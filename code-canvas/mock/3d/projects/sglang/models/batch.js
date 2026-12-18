@@ -228,13 +228,13 @@ export default function batch(K, opts) {
       text: '这一轮要一起算的几条请求；下面每个数组的第 i 格都属于第 i 条。',
       ref: ['python/sglang/srt/managers/schedule_batch.py', 520, 520] },
     { at: [tileAt(COLS[1], 7)[0], y0 + 0.115, tileAt(COLS[1], 7)[1]], title: '借来的和新算的',
-      text: 'prefill 时每条只算 extend_lens 个，前 prefix_lens 个的 K/V 已在显存里，借用。',
+      text: 'prefill 每条只算 extend_lens 个，前缀的 K/V 已在显存。',
       ref: ['python/sglang/srt/managers/schedule_batch.py', 967, 970] },
     { at: [COLS[1], y0 + 0.09, ROWS.seq.z], title: '换新的数组',
-      text: 'decode 每轮把 seq_lens 加 1 换成新数组，不原地改：在途的上一步还在读旧的。',
+      text: 'decode 每轮 seq_lens 加 1 换新数组：在途的上一步还在读旧的。',
       ref: ['python/sglang/srt/managers/schedule_batch.py', 1771, 1773] },
     { at: [mxc, BH + MH, HEAD.z], title: '两种模式',
-      text: 'prefill 设成 EXTEND（一次算多个 token），decode 设成 DECODE（每条只算 1 个）。',
+      text: 'prefill 设 EXTEND，一次算多个；decode 每条只算 1 个。',
       ref: ['python/sglang/srt/managers/schedule_batch.py', 956, 957] },
   ];
 

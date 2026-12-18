@@ -49,10 +49,10 @@ export default function gpu(K, { w, d, color, label }) {
 
   const legend = [
     { at: [(px0 + px1) / 2, pcbH + 0.03, -hd + 0.5], title: '一张卡',
-      text: 'tp_size 默认 1：只起一个 Scheduler 进程，它只用 cuda:0 这一张卡。',
+      text: 'tp_size 默认 1：只起一个 Scheduler 进程，用 cuda:0。',
       ref: ['python/sglang/srt/model_executor/model_runner.py', 549, 549] },
     { at: [dx1 - 0.3, top, dz1 - 0.3], title: '显存里有什么',
-      text: 'KV 池和 req_to_token 在这里建；权重、FutureMap、CUDA graph 也都在这张卡上。',
+      text: '开机时在这张卡上建 KV 池和 req_to_token；权重和图也在这里。',
       ref: ['python/sglang/srt/managers/scheduler.py', 1343, 1343] },
   ];
 

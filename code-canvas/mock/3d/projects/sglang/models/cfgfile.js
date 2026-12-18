@@ -119,7 +119,7 @@ export default function cfgfile(K, { w, d, color, label, threads }) {
         ref: ['python/sglang/srt/managers/scheduler.py', 953, 954] },
       { at: onPage(valX, yS, rowZ(2)),
         title: '词表 151936',
-        text: '词嵌入表 151936 行 × 1024 数，一个 token 编号取一行【外部】。',
+        text: '词嵌入 151936 词 × 1024 维【外部】；token 各取一个向量。',
         ref: ['python/sglang/srt/models/qwen2.py', 375, 377] },
       { at: onPage(keyX, yS, rowZ(3)),
         title: '主进程也读',

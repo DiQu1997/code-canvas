@@ -290,7 +290,7 @@ export default function radix(K, opts) {
       ref: ['python/sglang/srt/mem_cache/unified_cache/unified_tree_core.py', 125, 133] },
     { at: [X0 + 8 * U, TOP, ZM - 0.1],
       title: '命中半截就劈开',
-      text: 'B 只和 A 前 8 个 token 相同，节点在此劈开；槽号切两段、不复制 K/V。',
+      text: 'B 只和 A 前 8 个 token 相同，在此劈开：槽号切两段，K/V 不动。',
       ref: ['python/sglang/srt/mem_cache/unified_cache/unified_tree_core.py', 1097, 1098] },
     { at: [X0 + 8 * U - 0.17, BASE + 0.2, ZM + ROWZ],
       title: '锁是计数',

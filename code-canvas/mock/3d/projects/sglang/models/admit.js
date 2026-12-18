@@ -190,7 +190,7 @@ export default function admit(K, { w, d, color, label, sub, threads }) {
   const sx = w / W0, sz = d / D0, at = (x, y, z) => [x * sx, y, z * sz];
   const legend = [
     { at: at(BAR_X0 + 0.85, pageTop + 0.14, ROWZ[0] + LANE[0]), title: '要价',
-      text: '新算的 token + 最多还会输出的 + 1 个余量；A：10+8+1=19。',
+      text: '新算的 + 最多还会输出的 + 一页余量（默认 1）；A：10+8+1=19。',
       ref: ['python/sglang/srt/managers/scheduler_components/prefill_admission.py', 1482, 1488] },
     { at: at(BAR_X0 + 0.2, pageTop + 0.08, ROWZ[0] + LANE[1]), title: '余额',
       text: '空槽 + 可逐出的 − 已替别人预留的；A 那时是 32+0−0=32【假设】。',
@@ -199,7 +199,7 @@ export default function admit(K, { w, d, color, label, sub, threads }) {
       text: '要价必须严格小于余额，否则这一轮不放它进来。',
       ref: ['python/sglang/srt/mem_cache/prefill_budget.py', 350, 353] },
     { at: at(CNT.xs[0], BASE + CNT.h, CNT.z), title: '放行就记账',
-      text: '总预留加上新算+1+将来的输出，立即占只加新算+1。',
+      text: '总预留加 新算 + 一页 + 将来的输出；立即占只加 新算 + 一页。',
       ref: ['python/sglang/srt/mem_cache/prefill_budget.py', 429, 436] },
   ];
 

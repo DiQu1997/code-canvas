@@ -241,7 +241,7 @@ export default function worker(K, opts) {
 
   const legend = [
     { at: [kx, BH + 0.1, slotZ[0]], title: '造一次前向',
-      text: '借用批里的张量，再算出每个 token 的位置 positions；条数就是 bs。',
+      text: '借用批里的张量，再算每个 token 的位置 positions；条数即 bs。',
       ref: ['python/sglang/srt/managers/tp_worker.py', 736, 743] },
     { at: [cas[1].x, BH + 0.45, lanes.decode.z], title: '按批大小选图',
       text: 'decode 挑不小于批大小的最小一张图回放；【假设】4 行下只录 1、2、4。',

@@ -100,8 +100,8 @@ export default function fmap(K, { w, d, color, label, sub, threads }) {
 
   const legend = [
     { at: [(tabX0 + tabX1) / 2, trayH + 0.12, cellZ(3)], title: '格号 = 行号',
-      text: '按 req_to_token 的行号存，不按批里的位置：一条请求一生都用同一格。',
-      ref: ['python/sglang/srt/managers/overlap_utils.py', 338, 339] },
+      text: '按 req_to_token 的行号存，不按批里的位置：占着哪行就用哪格。',
+      ref: ['python/sglang/srt/managers/overlap_utils.py', 338, 346] },
     { at: [inX, trayH + 0.04, cellZ(2)], title: '采样完写入',
       text: '前向在 GPU 上采样出新 token，就写进这条请求行号那一格。',
       ref: ['python/sglang/srt/managers/overlap_utils.py', 874, 876] },
@@ -109,7 +109,7 @@ export default function fmap(K, { w, d, color, label, sub, threads }) {
       text: '下一步 decode 按行号从格子里取输入，这个数不用先回 CPU。',
       ref: ['python/sglang/srt/managers/overlap_utils.py', 176, 177] },
     { at: [wellCx, trayH + 0.14, cellZ(1)], title: '没写过的格子',
-      text: '建的时候没清零（torch.empty），格 0 对应占位行，补齐的条读写它无害。',
+      text: '建时不清零（torch.empty）；格 0 对应占位行，补齐的条读写它无害。',
       ref: ['python/sglang/srt/managers/overlap_utils.py', 359, 361] },
   ];
 

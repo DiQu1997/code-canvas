@@ -201,7 +201,7 @@ export default function engine(K, opts) {
 
   const legend = [
     { at: [CX + RR, yT + 0.03, CZ], title: '只在调用时转',
-      text: 'generate 在这个 asyncio 循环上跑到拿到结果为止；不调用时循环不转。',
+      text: 'generate 把 asyncio 循环转到拿到结果为止；没人调用时不转。',
       ref: ['python/sglang/srt/entrypoints/engine.py', 550, 552] },
     { at: [HX1 + 0.27, H + 0.3, -1.22], title: '起 Scheduler',
       text: '用 spawn 方式起 Scheduler 进程，参数随后从 Pipe 发过去。',
@@ -210,7 +210,7 @@ export default function engine(K, opts) {
       text: '再起 Detokenizer 进程，它负责把 token 变回文字。',
       ref: ['python/sglang/srt/entrypoints/engine.py', 1124, 1129] },
     { at: [PX, H + PHt + 0.06, PZ], title: '等就绪',
-      text: '每 5 秒查一次 Pipe，等 Scheduler 载完模型回一句"就绪"。',
+      text: '守在 Pipe 上等 Scheduler 载完模型回"就绪"，至多 5 秒一醒。',
       ref: ['python/sglang/srt/entrypoints/engine.py', 2188, 2194] },
   ];
 

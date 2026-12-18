@@ -188,13 +188,13 @@ export default function tokMgr(K, opts) {
   const c0 = slotX[0];
   const legend = [
     { at: [c0, SLOT_Y + 0.1, RKZ + 0.3].map((v, i) => v * [w / 7.0, 1, d / 5.8][i]), title: '等待单',
-      text: '每条在等的请求一张 ReqState，按 rid 放进 rid_to_state 表。',
-      ref: ['python/sglang/srt/managers/tokenizer_manager.py', 5570, 5581] },
+      text: '每条在等的请求有一张 ReqState，存在 rid_to_state 里。',
+      ref: ['python/sglang/srt/managers/tokenizer_manager.py', 5568, 5581] },
     { at: [slotX[1] + 0.5, SLOT_Y + 0.35, RKZ - 0.36].map((v, i) => v * [w / 7.0, 1, d / 5.8][i]), title: '铃 = event',
-      text: '协程停在 event.wait() 上等；填好单后 event.set() 叫醒它。',
+      text: '协程等在 event.wait()；填好单后 event.set() 叫醒它。',
       ref: ['python/sglang/srt/managers/tokenizer_manager.py', 4303, 4304] },
     { at: [LP.x, BH + 1.1, LP.z].map((v, i) => v * [w / 7.0, 1, d / 5.8][i]), title: 'handle_loop',
-      text: '常驻任务，第一次 generate 时才建，一直等在回文本管口收包。',
+      text: '常驻任务，第一次发请求时才建，之后一直等在回文本管口收包。',
       ref: ['python/sglang/srt/managers/tokenizer_manager.py', 3955, 3959] },
     { at: [TK.x, BH + 0.5, TK.z].map((v, i) => v * [w / 7.0, 1, d / 5.8][i]), title: '分词器',
       text: '把提示文字切成 token id（A 是 10 个），装好后推进请求管 ①。',

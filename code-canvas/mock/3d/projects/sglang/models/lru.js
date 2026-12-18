@@ -227,12 +227,12 @@ export default function lru(K, { w, d, color, label, sub, threads }) {
       ref: ['python/sglang/srt/mem_cache/unified_cache/components/full.py', 309, 321] },
     { at: [plates[1].x, BASE + PH, FZ + 0.25],
       title: '解锁挪回',
-      text: '锁数从 1 降到 0 时挪回 evictable，没锁的叶子才算可逐出。',
+      text: '锁数从 1 降到 0 时挪回 evictable；逐出只从没锁的叶子下手。',
       ref: ['python/sglang/srt/mem_cache/unified_cache/components/full.py', 363, 369] },
     { at: [HX, SY, slotZ(1)],
       title: '小顶堆',
-      text: '显存不够时，把无锁叶子按访问先后建堆，弹出最旧的删掉，够用就停。',
-      ref: ['python/sglang/srt/mem_cache/unified_cache/components/full.py', 192, 227] },
+      text: '槽不够时，把无锁叶子按访问先后建堆，弹出最旧的删掉，够用就停。',
+      ref: ['python/sglang/srt/mem_cache/unified_cache/components/full.py', 192, 200] },
   ];
 
   return { group, top: BASE, stand: [w / 2 - 0.45, -d / 2 + 0.42], set, legend };

@@ -102,7 +102,7 @@ export default function tokfile(K, { w, d, color, label, threads }) {
     legend: [
       { at: onPage(0, cellX(-1), yS, rowZ(0)),
         title: '主进程读一份',
-        text: '主进程的 TokenizerManager 载一份，把 A 切成 10 个 token。',
+        text: 'TokenizerManager 载一份，把 A 切成 10 个 token。',
         ref: ['python/sglang/srt/managers/tokenizer_manager.py', 935, 942] },
       { at: onPage(1, cellX(1), yS, rowZ(3)),
         title: 'Detokenizer 一份',

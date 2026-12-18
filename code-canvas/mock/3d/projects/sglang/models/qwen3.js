@@ -175,13 +175,13 @@ export default function qwen3(K, opts) {
   // ── 图例 ──
   const legend = [
     { at: [X1 - 0.3, BASE + CUT * P, (Z0 + SZ1) / 2], title: '28 层一个样',
-      text: '同一种解码层叠了 28 层，上一层的输出直接喂给下一层。',
+      text: '同一种解码层叠 28 层【外部】，上一层的输出直接喂给下一层。',
       ref: ['python/sglang/srt/models/qwen3.py', 756, 764] },
     { at: [WCX, TY + CHIP_H, wz(1, 1)], title: '先写槽',
-      text: '每层先把新 token 的 K、V 写进调度器给的槽 out_cache_loc。',
+      text: '每层把新 token 的 K/V 写进调度器给的槽 out_cache_loc。',
       ref: ['python/sglang/srt/layers/attention/flashattention_backend.py', 2801, 2811] },
     { at: [sx(0), TY + 0.04, rz(9)], title: '再按表读槽',
-      text: '再按 page_table（req_to_token 的这几行）里的槽号读 K/V。',
+      text: '再按 page_table（req_to_token 这几行）的槽号读 K/V。',
       ref: ['python/sglang/srt/layers/attention/flashattention_backend.py', 1646, 1648] },
     { at: [sx(1), TY + 0.04, rz(3)], title: '借来的历史',
       text: '借前缀的请求，表里前几格是别人当初写的槽，照样读，不拷贝。',

@@ -126,13 +126,13 @@ export default function sampler(K, opts) {
 
   const legend = [
     { at: [barX(16), BH + 0.02 + hOf(0, 16), rowZ[0]], title: '每条一排分数',
-      text: '只取每条最后一个 token 位的 logits：151936 个分数，图里缩成 24 根。',
+      text: '只取每条最后一个 token 位的 logits：151936 个分数【外部】。',
       ref: ['python/sglang/srt/layers/logits_processor.py', 1155, 1156] },
     { at: [gx, BH + gH + 0.08, (gz0 + gz1) / 2], title: '贪心取最高',
       text: '温度 0 早被改成 top_k=1，这里直接挑分数最高的，不做 softmax。',
       ref: ['python/sglang/srt/layers/sampler.py', 200, 208] },
     { at: [tcx, BH + 0.15, rowZ[0]], title: '交回编号',
-      text: '挑出的 token 编号留在 GPU 上，交回去写进 FutureMap 给下一步用。',
+      text: '挑出的 token 编号留在 GPU，再写进 FutureMap 给下一步用。',
       ref: ['python/sglang/srt/managers/tp_worker.py', 843, 847] },
   ];
 

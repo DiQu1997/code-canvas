@@ -81,7 +81,7 @@ export default function modeldir(K, { w, d, color, label, sub }) {
         ref: ['python/sglang/srt/managers/scheduler.py', 671, 688] },
       { at: [sxc, sockH, sockZ],
         title: '权重只给 S',
-        text: '只有 Scheduler 进程读权重；主进程和 Detokenizer 不碰权重。',
+        text: '只有 Scheduler 进程读权重；主进程、Detokenizer 都不碰。',
         ref: ['python/sglang/srt/model_executor/model_runner.py', 879, 879] },
     ],
   };

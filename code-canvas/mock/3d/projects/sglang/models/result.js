@@ -172,13 +172,13 @@ export default function result(K, { w, d, color, label, sub, threads }) {
   // ---- 图例 ----
   const legend = [
     { at: [SX[0], yST, SZ], title: '先等结果再记账',
-      text: '上一步的结果晚一轮处理：先等它拷回 CPU，再把新 token 追加进这条请求的输出。',
+      text: '上一步的结果晚一轮处理：先等它拷回 CPU，再把新 token 记进输出。',
       ref: ['python/sglang/srt/managers/scheduler_components/batch_result_processor.py', 1341, 1342] },
-    { at: [STOPX, yP + 0.26, RZ[0]], title: '满 8 个就结束',
-      text: '输出个数到了 max_new_tokens（本演示设 8）就按长度结束，不再前向。',
+    { at: [STOPX, yP + 0.26, RZ[0]], title: '到上限就结束',
+      text: '输出数到 max_new_tokens（本演示 8）就按长度结束，不再前向。',
       ref: ['python/sglang/srt/managers/req.py', 1529, 1535] },
     { at: [SX[1], yST + EH, IZ], title: '非流式结束才发',
-      text: '非流式请求结束时才打包发给 Detokenizer；中途只在输出数是 50 的倍数时发。',
+      text: '非流式请求结束时才发给 Detokenizer；中途只逢默认 50 的倍数发。',
       ref: ['python/sglang/srt/managers/scheduler_components/output_streamer.py', 587, 618] },
     { at: [SX[2], yST + 0.03, IZ], title: '先发后放',
       text: '先把包发出去，再释放：请求的 K/V 交给前缀树、解锁、把行还回去。',

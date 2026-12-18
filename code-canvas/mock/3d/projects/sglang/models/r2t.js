@@ -201,7 +201,7 @@ export default function r2t(K, opts) {
   const legend = [
     { at: [xb, baseH + 0.07, rz(0)],
       title: '行 0 是占位',
-      text: '可用行 1–4【假设】；CUDA graph 补齐的假条目默认读写行 0。',
+      text: '可用行 1–4【假设】；CUDA graph 补齐的条默认读写行 0。',
       ref: ['python/sglang/srt/mem_cache/memory_pool.py', 527, 535] },
     { at: [cx(12), yTile + tileH, rz(2)],
       title: '一行一条请求',
@@ -209,11 +209,11 @@ export default function r2t(K, opts) {
       ref: ['python/sglang/srt/mem_cache/allocation.py', 141, 144] },
     { at: [cx(3), yTile + tileH, (rz(3) + rz(4)) / 2],
       title: '借来的前缀',
-      text: 'B、C 的前 8 格抄的是前缀树里 A 写的槽 1–8，K/V 只有一份、不复制。',
+      text: 'B、C 的前 8 格抄的是树里 A 写的槽 1–8；K/V 只有一份，不复制。',
       ref: ['python/sglang/srt/mem_cache/allocation.py', 136, 140] },
     { at: [xb, baseH + 0.24, rz(4)],
       title: '按行读 K/V',
-      text: '前向时注意力取 req_to_token[行, :长度] 当页表，按槽号去 KV 池读。',
+      text: '注意力取 req_to_token[行, :长度] 当页表，按槽号读 KV 池。',
       ref: ['python/sglang/srt/layers/attention/flashattention_backend.py', 1646, 1648] },
   ];
 

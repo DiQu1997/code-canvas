@@ -36,15 +36,15 @@ const SRT = 'python/sglang/srt/';
 const PIPES = {
   '①': {
     bind: 'push', obj: 'TokenizedGenerateReqInput',
-    bindText: '推端在主进程 bind 这个地址；收端 Scheduler 来 connect。',
+    bindText: '推端主进程 bind 地址，收端 Scheduler 来连。',
   },
   '②': {
     bind: 'pull', obj: 'BatchTokenIDOutput',
-    bindText: '收端在 Detokenizer bind 这个地址；推端 Scheduler 来 connect。',
+    bindText: '收端 Detokenizer bind 地址，推端 Scheduler 来连。',
   },
   '③': {
     bind: 'pull', obj: 'BatchStrOutput',
-    bindText: '收端在主进程 bind 这个地址；推端 Detokenizer 来 connect。',
+    bindText: '收端主进程 bind 地址，推端 Detokenizer 来连。',
   },
 };
 
@@ -178,7 +178,7 @@ export default function ipc(K, { w, d, color, label, sub }) {
           ref: ['python/sglang/srt/managers/tokenizer_manager.py', 1025, 1027] },
         { at: [chevX[0], fy, zc], title: '只朝一个方向', text: 'PUSH 只能发、PULL 只能收；包按推进去的先后排队【外部：ZMQ】。',
           ref: ['python/sglang/srt/managers/scheduler_components/ipc_channels.py', 36, 38] },
-        { at: [envX, fy + envH, zc], title: '包是 pickle 对象', text: '包是 ' + P.obj + '，默认 pickle 后发。',
+        { at: [envX, fy + envH, zc], title: '包默认 pickle', text: '默认 pickle 后发；包是分好词的请求对象，B、C 成批时合成一包。',
           ref: ['python/sglang/srt/managers/io_struct.py', 3222, 3232] },
         { at: [ends[connFirst].x, baseH + sockH / 2, zc + tz], title: '地址是临时文件', text: '地址是 ipc:// 加一个临时文件名，开机时在 PortArgs 里定好。',
           ref: ['python/sglang/srt/server_args.py', 964, 964] },
@@ -188,7 +188,7 @@ export default function ipc(K, { w, d, color, label, sub }) {
           ref: ['python/sglang/srt/managers/detokenizer_manager.py', 102, 104] },
         { at: [chevX[0], fy, zc], title: '只朝一个方向', text: 'PUSH 只能发、PULL 只能收；包按推进去的先后排队【外部：ZMQ】。',
           ref: ['python/sglang/srt/managers/scheduler_components/ipc_channels.py', 59, 61] },
-        { at: [envX, fy + envH, zc], title: '包是 pickle 对象', text: '包是 ' + P.obj + '，默认 pickle 后发。',
+        { at: [envX, fy + envH, zc], title: '包默认 pickle', text: '包是 ' + P.obj + '，默认 pickle 后发。',
           ref: ['python/sglang/srt/managers/io_struct.py', 3222, 3232] },
         { at: [ends[connFirst].x, baseH + sockH / 2, zc + tz], title: '地址是临时文件', text: '地址是 ipc:// 加一个临时文件名，开机时在 PortArgs 里定好。',
           ref: ['python/sglang/srt/server_args.py', 965, 965] },
@@ -198,7 +198,7 @@ export default function ipc(K, { w, d, color, label, sub }) {
           ref: ['python/sglang/srt/managers/tokenizer_manager.py', 1021, 1023] },
         { at: [chevX[0], fy, zc], title: '只朝一个方向', text: 'PUSH 只能发、PULL 只能收；包按推进去的先后排队【外部：ZMQ】。',
           ref: ['python/sglang/srt/managers/detokenizer_manager.py', 109, 111] },
-        { at: [envX, fy + envH, zc], title: '包是 pickle 对象', text: '包是 ' + P.obj + '，默认 pickle 后发。',
+        { at: [envX, fy + envH, zc], title: '包默认 pickle', text: '包是 ' + P.obj + '，默认 pickle 后发。',
           ref: ['python/sglang/srt/managers/io_struct.py', 3222, 3232] },
         { at: [ends[connFirst].x, baseH + sockH / 2, zc + tz], title: '地址是临时文件', text: '地址是 ipc:// 加一个临时文件名，开机时在 PortArgs 里定好。',
           ref: ['python/sglang/srt/server_args.py', 963, 963] },

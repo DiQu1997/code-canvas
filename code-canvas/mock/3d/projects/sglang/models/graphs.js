@@ -107,16 +107,16 @@ export default function graphs(K, { w, d, color, label, sub, threads }) {
 
   const legend = [
     { at: [rX, trayH + fileH, rowP.z], title: 'prefill 图',
-      text: 'prefill 图按一步共几个 token 分 58 档（4、8、12 … 8192），补到最近一档。',
+      text: '按一次前向的 token 总数分档：默认 58 档（4…8192），向上凑。',
       ref: ['python/sglang/srt/arg_groups/cuda_graph_hook.py', 586, 595] },
     { at: [colX[1], trayH + tH, rowD.z - 0.2], title: 'decode 图',
-      text: '真实配置录 36 种批大小；【假设】只有 4 行时截到 4 以内，只录 1、2、4。',
+      text: '默认录 36 种批大小；【假设】只有 4 行时截到 4 以内，只录 1、2、4。',
       ref: ['python/sglang/srt/model_executor/runner/base_cuda_graph_runner.py', 124, 124] },
     { at: [colX[0], trayH + tH, rowP.z - 0.2], title: '补太多就不用',
-      text: 'prefill 补齐后若超过原来 token 数的 2 倍，就不用图、直接跑。',
+      text: '补齐后超过原 token 数 2 倍就不用图、即时执行；不足最小档的除外。',
       ref: ['python/sglang/srt/model_executor/runner/prefill_cuda_graph_runner.py', 1681, 1686] },
     { at: [rX, trayH + tH, rowD.z + 0.3], title: '回放前先抄输入',
-      text: '图只认录制时的固定地址，回放前把这一批的输入抄进固定缓冲。',
+      text: '图只认录制时的固定地址【外部】，回放前把这一批的输入抄进固定缓冲。',
       ref: ['python/sglang/srt/model_executor/runner/decode_cuda_graph_runner.py', 1814, 1822] },
   ];
 

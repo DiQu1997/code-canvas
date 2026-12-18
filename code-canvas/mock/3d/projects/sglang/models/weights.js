@@ -64,14 +64,14 @@ export default function weights(K, { w, d, color, label, sub }) {
       text: '28 层解码层【外部：config】，每层约 1573 万个参数，一片一层。',
       ref: ['python/sglang/srt/models/qwen2.py', 397, 398] },
     { at: [sx * 0.5, trayH + H, z0 + embD / 2], title: '词嵌入兼输出层',
-      text: '词表 151936 行，每行 1024 个数；输出层直接用同一份，不另存。',
+      text: '词嵌入 151936 词 × 1024 维【外部】；配置开了共用，输出层不另存。',
       ref: ['python/sglang/srt/models/qwen3.py', 814, 815] },
     { at: [sx, trayH + H / 2, (z0 + z1) / 2], title: '开机时读进来',
       text: 'Scheduler 进程开机时从磁盘读进这张卡；之后每次前向都要读它。',
       ref: ['python/sglang/srt/model_executor/model_runner.py', 1692, 1699] },
     { at: [-hw + 0.6, trayH, hd - 0.35], title: '整份 1.2GB',
-      text: '约 5.96 亿个参数，bf16 每个 2 字节【外部】；一张卡装整份，不切分。',
-      ref: ['python/sglang/srt/models/qwen2.py', 375, 378] },
+      text: '约 5.96 亿参数、每个 2 字节【外部】；tp_size 默认 1，不切分。',
+      ref: ['python/sglang/srt/arg_groups/fields/parallel.py', 50, 56] },
   ];
 
   const n = slices.length, cur = new Array(n).fill(1);

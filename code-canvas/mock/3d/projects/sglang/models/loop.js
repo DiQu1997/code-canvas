@@ -270,13 +270,13 @@ export default function loop(K, { w, d, color, label, sub, threads }) {
   const [lx, lz] = sxz(Math.PI / 2), [rx, rz] = sxz(-Math.PI / 2);
   const legend = [
     { at: at(rx, BASE + PH + 0.02, rz), title: '一轮四件事',
-      text: '每轮依次：收请求、排下一步、交给 GPU、处理上一步的结果。', ref: ['python/sglang/srt/managers/scheduler.py', 2509, 2548] },
+      text: '默认每轮依次：收请求、排下一步、交给 GPU、处理上一步的结果。', ref: ['python/sglang/srt/managers/scheduler.py', 2509, 2548] },
     { at: at(lx, BASE + PH + 0.02, lz), title: '发射就返回',
       text: 'run_batch 只把前向排进 GPU，不等它算完，CPU 马上往下走。', ref: ['python/sglang/srt/managers/scheduler.py', 2537, 2541] },
     { at: at(plX(0), trayTop + PL_H, trays.inflight), title: '在途队列',
       text: '刚发射的排队尾，上一步从队首取出处理；本演示里同时最多挂 2 个。', ref: ['python/sglang/srt/managers/scheduler_components/inflight_steps.py', 33, 37] },
     { at: at(chipX(0), trayTop, trays.waiting), title: '等待与运行',
-      text: '新请求先进等待队列；prefill 算过的条并进运行批，之后每轮 decode。', ref: ['python/sglang/srt/managers/scheduler.py', 1551, 1555] },
+      text: '新请求进等待队列；prefill 发射后并进运行批，再由 decode 接着算。', ref: ['python/sglang/srt/managers/scheduler.py', 5079, 5090] },
   ];
 
   return { group, top, stand: [STAND[0] * w / 5.8, STAND[1] * d / 4.6], set, legend };

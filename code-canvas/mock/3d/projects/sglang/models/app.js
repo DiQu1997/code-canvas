@@ -150,10 +150,10 @@ export default function app(K, opts) {
 
   const legend = [
     { at: [LX - LW * 0.25, PY + LH, LZ[0]], title: '建引擎',
-      text: '你传的关键字参数先整理成一份全部配置，再去起两个子进程。',
+      text: '你传的关键字参数先整理成一份全部配置，再起子进程（默认两个）。',
       ref: ['python/sglang/srt/entrypoints/engine.py', 319, 324] },
     { at: [AX, PY + 0.3, LZ[1]], title: '调用期间在等',
-      text: 'generate 是同步函数：结果回来之前，你的线程一直停在这一行。',
+      text: 'generate 是同步函数：非流式时，结果回来前线程停在这句调用上。',
       ref: ['python/sglang/srt/entrypoints/engine.py', 550, 552] },
     { at: [LX - LW * 0.25, PY + LH, LZ[2]], title: '一次交两条',
       text: '一次交 B、C 两条时，两条各等各的，全到齐后一起作为列表返回。',

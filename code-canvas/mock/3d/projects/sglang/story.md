@@ -597,7 +597,7 @@ B、C 的 `text` 见 7.3，`cached_tokens` 各为 8【推断：`cached_tokens +=
   18. A9：先交 output_streamer，后 release（`managers/scheduler_components/request_retirer.py:212-225`）
   19. A10：没批、没上一步 → `on_idle`，ratio 重置（`managers/scheduler.py:2549-2551, 6967`）
   20. 对照卡：`event_loop_normal` 的同一段——排、跑、等、处理串行，轨道上每次前向之间都有空白（`:2455-2490`）
-- **最值得讲**：① 本演示（纯文本、默认环境变量，`should_process_last_batch_early` 恒为 False，`managers/scheduler.py:2515-2519, 2558-2582`）下，`output_ids`（CPU）比 `buf[4]`（GPU）晚一步，但下一步要的正是 GPU 上那个数，所以 CPU 不用等；同一条 forward 轨道按顺序执行，保证先写后读【推断：同一 CUDA 流按序执行，外部】。② 第 8 个 token 从没被前向——调度器在排批前就知道"在途那一步会凑满 8 个"；只有 EOS / 停止串这类事先不知道的结束才会多发起一条 decode，那时它的 K/V 在释放时被丢掉、不进树（`mem_cache/common.py:514-529`），它的结果因请求已不在名单上被跳过（`managers/scheduler_components/batch_result_processor.py:1402-1405`）。③ `buf` 按**行号**存，不按批里的位置：行号在请求一生中不变，批的成员和顺序会变；格 0 对应占位行，CUDA graph 补出来的那几条读写它无害（`managers/overlap_utils.py:338-339`）。
+- **最值得讲**：① 本演示（纯文本、默认环境变量，`should_process_last_batch_early` 恒为 False，`managers/scheduler.py:2515-2519, 2558-2582`）下，`output_ids`（CPU）比 `buf[4]`（GPU）晚一步，但下一步要的正是 GPU 上那个数，所以 CPU 不用等；同一条 forward 轨道按顺序执行，保证先写后读【推断：同一 CUDA 流按序执行，外部】。② 第 8 个 token 从没被前向——调度器在排批前就知道"在途那一步会凑满 8 个"；只有 EOS / 停止串这类事先不知道的结束才会多发起一条 decode，那时它的 K/V 在释放时被丢掉、不进树（`mem_cache/common.py:514-529`），它的结果因请求已不在名单上被跳过（`managers/scheduler_components/batch_result_processor.py:1402-1405`）。③ `buf` 按**行号**存，不按批里的位置：行号在本演示里（没有退让）从拿到到还回都不变，批的成员和顺序会变；格 0 对应占位行，CUDA graph 补出来的那几条读写它无害（`managers/overlap_utils.py:338-339`）。
 - 【假设】步：无（第 20 步是对照卡，不是假设）。
 
 ### 8.2 admit · 预算账本

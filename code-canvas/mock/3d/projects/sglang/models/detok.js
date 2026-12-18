@@ -269,7 +269,7 @@ export default function detok(K, opts) {
         ref: ['python/sglang/srt/managers/incremental_detokenize.py', 195, 216] },
       { at: [RX0 + CHW / 2, STY + 0.07, rowZ(1)],
         title: '按 rid 存状态',
-        text: '每条请求一份游标状态，最多 65536 份，满了踢最老的；结束就删。',
+        text: '每条请求一份游标状态，默认最多 65536 份，满了踢最老的；结束就删。',
         ref: ['python/sglang/srt/managers/incremental_detokenize.py', 260, 270] },
     ],
   };
