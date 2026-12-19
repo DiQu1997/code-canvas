@@ -6,31 +6,19 @@
  "howto": [
   [
    "板子",
-   "一块板 = 一个进程，共三块：左边中间是你的 Python 进程，最上面的小板是 Detokenizer 进程，中间偏右最大的是 Scheduler 进程。"
+   "三块深色板 = 三个进程：左边中间是你的 Python 进程，最上面的小板是 Detokenizer，中间最大的是 Scheduler。绿色、灰色两块大板不是进程，是 GPU 显存和磁盘；粉色小块是三根管道。"
   ],
   [
-   "垫高的区域",
-   "板上垫高的一块 = sglang 这个库。左边那块板上，库外的一小块是你自己的代码。"
-  ],
-  [
-   "零件",
-   "一个零件 = 一个模块，造型就是它内部的结构。大多数零件可以点进去看它一步步怎么算。半透明、带虚线框 = 还没建好。"
-  ],
-  [
-   "小人",
-   "一个小人 = 一个 CPU 线程，共三个，各在自己的板上走。蓝色小人空闲时也在转；绿色小人躺下 = 睡着等包。"
-  ],
-  [
-   "板外",
-   "Scheduler 左下方是 GPU 显存里的东西和三条 CUDA 流（流 = GPU 上按顺序执行的一条指令队列）；右上是磁盘上的模型目录；板之间的粉色小块是三根单向管道：你的进程 →① 请求管→ Scheduler →② 出 token 管→ Detokenizer →③ 回文本管→ 你的进程。"
+   "零件、小人",
+   "零件 = 模块，大多能点进去看内部；板上垫高的一块是 sglang 库。小人 = CPU 线程。"
   ],
   [
    "方括号",
-   "【假设】= 为了演示设的数；【演示参数】= 合法的传参但不是默认值；【推断】= 源码没写明、读代码推出来的；【外部】= 不在这个仓库里的事实。\"本演示里\"= 只在这次演示的配置下成立。"
+   "演示用一张 H100、Qwen3-0.6B、默认配置。【假设】= 为演示设的数（KV 池只有 32 个槽）；【演示参数】= 合法但非默认；【推断】= 读代码推出；【外部】= 仓库外的事实。"
   ],
   [
-   "轮和步",
-   "调度器的循环转一次叫\"一轮\"，只给有活的轮编号：A 独自跑的是轮 1–10，B、C 一起跑的是轮 11–20。\"步\"只指这份讲解的一步。"
+   "轮",
+   "调度循环转一次叫一轮。A 是轮 1–10（轮 9 结束，轮 10 空转），B、C 是轮 11–20（轮 20 空转）；两段之间的空转不编号。画面停在轮 12。"
   ]
  ],
  "not_covered": "这一版不讲：多卡并行、超长提示分段算、显存不够时把请求请回等待队列、投机解码、prefill 和 decode 分机跑、多级缓存、多模态、LoRA、约束解码、HTTP 服务器；两个看门狗线程没有画。",
@@ -766,7 +754,7 @@
   {
    "title": "认识 SGLang",
    "steps": [],
-   "intro": "SGLang 是一个大模型推理引擎：你交一段提示，它在 GPU 上一个 token 一个 token 地生成文字。它把活拆给三个进程：你的进程把文字切成 token、等结果；Scheduler 进程管调度、记忆和模型，一刻不停地一轮轮转；Detokenizer 进程只把 token 变回文字。三根单向管道把它们连成一个圈：你的进程 → Scheduler → Detokenizer → 你的进程。副标题\"调度器一边排下一步、GPU 一边算上一步\"说的是 overlap：调度器把一次前向交给 GPU 就不等了，回头去排下一步，上一步的结果晚一轮再处理（\"一边算一边排\"那一课细讲）。演示用一张 H100、一个小模型 Qwen3-0.6B，配置都用默认；只有 KV 池的大小（32 个槽、4 行）是为了演示设的【假设】。画面停在 B、C 两条请求一起跑的轮 12，上面出现的输出 token 也是【假设】（真实模型没跑过）。",
+   "intro": "SGLang 是一个大模型推理引擎：你交一段提示，它在 GPU 上一个 token 一个 token 地生成文字。它把活拆给三个进程，三根单向管道连成一圈：你的进程 → Scheduler → Detokenizer → 你的进程。副标题说的是 overlap：调度器把一次前向交给 GPU 就不等，回头排下一步，上一步的结果晚一轮再处理。",
    "callouts": [
     {
      "at": "@caller",
@@ -920,7 +908,7 @@
   },
   {
    "title": "开机",
-   "intro": "从你写下 sglang.Engine(model_path=\"Qwen/Qwen3-0.6B\") 开始，到它返回为止。这期间你的进程起了另外两个进程，三根管道接上，模型权重读进 GPU，KV 池、CUDA graph、前缀树、FutureMap 依次建好。另外两块板先摆在那里，上面半透明、带虚线框的零件 = 还没建好（进程还没起，或者起了还没建到这一步）。有两件事其实同时在发生：Scheduler 进程在建模型，你的进程在起 Detokenizer。这里先跟着橙色小人走到它开始等的地方，再去看蓝色小人做了什么。KV 池只有 32 个槽、4 行是【假设】。",
+   "intro": "从你写下 sglang.Engine(model_path=\"Qwen/Qwen3-0.6B\") 开始，到它返回为止：你的进程起另外两个进程、接上三根管道，Scheduler 读权重、建好 KV 池、CUDA graph、前缀树和 FutureMap。半透明、带虚线框的零件 = 还没建好；两个进程同时在忙，这里先跟橙色小人走到它开始等的地方，再看蓝色小人做了什么。KV 池只有 32 个槽、4 行是【假设】。",
    "absent": [
     "@sched",
     "@detok",
@@ -976,7 +964,7 @@
      "thread": "caller",
      "at": "engine",
      "title": "定下三根管道的地址",
-     "text": "进程之间用 ZMQ 管道传消息，每根只朝一个方向。PortArgs 用临时文件名生成地址（这几行）：scheduler_input_ipc_name 是① 请求管（你的进程 → Scheduler），detokenizer_ipc_name 是② 出 token 管（Scheduler → Detokenizer），tokenizer_ipc_name 是③ 回文本管（Detokenizer → 你的进程）。metrics_ipc_name 只在开了指标统计时用，nccl_port 是初始化 torch 分布式用的端口，其余几项本演示用不到，都和这三根管道无关。管道出现了，两头都还没人接。",
+     "text": "进程之间用 ZMQ 管道传消息，每根只朝一个方向。PortArgs 用临时文件名生成地址（这几行）：scheduler_input_ipc_name 是① 请求管（→ Scheduler），detokenizer_ipc_name 是② 出 token 管（→ Detokenizer），tokenizer_ipc_name 是③ 回文本管（→ 你的进程）；其余几项和管道无关。管道出现了，两头还没人接。",
      "code": [
       "python/sglang/srt/server_args.py",
       962,
@@ -1056,11 +1044,11 @@
      "thread": "sched",
      "at": "loop",
      "title": "Scheduler 先读 config.json",
-     "text": "蓝色小人开始建 Scheduler。早期的一件大事是读模型目录里的 config.json，定下模型的配置（这几行）：28 层、词表多大……【外部：模型配置】。调度循环还是半透明的：Scheduler 还在建，循环没开始转。",
+     "text": "蓝色小人开始建 Scheduler。早期的一件大事是读模型目录里的 config.json，定下模型的配置（这几行，由第 652 行调到这里）：28 层、词表多大……【外部：模型配置】。调度循环还是半透明的：Scheduler 还在建，循环没开始转。",
      "code": [
       "python/sglang/srt/managers/scheduler.py",
-      651,
-      652
+      953,
+      954
      ],
      "fx": [
       [
@@ -1089,11 +1077,11 @@
      "thread": "sched",
      "at": "loop",
      "title": "接上三根管道",
-     "text": "接着接管道，这时还没读权重：① 请求管的接收端（第 36–38 行）、③ 回文本管的发送端（第 48–50 行）、② 出 token 管的发送端（下面第 59–61 行）。回文本管有两个发送方：平时发文字的是 Detokenizer；Scheduler 也连着它，只发控制类的回包，本演示用不到。中间第 39–46 行是测试用的分支，不走。对端还没准备好也没关系，ZMQ 会自己重连【外部：ZMQ】。",
+     "text": "接着接管道，这时还没读权重：先接① 请求管的接收端（这几行），③ 回文本管、② 出 token 管的发送端在下面第 48–50、59–61 行同样接上。回文本管有两个发送方：平时发文字的是 Detokenizer；Scheduler 也连着它，只发控制类的回包，本演示用不到。对端还没准备好也没关系，ZMQ 会自己重连【外部：ZMQ】。",
      "code": [
       "python/sglang/srt/managers/scheduler_components/ipc_channels.py",
       35,
-      50
+      38
      ],
      "fx": [
       [
@@ -1293,11 +1281,11 @@
      "thread": "sched",
      "at": "worker",
      "title": "建模型，把权重读进 GPU",
-     "text": "蓝色小人建模型执行器（这几行）：先开 forward 流——GPU 上按顺序执行的一条指令队列，以后模型就在这条流上算【外部：CUDA】（model_runner.py 第 565 行）；再把 Qwen3-0.6B 的权重从磁盘读进显存（板外左下的\"权重\"）。磁盘和 Scheduler 板之间那根印着\"Scheduler\"的排线就是读权重的通路：只有 Scheduler 进程读权重。",
+     "text": "蓝色小人建模型执行器。先开 forward 流（这几行）：GPU 上按顺序执行的一条指令队列，以后模型就在这条流上算【外部：CUDA】。再把 Qwen3-0.6B 的权重从磁盘读进显存（板外左下的\"权重\"）。磁盘和 Scheduler 板之间那根印着\"Scheduler\"的排线就是读权重的通路：只有 Scheduler 进程读权重。",
      "code": [
-      "python/sglang/srt/managers/scheduler.py",
-      1334,
-      1339
+      "python/sglang/srt/model_executor/model_runner.py",
+      564,
+      567
      ],
      "fx": [
       [
@@ -1361,7 +1349,7 @@
      "thread": "sched",
      "at": "kv",
      "title": "建 req_to_token 表和 KV 池",
-     "text": "模型每算一个 token，会在每一层留下一份 K 和 V，后面的 token 都要读它，所以存在显存里。两张表：KV 池按\"槽\"存，一个 token 占一个槽（槽 0 是占位，可用槽 1–32）；req_to_token 每条请求占一行（行 0 是占位，可用行 1–4），行里第几格就是第几个位置（位置从 0 数），格里写着那个位置的 K/V 在几号槽。32 个槽、4 行是【假设】，为了后面看得见逐出；真实 H100 上有几十万个槽【推断】。注意代码里的名字和我们相反：这几行里的 free_slots 是空闲行表，空闲槽的队列叫 free_pages——代码里的 slot 是我们说的行，page 是我们说的槽。",
+     "text": "模型每算一个 token，每层都留下一份 K、V，后面的 token 要读。两张表：KV 池按\"槽\"存，一个 token 一个槽（槽 0 占位，可用 1–32）；req_to_token 一条请求一行（行 0 占位，可用 1–4；这几行建的就是它），第几格是第几个位置（从 0 数），格里写那个位置的槽号。32 槽、4 行是【假设】。注意代码里 slot 是我们说的行（free_slots = 空闲行表），page 是我们说的槽。",
      "code": [
       "python/sglang/srt/mem_cache/memory_pool.py",
       527,
@@ -1453,7 +1441,7 @@
      "thread": "sched",
      "at": "worker",
      "title": "录 CUDA graph：decode 按批大小录",
-     "text": "CUDA graph：把一次前向里 GPU 要跑的一长串内核连同读写的地址预先录下来，以后一次发射整串回放，省掉逐个发指令的开销【外部：CUDA graph】。录的时候形状是固定的，所以按大小分别录。decode（每条请求每次只算 1 个新 token）按批里有几条请求录：默认的批大小表是 1、2、4、8、12、16、24……256，共 36 种；批里 3 条就用 4 的那张，多出的 1 条用假的条补上，补的条读写占位的行 0、槽 0。【假设下推断，没实跑】本演示只有 4 行，大于 4 的都不录，只剩 1、2、4。这几行从大到小逐个录。",
+     "text": "CUDA graph：把一次前向里 GPU 要跑的一长串操作连同读写地址预先录下来，以后一次整串回放，省掉逐个发指令的开销【外部：CUDA graph】。录的时候形状固定，所以按大小分别录。decode（每条请求每次只算 1 个新 token）按批里几条录：默认批大小 1、2、4、8、12……256，共 36 种；批里 3 条就用 4 的那张，补的 1 条读写占位的行 0、槽 0。本演示只有 4 行，只录 1、2、4【假设下推断，没实跑】。这几行从大到小逐个录。",
      "code": [
       "python/sglang/srt/model_executor/runner/decode_cuda_graph_runner.py",
       1412,
@@ -1486,12 +1474,34 @@
     {
      "thread": "sched",
      "at": "worker",
-     "title": "prefill 的图：档位、分段、断点",
-     "text": "prefill（把一条请求里还没算过的 token 一次算完）每次要算的 token 数各不相同，所以按 token 数分档录：档位是 4、8、12……32，再往上间隔变大，最大 8192，共 58 档（这几行生成档位表，整理参数时就算好了）。一次 prefill 的 token 数向上凑到最近的档位，补出来的 token 位不超过真实的 2 倍才用图。prefill 用的是分段图：一层里的计算切成几段录，段与段之间留出\"断点\"，注意力在断点处现算，只算真实的 token，不算补出来的位【推断：照源码判断，没在 GPU 上跑】。采样不录进图，每次前向后单独跑。",
+     "title": "prefill 的图：按 token 数分档",
+     "text": "prefill（把一条请求里还没算过的 token 一次算完）每次的 token 数各不相同，所以按 token 数分档录（这几行生成档位表）：4、8、12……32，往上间隔变大，最大 8192，共 58 档。一次 prefill 的 token 数向上凑到最近的档位；凑到的档位不超过真实 token 数的 2 倍才用图（不到最小档 4 个的不受此限）：比如 10 个凑到 12，12 不超过 20，用图。",
      "code": [
       "python/sglang/srt/arg_groups/cuda_graph_hook.py",
       586,
       595
+     ],
+     "fx": [],
+     "cards": [
+      [
+       "graphs",
+       "prefill 图"
+      ],
+      [
+       "graphs",
+       "补太多就不用"
+      ]
+     ]
+    },
+    {
+     "thread": "sched",
+     "at": "worker",
+     "title": "prefill 用分段图：断点处现算注意力",
+     "text": "prefill 用的是分段图（CUDA 上默认的 breakable，这几行）：一层里的计算切成几段录，段与段之间留出\"断点\"；注意力在断点处现算，只算真实的 token，不算补出来的位【推断：照源码判断，没在 GPU 上跑】。采样不录进图，每次前向后单独跑。",
+     "code": [
+      "python/sglang/srt/model_executor/cuda_graph_config.py",
+      119,
+      123
      ],
      "fx": [
       [
@@ -1503,10 +1513,6 @@
       ]
      ],
      "cards": [
-      [
-       "graphs",
-       "prefill 图"
-      ],
       [
        "worker",
        "分段图"
@@ -1546,7 +1552,7 @@
      "thread": "sched",
      "at": "radix",
      "title": "建一棵空的前缀树",
-     "text": "然后建前缀树：现在只有一个根节点，key 是空的（这几行）。树的每个节点存一段 token 和它们的 K/V 所在的槽号，开头相同的新请求可以直接借这些槽。节点上有锁计数 lock_ref：有请求正在用这条路径时不为 0，不为 0 的节点不会被逐出；根的锁永远是 1，所以根永远不会被逐出。线上默认用 Rust 写的核心（逐个 token 比），这里讲装不上 Rust 核时的 Python 回落版（倍增窗口 + 二分）：两者接口相同，本演示用到的匹配、劈开、插入、逐出预期结果相同（仓库里有两版对照的测试）。",
+     "text": "然后建前缀树：现在只有一个根节点，key 是空的（这几行）。树的每个节点存一段 token 和它们的 K/V 所在的槽号，开头相同的新请求可以直接借这些槽。节点上有锁计数 lock_ref：有请求正在用这条路径时不为 0，不为 0 的节点不会被逐出；根的锁永远是 1。树有两种实现：线上默认用 Rust 写的核心，这里讲 Python 版，两者用法和本演示里的结果相同。",
      "code": [
       "python/sglang/srt/mem_cache/unified_cache/unified_tree_core.py",
       584,
@@ -1605,7 +1611,7 @@
      "thread": "sched",
      "at": "loop",
      "title": "建 FutureMap 和 copy 流",
-     "text": "最后为 overlap 做准备（中间还起了一个看门狗线程，盯主线程有没有卡住，没有画）。先在 GPU 上建 FutureMap（这几行）：一排格子，格号就是 req_to_token 的行号，所以是 5 格——可用 4 行【假设】加占位行 0。每次前向采样出的 token 写进这条请求那一行对应的格子；下一步 decode 直接从格子里取当输入，不用等它拷回 CPU。再开第三条流 copy，专门把采样结果拷回 CPU。三条流齐了。",
+     "text": "最后为 overlap 做准备。先在 GPU 上建 FutureMap（这几行）：一排格子，格号就是 req_to_token 的行号，所以是 5 格——可用 4 行【假设】加占位行 0。每次前向采样出的 token 写进这条请求那一行对应的格子；下一步 decode 直接从格子里取当输入，不用等它拷回 CPU。再开第三条流 copy，专门把采样结果拷回 CPU。三条流齐了。",
      "code": [
       "python/sglang/srt/managers/scheduler.py",
       2028,
@@ -1632,10 +1638,6 @@
       [
        "fmap",
        "格号 = 行号"
-      ],
-      [
-       "fmap",
-       "没写过的格子"
       ]
      ]
     },
@@ -1832,7 +1834,7 @@
   },
   {
    "title": "第一个请求（轮 1）",
-   "intro": "接着\"开机\"那一课：Engine() 已经返回，三个进程都在，Scheduler 在空转；前缀树只有根，KV 池的 32 个槽、req_to_token 的 4 行全空（这两个数是【假设】）。现在你调 engine.generate(prompt=\"Answer in one word. The capital of France is\", sampling_params={\"temperature\": 0, \"max_new_tokens\": 8}, rid=\"A\")。rid 和采样参数是【演示参数】：温度 0 = 每次挑分数最高的 token，最多生成 8 个。记法：调度循环转一次叫一轮，只给有活的轮编号——A 独自跑的是轮 1–10，这一课走到轮 1 结束。A 的输出 token 是【假设】（真实模型没跑过）。",
+   "intro": "接着\"开机\"那一课：Engine() 已返回，Scheduler 在空转，前缀树只有根，KV 池 32 个槽、req_to_token 4 行全空（这两个数是【假设】）。现在你调 engine.generate(prompt=\"Answer in one word. The capital of France is\", sampling_params={\"temperature\": 0, \"max_new_tokens\": 8}, rid=\"A\")：温度 0 = 每次挑分数最高的 token，最多生成 8 个；rid 和采样参数是【演示参数】，A 的输出是【假设】（真实模型没跑过）。调度循环转一次叫一轮，A 是轮 1–10（A 在轮 9 结束，轮 10 空转），这一课走到轮 1 结束。",
    "steps": [
     {
      "thread": "caller",
@@ -1904,7 +1906,7 @@
      "thread": "caller",
      "at": "tok_mgr",
      "title": "给 A 开一张等待单",
-     "text": "给请求 A 开一张等待单 ReqState，放进 rid_to_state[\"A\"]（这几行）。单子上的第三项 asyncio.Event() 就是\"铃\"：结果回来时有人 set() 它，等在 wait() 上的协程就醒。",
+     "text": "给请求 A 开一张等待单 ReqState（这几行），随后放进 rid_to_state[\"A\"]（第 5581 行）。单子上的第三项 asyncio.Event() 就是\"铃\"：结果回来时有人 set() 它，等在 wait() 上的协程就醒。",
      "code": [
       "python/sglang/srt/managers/tokenizer_manager.py",
       5566,
@@ -1995,7 +1997,7 @@
      "thread": "sched",
      "at": "loop",
      "title": "轮 1：收到 A",
-     "text": "蓝色小人一直在空转。这一轮开头，它用不阻塞的方式把请求管里的消息全取出来（这几行），得到 A；为 A 建一份调度器这边的状态 Req，放进等待队列。只给有活的轮编号，这是轮 1。",
+     "text": "蓝色小人一直在空转。这一轮开头，它用不阻塞的方式把请求管里的消息全取出来（这几行），得到 A；为 A 建一份调度器这边的状态 Req，放进等待队列。A 到达的这一轮记作轮 1。",
      "code": [
       "python/sglang/srt/managers/scheduler_components/request_receiver.py",
       186,
@@ -2035,7 +2037,7 @@
       "radix"
      ],
      "title": "先查前缀树：命中 0",
-     "text": "排下一步时，调度器看到等待队列里有 A、空行也有，就试着放它进来（有请求在跑时也一样先试 prefill）。放之前先问前缀树：A 这 10 个 token 的开头，有没有哪段已经算过？最多匹配前 9 个（10 − 1）。树里只有根，根下没有以 16141 开头的孩子：命中 0 个。参数里 cow_mamba 等几项本演示用不到。",
+     "text": "排下一步时，调度器看到等待队列里有 A、空行也有，就试着放它进来（有请求在跑时也一样先试 prefill）。放之前先问前缀树（这几行）：A 这 10 个 token 的开头，有没有哪段已经算过？最多匹配前 9 个（10 − 1）：至少留 1 个现算（req.py 第 1247 行的注释说是为了能算输出概率）。树里只有根，根下没有以 16141 开头的孩子：命中 0 个。参数里 cow_mamba 等几项本演示用不到。",
      "code": [
       "python/sglang/srt/mem_cache/common.py",
       231,
@@ -2068,7 +2070,7 @@
      "thread": "sched",
      "at": "admit",
      "title": "算账：要价 19，余额 32，放行",
-     "text": "放之前算一笔账。先在锁外算要价（这几行，按顺序对应）：要算的 10 − 已命中 0 + 最多还会输出的 8 + 每条请求一页余量 1（page_size=1，一页就是一个槽）+ 槽位预留 0 = 19。再把 A 命中的那段临时锁住（这里是根，什么都不动），在锁里算余额：空槽 32 + 可以逐出的 0 − 已替别人预留的 0 = 32。19 严格小于 32，放行。放行就记账：总预留 + 19，立即要占的 + 11（10 个新 token + 1 页），画面上的 11 就是它。",
+     "text": "放之前算一笔账（这几行，按顺序）：要价 = 要算的 10 − 已命中 0 + 最多还会输出的 8 + 每条一页余量 1（page_size=1，一页就是一个槽）+ 最后一项本演示是 0 = 19。余额 = 空槽 32 + 可逐出的 0 − 已替别人预留的 0 = 32。19 严格小于 32，放行，记两笔账：总预留 19、立即占 11（10 个新 token + 1 页，画面上的 11）。",
      "code": [
       "python/sglang/srt/managers/scheduler_components/prefill_admission.py",
       1482,
@@ -2335,7 +2337,7 @@
      "thread": "sched",
      "at": "loop",
      "title": "发射 A·P，不等",
-     "text": "把这一批交给 GPU，叫\"发射\"：排进 forward 流就返回，不等 GPU 算完。这一次前向记作 A·P（A 的 prefill；之后 A 的第 1、2…次 decode 记作 A·D1、A·D2…）。发射前 forward 流先等 schedule 流（第 6261 行，GPU 上的等，CPU 不停【外部】），10 个 id 从锁页内存拷上 GPU（第 6270 行）；然后调模型的前向（这几行）：接下来三步就是 CPU 走一遍前向、把一串 GPU 指令排上去的过程。",
+     "text": "把这一批交给 GPU，叫\"发射\"：排进 forward 流就返回，不等 GPU 算完。这次前向记作 A·P（A 的 prefill；之后 A 的第 1、2…次 decode 记作 A·D1、A·D2…）。先让 forward 流等 schedule 流（GPU 上的等，CPU 不停），把 10 个 id 拷上 GPU，再调模型的前向（这几行）：接下来三步就是 CPU 走一遍前向、把一串 GPU 指令排上去。",
      "code": [
       "python/sglang/srt/managers/scheduler.py",
       6289,
@@ -2387,11 +2389,11 @@
      "thread": "sched",
      "at": "worker",
      "title": "怎么跑：凑到档位 12，走分段图",
-     "text": "模型执行先包出这次前向要用的东西（位置 positions = [0..9]），再选怎么跑：这是 prefill，10 个 token 向上凑到最近的档位 12，补 2 个 token 位，不到 2 倍——走 prefill 分段图（这几行的条件都成立）。档位、分段图、断点在\"开机\"那一课录图的两步讲过：线性层这些按 12 个 token 位回放录好的段，注意力在断点处现算，只算真实的 10 个【推断：照源码判断，没在 GPU 上跑】。",
+     "text": "模型执行先包出这次前向的输入（位置 positions = [0..9]），再选怎么跑：prefill 的图在\"开机\"那一课按 token 数分档录好，10 个 token 向上凑到最近的档位 12；凑到的档位（padded_num_tokens）不超过真实 token 数的 2 倍才用图（这几行，PADDING_FACTOR 就是 2），12 不超过 20，用图。用的是分段图：段间的\"断点\"处注意力现算，只算真实的 10 个【推断：照源码判断，没在 GPU 上跑】。",
      "code": [
-      "python/sglang/srt/model_executor/model_runner.py",
-      2485,
-      2494
+      "python/sglang/srt/model_executor/runner/prefill_cuda_graph_runner.py",
+      1681,
+      1687
      ],
      "fx": [
       [
@@ -2593,10 +2595,10 @@
      "thread": "sched",
      "at": "sampler",
      "title": "写进 FutureMap 格 4，拷一份回 CPU",
-     "text": "12095 留在 GPU 上，写进 FutureMap 的格 4（这几行；格号就是 A 在 req_to_token 里的行号）。下一步 decode 要输入的就是它，到时直接从这一格取，不用经过 CPU。copy 流再等 forward 流算完，把它拷一份回 CPU（scheduler.py 第 6323 行），调度器下一轮处理结果时要用。这些都只是排上了，本轮内不保证算完。",
+     "text": "12095 留在 GPU 上，写进 FutureMap 的格 4（这几行：output_tokens_buf 就是 FutureMap 的格子，bonus_tokens 是刚采出的 token，indices 是 A 的行号 [4]）。下一步 decode 直接从这一格取输入，不用经过 CPU。copy 流再等 forward 流算完，把它拷一份回 CPU（scheduler.py 第 6323 行）。这些都只是排上了，本轮内不保证算完。",
      "code": [
       "python/sglang/srt/managers/overlap_utils.py",
-      873,
+      874,
       876
      ],
      "fx": [
@@ -2690,7 +2692,7 @@
   },
   {
    "title": "一边算一边排（轮 2–10）",
-   "intro": "接着轮 1：A 的 prefill 那次前向（记作 A·P）已经发射，GPU 多半还在算；它采出的第一个 token 会写进 FutureMap 的格 4，CPU 还不知道它是几。A 占着 req_to_token 表的行 4（空闲行从表尾拿，[1, 2, 3, 4] 的尾部是 4），提示的位置 0–9 用槽 1–10；FutureMap 的格号就是行号，所以 A 用格 4。前缀树还只有根。记法：A·D1…A·D7 = A 的第 1…7 次 decode。这一课的主角是 overlap：本演示里每一轮，蓝色小人先把下一步排好、发射给 GPU，再回头处理上一轮发射的那一步。A 一共 8 次前向（1 次 prefill + 7 次 decode），得到 8 个 token，然后文字一路回到你的代码。【假设】A 的输出是 \" Paris ✨ is the right answer.\"（真实模型没跑过；提示说 one word 而输出有 8 个 token，是为了演示按长度结束和被拆开的字符）；KV 池 32 个槽、4 行也是【假设】。",
+   "intro": "接着轮 1：A 的 prefill（记作 A·P；之后第 1…7 次 decode 记作 A·D1…A·D7）已经发射，GPU 多半还在算。这一课的主角是 overlap：本演示里每一轮，蓝色小人先把下一步发射给 GPU，再回头处理上一轮发射的那一步；A 一共 8 次前向得到 8 个 token，在轮 9 结束、轮 10 空转，然后文字回到你的代码。A 的输出 \" Paris ✨ is the right answer.\" 是【假设】（真实模型没跑过），KV 池 32 个槽、4 行也是【假设】。",
    "steps": [
     {
      "thread": "sched",
@@ -2737,7 +2739,7 @@
      "thread": "sched",
      "at": "kv",
      "title": "拿槽 11，写进行 4 的位置 10",
-     "text": "decode 每条每次只算 1 个新 token，所以只要 1 个槽：从空闲槽队列头部拿走 11（这一行调的就是它）。槽号写进行 4 的位置 10——提示占位置 0–9，第一个输出 12095 排在位置 10。槽 11 现在还是空的，等 A·D1 在 GPU 上算出这个 token 的 K/V 才写进去。",
+     "text": "decode 每条每次只算 1 个新 token，所以只要 1 个槽：从空闲槽队列头部拿走 11（这一行调的就是它）。A 占着 req_to_token 表的行 4（一条请求一行，第几格就是第几个位置），槽号 11 写进行 4 的位置 10：提示占位置 0–9，第一个输出 12095 排在位置 10。槽 11 还是空的，等 A·D1 在 GPU 上算出 K/V 才写进去。",
      "code": [
       "python/sglang/srt/managers/schedule_batch.py",
       1764,
@@ -2872,7 +2874,7 @@
      "thread": "sched",
      "at": "loop",
      "title": "发射 A·D1：输入从格 4 取",
-     "text": "发射 A·D1（A 的第 1 次 decode）。它要输入的 token 就是 A·P 采出的那个——CPU 还没处理 A·P 的结果，不知道它是几。不需要知道：批里的 input_ids 是空的，于是排一件 GPU 活，按行号到 FutureMap 里取（这几行）：A 在行 4，就取格 4。A·D1 在 forward 流上排在 A·P 后面，A·P 算完、格 4 写好之后它才开始。在途队列里现在有两步。",
+     "text": "发射 A·D1（A 的第 1 次 decode）。它的输入是 A·P 采出的 token，CPU 还不知道是几——不用知道：这几行排一件 GPU 活，按 A 的行号 4 到 FutureMap（GPU 上给下一步留输入 token 的一排格子；output_tokens_buf 就是它）的格 4 里取。A·D1 在 forward 流（GPU 上按顺序执行的任务队列）上排在 A·P 后面，格 4 写好了它才开始。",
      "code": [
       "python/sglang/srt/managers/overlap_utils.py",
       176,
@@ -2921,11 +2923,11 @@
      "thread": "sched",
      "at": "worker",
      "title": "回放批大小 1 的 decode 图",
-     "text": "模型执行看到这是 decode、批里 1 条，就把条数凑到表里不小于它的最小一档（这几行）：1 正好有，不补，回放批大小 1 的那张 decode 图【推断：没在 GPU 上跑】。回放一次就把 28 层整串排上 forward 流：每层写槽 11，再按行 4 的前 11 格读 K/V。图里的层不再逐个经过 CPU。",
+     "text": "模型执行看到批里 1 条，就把条数凑到不小于它的最小一档（这一行）：1 正好有，不补。decode 图是开机时按批大小录好的一串 GPU 操作，回放 = 把整串一次排上 forward 流【推断：没在 GPU 上跑】：28 层每层写槽 11，再按行 4 的前 11 格读 K/V。",
      "code": [
       "python/sglang/srt/model_executor/runner/decode_cuda_graph_runner.py",
       1801,
-      1805
+      1801
      ],
      "fx": [
       [
@@ -2985,10 +2987,10 @@
      "thread": "sched",
      "at": "sampler",
      "title": "采样：25521 写回格 4",
-     "text": "采样不在图里，单独跑：挑出 25521——一个空格加 ✨ 的前两个字节，单独解出来是 \" �\"【假设】。它写回格 4（这几行），盖掉刚被取走当输入的 12095。这些都在 GPU 上排着，CPU 不等。",
+     "text": "采样不在图里，单独跑：挑出 25521——一个空格加 ✨ 的前两个字节，单独解出来是 \" �\"【假设】。它写回格 4（这几行，output_tokens_buf 就是 FutureMap 的格子），盖掉刚被取走当输入的 12095。这些都在 GPU 上排着，CPU 不等。",
      "code": [
       "python/sglang/srt/managers/overlap_utils.py",
-      873,
+      874,
       876
      ],
      "fx": [
@@ -3127,7 +3129,7 @@
      "thread": "sched",
      "at": "radix",
      "title": "A 的提示进前缀树",
-     "text": "prefill 的结果确认后，把 A 提示的 10 个 token 插进前缀树（checkpoint，这几行；up_to = 10）：根下面多了一个节点，记着\"这 10 个 token 的 K/V 在槽 1–10\"。A 还在跑，它把从这个节点到根的路径锁住——锁是计数，路径上每个节点 +1，不为 0 的节点不会被逐出。树里的 token 记在两本账上：被锁的（protected）和没锁的（evictable，显存不够时可以逐出），这 10 个记进 protected。最后一行把 A 的 prefix_len 记成 10：下次从位置 10 接着算。从现在起，开头相同的新请求就能借这一段。",
+     "text": "prefill 的结果确认后，把 A 提示的 10 个 token 插进前缀树（checkpoint，这几行；up_to = 10）：根下面多了一个节点，记着\"这 10 个 token 的 K/V 在槽 1–10\"。从现在起，开头相同的新请求就能借这一段。最后一行把 A 的 prefix_len 记成 10：下次从位置 10 接着算。",
      "code": [
       "python/sglang/srt/mem_cache/common.py",
       298,
@@ -3147,7 +3149,26 @@
        {
         "stage": "A"
        }
-      ],
+      ]
+     ],
+     "cards": [
+      [
+       "radix",
+       "节点存一段"
+      ]
+     ]
+    },
+    {
+     "thread": "sched",
+     "at": "radix",
+     "title": "A 锁住这条路径：10 个 token 记进受保护",
+     "text": "A 还在跑，它把新节点到根的路径锁住（这几行）：锁是计数，路径上每个节点 +1，不为 0 的节点不会被逐出。树里的 token 记在两本账上：被锁的 protected，和没锁、显存不够时可以逐出的 evictable；节点的锁从 0 变 1 时，它的 token 才从后一本挪到前一本——这 10 个记进 protected。",
+     "code": [
+      "python/sglang/srt/mem_cache/unified_cache/components/full.py",
+      309,
+      319
+     ],
+     "fx": [
       [
        "set",
        "lru",
@@ -3158,10 +3179,6 @@
      ],
      "cards": [
       [
-       "radix",
-       "节点存一段"
-      ],
-      [
        "lru",
        "上锁才挪账"
       ]
@@ -3171,7 +3188,7 @@
      "thread": "sched",
      "at": "loop",
      "title": "轮 3–8：同一套再来六遍",
-     "text": "之后每一轮都一样（这几行）：先发射下一次 decode（第 2538 行），记进在途（第 2541 行），再处理上一轮发射的那一步（第 2548 行）；第 2540 行是 GPU 上两条流之间的栅栏，CPU 不停。轮 3 拿槽 12、发射 A·D2、处理 A·D1（已确认 2 个）……轮 8 拿槽 17、发射 A·D7、处理 A·D6（已确认 7 个）。格 4 依次被写成 101、374、279、1290、4226、13。A·D7 是 A 的最后一次前向：输入 4226、位置 16、写槽 17，采出 13。",
+     "text": "之后每一轮都一样（这几行）：先发射下一次 decode，记进在途，再处理上一轮发射的那一步；第 2540 行是 GPU 上两条流之间的栅栏，CPU 不停。轮 3 拿槽 12、发射 A·D2、处理 A·D1……轮 8 拿槽 17、发射 A·D7（A 的最后一次前向）、处理 A·D6。到轮 8 结束，A 已确认 7 个，格 4 里是 13。",
      "code": [
       "python/sglang/srt/managers/scheduler.py",
       2536,
@@ -3383,7 +3400,7 @@
      "thread": "sched",
      "at": "result",
      "title": "先发：一包发给 Detokenizer",
-     "text": "结束了就先发：A 已结束，必发（第 587–593 行）。打一包推进② 出 token 管：rid \"A\"、8 个 token id、结束原因 length（这几行）；第一次发还附上提示的最后 5 个 token，Detokenizer 拼字时要参照（第 646–650 行）。A 只有 8 个 token，不到 50，所以全程只发这一包。",
+     "text": "结束了就先发。把 A 装进这一包（这几行）：rid \"A\"、结束原因 length、8 个 token id，推进② 出 token 管；第一次发还附上提示的最后 5 个 token，给 Detokenizer 拼字时参照。非流式默认每满 50 个才中途发一次，A 只有 8 个，全程只发这一包。",
      "code": [
       "python/sglang/srt/managers/scheduler_components/output_streamer.py",
       625,
@@ -3420,7 +3437,7 @@
      "thread": "sched",
      "at": "radix",
      "title": "后放：7 个输出进树",
-     "text": "再释放。A 的 17 个有 K/V 的 token 整条交给前缀树（这几行，owned_kv_len = 17）：前 10 个在轮 2 就进树了，这次新增的是 7 个输出 token，成了提示节点下面的一片叶子，记着槽 11–17。插入收尾时，提示那 10 个还会被单独再插一遍（unified_radix_cache.py 第 2018–2042 行）：源码注释说是为了在提示边界把节点切开，好让逐出只丢输出；这里边界在轮 2 就有了，树形不变，只是提示那段的访问先后被刷新、比输出叶子新。",
+     "text": "再释放。A 的 17 个有 K/V 的 token 整条交给前缀树（这几行，owned_kv_len = 17）：前 10 个在轮 2 就进树了，这次新增的是 7 个输出 token，成了提示节点下面的一片叶子，记着槽 11–17。插入收尾时提示那 10 个还会被再插一遍（源码注释说为了在提示边界把节点切开）；这里边界早就有了，树形不变，只是提示那段的访问先后排到了输出之后。",
      "code": [
       "python/sglang/srt/mem_cache/common.py",
       484,
@@ -3452,12 +3469,12 @@
     {
      "thread": "sched",
      "at": "lru",
-     "title": "解锁；行还回去，槽不还",
-     "text": "然后解锁（第 501 行）：A 这条路径上的锁数回到 0，树里这 17 个 token 从 protected 挪回 evictable，以后显存不够时可以逐出。一个槽都没还给空闲队列：17 个槽全归树保管，空闲槽仍是 18–32 共 15 个。只把行 4 还回空闲行表的尾部，又是 [1, 2, 3, 4]；行里的旧槽号并不清掉，只是没人再读，格 4 里的 13 也留着。将来先被逐出的会是输出那片叶子：逐出只挑没锁的叶子，提示那段下面挂着输出，不是叶子。",
+     "title": "解锁：17 个 token 挪回可逐出",
+     "text": "然后解锁（这几行）：A 这条路径上的锁数回到 0，树里这 17 个 token 从 protected 挪回 evictable，以后显存不够时可以逐出。",
      "code": [
       "python/sglang/srt/mem_cache/common.py",
       501,
-      510
+      502
      ],
      "fx": [
       [
@@ -3475,7 +3492,26 @@
         "evictable": 17,
         "protected": 0
        }
-      ],
+      ]
+     ],
+     "cards": [
+      [
+       "lru",
+       "解锁挪回"
+      ]
+     ]
+    },
+    {
+     "thread": "sched",
+     "at": "kv",
+     "title": "行还回去，槽不还",
+     "text": "一个槽都没还给空闲队列：17 个槽全归树保管，空闲槽仍是 18–32 共 15 个。只把行 4 还回空闲行表的尾部（这几行），又是 [1, 2, 3, 4]。",
+     "code": [
+      "python/sglang/srt/mem_cache/common.py",
+      508,
+      511
+     ],
+     "fx": [
       [
        "set",
        "kv",
@@ -3497,10 +3533,6 @@
       ]
      ],
      "cards": [
-      [
-       "lru",
-       "解锁挪回"
-      ],
       [
        "kv",
        "空闲行"
@@ -3538,7 +3570,7 @@
      "thread": "detok",
      "at": "detok",
      "title": "Detokenizer：两段各解一次",
-     "text": "绿色小人被这一包叫醒。这一条带着提示的最后 5 个 token，先按 rid 建 A 的状态，接上 8 个新 id。然后调两次分词器的 batch_decode（这几行；\"batch\"指一包里的各条请求）：一次解\"参照段\"（这里是提示的最后 5 个 token），一次解\"参照段 + 新 token\"，两串文字相减，多出来的就是新文字。参照段的作用是处理被拆开的字符：25521 和 101 合起来才是一个 ✨。",
+     "text": "绿色小人被这一包叫醒：按 rid 建 A 的状态，接上提示的最后 5 个 token 和 8 个新 id。然后调两次 batch_decode（这几行；\"batch\"指一包里的各条请求）：一次解\"参照段\"（上一次已提交的那段，这里是提示的最后 5 个），一次解\"参照段 + 新 token\"，两串文字相减就是新文字。带参照段是让新 token 带着左边的邻居一起解（有的分词器单独解会丢前导空格【外部】）。",
      "code": [
       "python/sglang/srt/managers/detokenizer_manager.py",
       331,
@@ -3620,7 +3652,7 @@
       "app"
      ],
      "title": "铃响，generate 返回",
-     "text": "handle_loop 收到这一包，按 rid 找到 A 的等待单：先从 rid_to_state 删掉 A（第 4278 行），把结果字典 {text, output_ids, meta_info} 放进单子（第 4283 行）；这一包处理完，在循环末尾摇铃 event.set()（这几行）。等在铃上的协程醒来取走结果，generate 返回；asyncio 循环随即停转，handle_loop 停在下一次收包上。",
+     "text": "handle_loop 收到这一包（它和等铃的那段代码都是协程，都跑在橙色小人这一个线程上），按 rid 找到 A 的等待单：先从 rid_to_state 删掉 A（第 4278 行），把结果字典放进单子（第 4283 行）；这一包处理完，在循环末尾摇铃 event.set()（这几行）。等铃的协程醒来取走结果，generate 返回；asyncio 循环随即停转。",
      "code": [
       "python/sglang/srt/managers/tokenizer_manager.py",
       4302,
@@ -3811,7 +3843,7 @@
   },
   {
    "title": "两个请求一起来（轮 11–20）",
-   "intro": "接着上一课：A 已经返回，Scheduler 空转了若干轮（不编号）。上一课留下的现场：前缀树里是根 → A 的提示（10 个 token，槽 1–10）→ A 的输出（7 个 token，槽 11–17，一片叶子），都没锁，这 17 个都可以逐出；空闲槽 18–32 共 15 个（池子 32 槽是【假设】）；空闲行又是 [1, 2, 3, 4]，行 4 里 A 的旧槽号、FutureMap 格 4 里的 13 都还留着，只是没人读。现在你再调一次 generate，一次交两条：B = \"Answer in one word. The capital of Japan is\"，C = \"Answer in one word. The capital of Italy is\"，前 8 个 token 和 A 完全相同（位置 0–7），在位置 8 分叉。调用写成 engine.generate(input_ids=[B 的 10 个 id, C 的 10 个 id], sampling_params={…}, rid=[\"B\", \"C\"])【演示参数】：直接传 token id，两条装在同一条消息里，一定同一轮到；传两句文字的话默认分成两条消息，不保证同一轮。记法：B、C 一起跑的是轮 11–20；BC·P = B、C 同批的那次 prefill，BC·D1…BC·D7 = 同批的第 1…7 次 decode。B、C 的输出是【假设】；这一课的逐出只在 32 槽的小池子下才会发生。",
+   "intro": "接着上一课：A 已返回，Scheduler 之后一直空转（不编号）；前缀树里留着 A 的提示（槽 1–10）和挂在它下面的 A 的输出（槽 11–17），都没锁，空闲槽 18–32 共 15 个，空闲行又是 [1, 2, 3, 4]（KV 池只有 32 个槽、req_to_token 只有 4 行，都是【假设】）。现在你一次交两条：B = \"Answer in one word. The capital of Japan is\"，C = \"Answer in one word. The capital of Italy is\"，前 8 个 token 和 A 相同，写成 engine.generate(input_ids=[B 的 10 个 id, C 的 10 个 id], rid=[\"B\", \"C\"], …)【演示参数】，两条装在一条消息里、同一轮到，输出是【假设】。轮号接着数：B、C 是轮 11–20（轮 19 结束，轮 20 空转）；BC·P = B、C 同批的那次 prefill，BC·D1…BC·D7 = 同批的第 1…7 次 decode。",
    "steps": [
     {
      "thread": "caller",
@@ -3874,13 +3906,16 @@
     },
     {
      "thread": "sched",
-     "at": "loop",
-     "title": "轮 11：一条消息，两个请求",
-     "text": "蓝色小人从请求管取出这一条消息，按顺序拆开，B、C 各建一份 Req（这几行），都进等待队列，B 在前。",
+     "at": [
+      "loop",
+      "radix"
+     ],
+     "title": "轮 11：B 查树，节点在位置 8 劈开",
+     "text": "轮 11：蓝色小人取出这条消息，拆成 B、C 进等待队列。轮到 B 准入时才查树：位置 0–7 与 A 相同，位置 8 不同（France / Japan），命中 8 个，比节点的 10 个短，就把节点劈开（这几行）：上半段是三条共享的前 8 个 token（槽 1–8），下半段是 A 独有的 \"France is\"（槽 9、10），下面仍挂着 A 的输出。位置 p 在槽 p+1；只切槽号，K/V 不动。",
      "code": [
-      "python/sglang/srt/managers/scheduler.py",
-      4440,
-      4442
+      "python/sglang/srt/mem_cache/unified_cache/unified_tree_core.py",
+      1095,
+      1102
      ],
      "fx": [
       [
@@ -3895,37 +3930,11 @@
        "loop",
        {
         "round": "11",
-        "phase": "recv",
+        "phase": "plan",
         "waiting": [
          "B",
          "C"
         ]
-       }
-      ]
-     ],
-     "cards": [
-      [
-       "loop",
-       "等待与运行"
-      ]
-     ]
-    },
-    {
-     "thread": "sched",
-     "at": "radix",
-     "title": "B 查树：命中 8 个，节点在位置 8 劈开",
-     "text": "轮到 B 准入时才查树，这时树还没劈开。根下按 16141 找到 A 的提示那个节点，比下去：位置 0–7 都相同，位置 8 不同——A 是 France（9625），B 是 Japan（6323）。命中 8 个，比节点的 10 个短，于是在这里把节点劈开（这几行）：上半段是三条请求共享的前 8 个 token，K/V 在槽 1–8；下半段是 A 独有的 \"France is\"（位置 8、9，槽 9、10），A 的输出那片叶子仍挂在它下面。只是槽号切成两段，K/V 一点没动。B 命中 8 个。",
-     "code": [
-      "python/sglang/srt/mem_cache/unified_cache/unified_tree_core.py",
-      1095,
-      1102
-     ],
-     "fx": [
-      [
-       "set",
-       "loop",
-       {
-        "phase": "plan"
        }
       ],
       [
@@ -3947,11 +3956,37 @@
     {
      "thread": "sched",
      "at": "admit",
-     "title": "给 B 算账：先要价，再临时锁，再算余额",
-     "text": "次序（这几行）：先在锁外算要价（第 1301 行）= 2 个新 token（10 − 命中 8）+ 8 个将来的输出 + 1 页余量 + 0 = 11。再把 B 命中的那段——共享的 8 个 token——临时锁住（第 1312 行）：锁数 0 → 1，这 8 个从可逐出挪进受保护，可逐出从 17 降到 9。余额在锁里算：空槽 15（32 − 树里的 17）+ 可逐出 9 − 已预留 0 = 24；11 < 24，放行。放行也在锁里做：B 自己锁上这段（1 → 2），然后退出临时锁（2 → 1）。记账：总预留 11，立即占 3（2 个新 token + 1 页）。第 1302–1308 行是另一类模型用的，不走。",
+     "title": "给 B 要价：11",
+     "text": "B 先要价（这几行，按顺序）：要算的 10 − 已命中 8 = 2，+ 最多还会输出的 8（max_new_tokens 是 8，一个都还没出），+ 每条一页余量 1（本演示一页 = 一个槽 = 一个 token），+ 最后一项本演示是 0，共 11。要价在临时锁外面先算。",
      "code": [
       "python/sglang/srt/managers/scheduler_components/prefill_admission.py",
-      1300,
+      1482,
+      1488
+     ],
+     "fx": [
+      [
+       "set",
+       "radix",
+       {
+        "hit": ""
+       }
+      ]
+     ],
+     "cards": [
+      [
+       "admit",
+       "要价"
+      ]
+     ]
+    },
+    {
+     "thread": "sched",
+     "at": "admit",
+     "title": "锁住命中的那段，再算余额：24，放行",
+     "text": "再把 B 命中的那段——共享的 8 个 token——临时锁住（这几行）：锁数 0 → 1，锁着的不能逐出，可逐出从 17 降到 9。余额在锁里算：空槽 15（32 − 树里的 17）+ 可逐出 9 − 已替别人预留的 0 = 24。11 < 24，放行。这些数点进\"准入与预算\"看得到。",
+     "code": [
+      "python/sglang/srt/managers/scheduler_components/prefill_admission.py",
+      1310,
       1313
      ],
      "fx": [
@@ -3959,7 +3994,6 @@
        "set",
        "radix",
        {
-        "hit": "",
         "lockShared": 1
        }
       ],
@@ -3982,10 +4016,6 @@
           "bal": 24,
           "ok": true
          }
-        ],
-        "offset": [
-         11,
-         3
         ]
        }
       ],
@@ -4003,7 +4033,32 @@
       [
        "lru",
        "上锁才挪账"
-      ],
+      ]
+     ]
+    },
+    {
+     "thread": "sched",
+     "at": "admit",
+     "title": "放行就记两本账",
+     "text": "放行就记两本账（这几行；后两项本演示是 0）：立即占 + 3（2 个新 token + 1 页余量），是这一轮 prefill 马上要拿的槽；总预留 + 11，在它上面再加将来最多 8 个输出。总预留防的是一轮里放进太多请求、之后一起 decode 时槽不够：下一个候选的余额要先扣掉它。",
+     "code": [
+      "python/sglang/srt/mem_cache/prefill_budget.py",
+      429,
+      436
+     ],
+     "fx": [
+      [
+       "set",
+       "admit",
+       {
+        "offset": [
+         11,
+         3
+        ]
+       }
+      ]
+     ],
+     "cards": [
       [
        "admit",
        "放行就记账"
@@ -4016,12 +4071,12 @@
       "radix",
       "admit"
      ],
-     "title": "C 也命中 8 个，也放行",
-     "text": "B 提交之后才轮到 C。C 沿共享的那 8 个 token 走完，下一个 token 15344 在树里没有，停下：命中 8 个，刚好停在节点边界，不用再劈。要价同样是 11；余额要先扣掉替 B 预留的 11：15 + 9 − 11 = 13，11 < 13，放行。锁数：临时锁 1 → 2，提交 2 → 3（这几行里的 req.lock），退出临时锁 3 → 2——都不是 0 → 1，账不动，可逐出仍是 9。共享的这段现在被 B、C 两个请求锁着。记账：总预留 22，立即占 6。队列空了，准入结束。",
+     "title": "C 也放行：余额先扣掉替 B 预留的 11",
+     "text": "轮到 C：它沿共享的 8 个 token 走完，下一个 15344 树里没有，命中 8，刚好停在节点边界，不用再劈。要价同样 11；余额要扣掉替 B 记的总预留（这几行）：15 + 9 − 11 = 13，11 < 13，放行，两本账记到 22 / 6。共享的这段现在被 B、C 各锁一次，锁数 2；等待队列空了，准入结束。",
      "code": [
-      "python/sglang/srt/managers/scheduler_components/prefill_admission.py",
-      1665,
-      1668
+      "python/sglang/srt/mem_cache/prefill_budget.py",
+      256,
+      258
      ],
      "fx": [
       [
@@ -4077,13 +4132,13 @@
     },
     {
      "thread": "sched",
-     "at": "batch",
-     "title": "两条拼成一批 prefill",
-     "text": "B、C 拼成一批，模式 prefill：每条只算没命中的 2 个 token。要算的 id 拍平成 [6323, 374, 15344, 374]，已命中 [8, 8]，这次要算 [2, 2]，算完的长度 [10, 10]（这几行）。前 8 个 token 的 K/V 已经在显存里，不重算。",
+     "at": "kv",
+     "title": "拿行 3、4 和 4 个新槽，写表：前 8 格抄槽号",
+     "text": "B、C 从空闲行表尾部拿到行 3、行 4（req_to_token 一条请求一行），从空闲槽队列头部拿到 18、19 和 20、21。再逐条写表（这几行）：前一个 write 把树上那段的槽号 1–8 抄进位置 0–7，后一个把新槽写进位置 8、9——只抄槽号，K/V 只有一份。H100 上由 GPU 上的一段内核程序一次写完，逻辑相同。",
      "code": [
-      "python/sglang/srt/managers/schedule_batch.py",
-      963,
-      970
+      "python/sglang/srt/mem_cache/allocation.py",
+      136,
+      145
      ],
      "fx": [
       [
@@ -4093,44 +4148,6 @@
         "hit": ""
        }
       ],
-      [
-       "set",
-       "batch",
-       {
-        "mode": "extend",
-        "reqs": [
-         "B",
-         "C"
-        ],
-        "seq": [
-         10,
-         10
-        ],
-        "ext": [
-         2,
-         2
-        ]
-       }
-      ]
-     ],
-     "cards": [
-      [
-       "batch",
-       "借来的和新算的"
-      ]
-     ]
-    },
-    {
-     "thread": "sched",
-     "at": "kv",
-     "title": "拿行 3、4 和 4 个新槽，前 8 格抄槽号",
-     "text": "空闲行表 [1, 2, 3, 4] 从尾部一次切走两个 [3, 4]，按顺序 B 得行 3、C 得行 4。空闲槽队列从头部切走 4 个：18、19 给 B，20、21 给 C。然后在 GPU 上写表（这几行写的是前缀那段）：两行的位置 0–7 抄的都是树上那段的槽号 1–8，位置 8、9 写新槽。借前缀就是这样做到的：只抄槽号，K/V 只有一份，不复制。",
-     "code": [
-      "python/sglang/kernels/ops/memory/common.py",
-      27,
-      40
-     ],
-     "fx": [
       [
        "set",
        "kv",
@@ -4218,11 +4235,11 @@
      "cards": [
       [
        "r2t",
-       "借来的前缀"
+       "一行一条请求"
       ],
       [
-       "kv",
-       "从头部拿槽"
+       "r2t",
+       "借来的前缀"
       ]
      ]
     },
@@ -4233,13 +4250,32 @@
       "worker"
      ],
      "title": "发射 BC·P：4 个 token 正好是最小的档位",
-     "text": "发射 BC·P（B、C 这一批的 prefill），记进在途队列。模型执行选怎么跑：4 个 token 正好是最小的档位 4，不用补，走 prefill 分段图（这几行的条件都成立）【推断：照源码判断，没在 GPU 上跑】。位置 positions = [8, 9, 8, 9]：每条都从位置 8 算起。",
+     "text": "B、C 拼成一批 prefill，每条只算没命中的 2 个，共 4 个 token；发射 BC·P。prefill 的图开机时按 token 数分档录好（4、8、12……），一次 prefill 向上凑到最近的档位，凑到的不超过真实数的 2 倍才用图（这几行，PADDING_FACTOR 就是 2）；4 个正好是最小档 4，不用补。用的是分段图：一层切成几段录，段间留\"断点\"，注意力在断点处现算【推断：没在 GPU 上跑】。",
      "code": [
-      "python/sglang/srt/model_executor/model_runner.py",
-      2485,
-      2494
+      "python/sglang/srt/model_executor/runner/prefill_cuda_graph_runner.py",
+      1681,
+      1687
      ],
      "fx": [
+      [
+       "set",
+       "batch",
+       {
+        "mode": "extend",
+        "reqs": [
+         "B",
+         "C"
+        ],
+        "seq": [
+         10,
+         10
+        ],
+        "ext": [
+         2,
+         2
+        ]
+       }
+      ],
       [
        "set",
        "kv",
@@ -4302,7 +4338,7 @@
      "thread": "sched",
      "at": "qwen3",
      "title": "注意力：前 8 个键就在 A 写的槽 1–8 里",
-     "text": "每一层在断点处现算注意力：先把 4 个新 token 的 K/V 写进槽 18–21，再按行 3、行 4 的前 10 格读 K/V。每条只有 2 个查询（这几行算的 cu_seqlens_q = [0, 2, 4] 就是两条各自查询的起止），却要读 10 个位置的键，其中前 8 个就是 A·P 当年写进槽 1–8 的那份。这就是借前缀：前 8 个 token 不重算，K/V 直接读。",
+     "text": "每一层先把 4 个新 token 的 K/V 写进槽 18–21，再按行 3、行 4 的前 10 格读 K/V（注意力这边把这几行表叫 page_table）。每条只有 2 个查询（这几行的 cu_seqlens_q = [0, 2, 4] 是两条查询的起止），却要读 10 个位置的键，前 8 个就是 A·P 当年写进槽 1–8 的那份：不重算，直接读。",
      "code": [
       "python/sglang/srt/layers/attention/flashattention_backend.py",
       1669,
@@ -4431,10 +4467,10 @@
      "thread": "sched",
      "at": "sampler",
      "title": "采样：写进格 3、格 4",
-     "text": "取每条最后一个位置（各自的位置 9）的输出，各挑分数最高的：B 得 26194（\" Tokyo\"），C 得 21718（\" Rome\"）【假设】。按行号写进 FutureMap（这几行）：B 在行 3 → 格 3，C 在行 4 → 格 4，A 留下的 13 被盖掉。这些都只是排进了 forward 流，GPU 稍后才算完。",
+     "text": "取每条最后一个位置（各自的位置 9）的输出，各挑分数最高的：B 得 26194（\" Tokyo\"），C 得 21718（\" Rome\"）【假设】。它们写进 FutureMap——GPU 上给下一步留输入 token 的一排格子，格号就是行号（这几行，output_tokens_buf 就是这排格子）：B → 格 3，C → 格 4，A 留下的 13 被盖掉。这些都只是排进了 forward 流。",
      "code": [
       "python/sglang/srt/managers/overlap_utils.py",
-      873,
+      874,
       876
      ],
      "fx": [
@@ -4508,10 +4544,6 @@
       [
        "fmap",
        "采样完写入"
-      ],
-      [
-       "sampler",
-       "每条一排分数"
       ]
      ]
     },
@@ -4519,14 +4551,14 @@
      "thread": "sched",
      "at": [
       "loop",
-      "worker"
+      "kv"
      ],
-     "title": "轮 12：先发射 BC·D1",
-     "text": "轮 12：上一轮发射的 BC·P 是 prefill，B、C 进运行批（运行批原来是空的，就直接拿 BC·P 这个批对象）。两条都 0 + 1 < 8，留在批里；decode 要 2 个槽、空闲 11 个，够：B 拿 22、C 拿 23，长度换成新数组 [11, 11]。发射 BC·D1：输入按行号从格 3、格 4 取；批里 2 条，表里正好有 2，回放批大小 2 的 decode 图（开机时按批大小录好的 CUDA graph），不补（这几行）【推断：没在 GPU 上跑】。准入的账本只在建它的那一轮有效，这一轮没有等待的请求、不建账本，轮 11 记的预留随之作废。BC·P 的结果还没处理——下一步才回头处理。",
+     "title": "轮 12：B、C 进运行批，各拿一个槽",
+     "text": "轮 12：上一轮发射的 BC·P 是 prefill，B、C 进运行批（正在 decode 的那一批）。每条\"已确认的输出 + 在途的步数\"还不到上限 8（0 + 1 < 8），留在批里。decode 每条要 1 个新槽，从空闲队列头部拿：B 拿 22、C 拿 23（这一行调的就是它），长度换成新数组 [11, 11]。",
      "code": [
-      "python/sglang/srt/model_executor/runner/decode_cuda_graph_runner.py",
-      1801,
-      1805
+      "python/sglang/srt/managers/schedule_batch.py",
+      1764,
+      1766
      ],
      "fx": [
       [
@@ -4534,16 +4566,6 @@
        "sampler",
        {
         "out": []
-       }
-      ],
-      [
-       "set",
-       "fmap",
-       {
-        "hot": [
-         3,
-         4
-        ]
        }
       ],
       [
@@ -4609,6 +4631,69 @@
       ],
       [
        "set",
+       "loop",
+       {
+        "round": "12",
+        "phase": "plan",
+        "running": [
+         "B",
+         "C"
+        ]
+       }
+      ],
+      [
+       "set",
+       "batch",
+       {
+        "mode": "decode",
+        "seq": [
+         11,
+         11
+        ],
+        "ext": []
+       }
+      ]
+     ],
+     "cards": [
+      [
+       "kv",
+       "从头部拿槽"
+      ]
+     ]
+    },
+    {
+     "thread": "sched",
+     "at": [
+      "loop",
+      "worker"
+     ],
+     "title": "再发射 BC·D1，回放批大小 2 的图",
+     "text": "发射 BC·D1：输入按行号从 FutureMap 格 3、格 4 取；批里 2 条，正好有批大小 2 的 decode 图（开机时按批大小录好的一串 GPU 操作），整串回放，不补（这一行）【推断：没在 GPU 上跑】。这一轮没有等待的请求，不建准入的账本：账本只在挑 prefill 时新建、只管那一轮放几个进来；B、C 之后每轮要的槽，靠排 decode 前的检查，不够就逐出（轮 17）。",
+     "code": [
+      "python/sglang/srt/model_executor/runner/decode_cuda_graph_runner.py",
+      1801,
+      1801
+     ],
+     "fx": [
+      [
+       "set",
+       "r2t",
+       {
+        "hot": []
+       }
+      ],
+      [
+       "set",
+       "fmap",
+       {
+        "hot": [
+         3,
+         4
+        ]
+       }
+      ],
+      [
+       "set",
        "kvbuf",
        {
         "own": "AAAAAAAAAAAAAAAAABBCCBC........."
@@ -4618,12 +4703,7 @@
        "set",
        "loop",
        {
-        "round": "12",
         "phase": "launch",
-        "running": [
-         "B",
-         "C"
-        ],
         "inflight": [
          "BC·P",
          "BC·D1"
@@ -4638,18 +4718,6 @@
          "BC·P",
          "BC·D1"
         ]
-       }
-      ],
-      [
-       "set",
-       "batch",
-       {
-        "mode": "decode",
-        "seq": [
-         11,
-         11
-        ],
-        "ext": []
        }
       ],
       [
@@ -4693,8 +4761,8 @@
       "result",
       "radix"
      ],
-     "title": "再处理 BC·P：B、C 的新 token 进树",
-     "text": "回头处理上一轮发射的 BC·P：等它的结果拷回 CPU，B 得 [26194]、C 得 [21718]，都没结束，不发。再先 B 后 C 把各自新算的 2 个 token 插进树（这几行）：共享的那 8 个下面多了两片叶子，\"Japan is\"（槽 18、19）和 \"Italy is\"（槽 20、21）。插入收尾时锁从共享那段换到各自的新叶上：先解旧锁，再锁新叶（unified_radix_cache.py 第 2060、2067 行）。锁沿路径到根各 +1，共享那段在两条路径上，锁数仍是 2；两片新叶各 1。受保护的 token 从 8 变成 12。",
+     "title": "再处理 BC·P：各自新算的 2 个提示 token 进树",
+     "text": "回头处理 BC·P：结果拷回 CPU，B 得 [26194]、C 得 [21718]；非流式、才 1 个 token，不发给 Detokenizer。再把各自新算的 2 个提示 token 插进树（这几行）：共享段下面多了两片叶子 \"Japan is\"（槽 18、19）和 \"Italy is\"（槽 20、21）。锁换到各自的新叶上：共享段锁数仍是 2，两片新叶各 1；受保护的 token 从 8 变成 12。",
      "code": [
       "python/sglang/srt/mem_cache/common.py",
       298,
@@ -4935,7 +5003,7 @@
      "thread": "sched",
      "at": "lru",
      "title": "轮 17：不够了，逐出 A 的输出",
-     "text": "轮 17 排 decode 之前先查显存够不够（check_decode_mem）：要 2 个槽，只剩 1 个，就让前缀树逐出。逐出只挑没锁的叶子：共享的 8 个和 B、C 的两片叶子都锁着；A 独有的 \"France is\" 没锁，但它下面还挂着 A 的输出，不是叶子；符合的只有 A 的输出那一片。候选按访问先后建一个小顶堆（这几行），弹出最旧的——就是它——整个删掉，7 个槽 11–17 还给分配器，拼到空闲队列尾部：[32, 11, 12, …, 17]。节点只能整个删，一删就是 7 个；空闲够 2 个了，这一趟就停（\"France is\" 这时成了没锁的叶子，这一趟不再动它）。可逐出从 9 降到 2。这次逐出只因为池子是【假设】的 32 槽。",
+     "text": "轮 17 排 decode 之前先查显存够不够（check_decode_mem）：要 2 个槽，只剩 1 个，就让前缀树逐出。逐出只挑没锁的叶子：共享段和 B、C 的叶子都锁着；\"France is\" 没锁，但下面挂着 A 的输出，不是叶子；只剩 A 的输出那一片。候选按访问先后进小顶堆（这几行），弹出它、整片删掉，槽 11–17 拼到空闲队列尾部：[32, 11, …, 17]。空闲够 2 个，这一趟就停。这次逐出只因为池子是【假设】的 32 槽。",
      "code": [
       "python/sglang/srt/mem_cache/unified_cache/components/full.py",
       192,
@@ -5007,7 +5075,7 @@
      "thread": "sched",
      "at": "kv",
      "title": "轮 17、18：用上让出来的槽，发射最后两次",
-     "text": "分配本身不再逐出。轮 17 从队列头部拿 2 个（这一行调的就是它）：B 拿 32，C 拿 11——A 的输出刚让出来的槽，先装过 A 位置 10 的 K/V，现在装 C 位置 15 的；长度 [16, 16]，发射 BC·D6，采出 315 / 315 写进格 3、格 4。轮 18 再拿 12、13（B 12、C 13），长度 [17, 17]，发射 BC·D7——B、C 的最后一次前向，采出 6323 / 15344。每一轮也照常处理上一轮发射的那一步：到轮 18 结束，B、C 各确认 7 个。",
+     "text": "分配本身不再逐出。轮 17 从队列头部拿 2 个（这一行调的就是它）：B 拿 32，C 拿 11——A 的输出刚让出的槽，先装过 A 位置 10 的 K/V，现在装 C 位置 15 的；发射 BC·D6。轮 18 再拿 12、13，发射 BC·D7——B、C 的最后一次前向。每轮照常处理上一轮发射的那一步：到轮 18 结束，各确认 7 个。",
      "code": [
       "python/sglang/srt/managers/schedule_batch.py",
       1764,
@@ -5185,7 +5253,7 @@
       "result"
      ],
      "title": "轮 19：两条同时结束",
-     "text": "轮 19 排之前先数（这几行）：B、C 都已确认 7 个、各有 1 步在途，这一步回来就满 8 个。两条一起从运行批剔掉，运行批空，不发射。照常处理 BC·D7：B 得到第 8 个 token \" Japan\"，C 得到 \" Italy\"【假设】，两条都按长度结束。",
+     "text": "轮 19 排之前先数（这几行）：B、C 都已确认 7 个、各有 1 步在途，7 + 1 = 8，到上限了。两条一起从运行批剔掉，运行批空，不发射。照常处理 BC·D7：B 得到第 8 个 token \" Japan\"，C 得到 \" Italy\"【假设】，两条都按长度结束。",
      "code": [
       "python/sglang/srt/managers/scheduler.py",
       5998,
@@ -5257,23 +5325,20 @@
     },
     {
      "thread": "sched",
-     "at": [
-      "result",
-      "lru"
-     ],
-     "title": "先发一包两条，后放",
-     "text": "先发：这一轮的结果一次过一遍（这几行；第 313–316 行是另一种部署才走的），B、C 装进同一包，推进② 出 token 管。后放：B、C 各自 17 个有 K/V 的 token 交给树——前 10 个早就在树里，这次各新增一片 7 个输出 token 的叶子（第 8 个输出没有 K/V）；全部解锁，共享那段和 B、C 的节点都变成可逐出；没有槽回到空闲队列；行 3、行 4 还回去。树里现在 28 个 token 都可逐出，空闲槽剩 14–17。",
+     "at": "result",
+     "title": "先发：一包两条",
+     "text": "处理完 BC·D7，按\"先发后放\"收尾（这几行：先调 stream_output 发，再跑 release_ops 放）。先发：B、C 装进同一包——各 8 个 token id、结束原因 length，第一次发各附上提示的最后 5 个 token——推进② 出 token 管。",
      "code": [
-      "python/sglang/srt/managers/scheduler_components/output_streamer.py",
-      310,
-      318
+      "python/sglang/srt/managers/scheduler_components/batch_result_processor.py",
+      1515,
+      1521
      ],
      "fx": [
       [
        "set",
        "result",
        {
-        "doing": "release"
+        "doing": "send"
        }
       ],
       [
@@ -5281,6 +5346,39 @@
        "ipc_tok",
        {
         "pkt": "B+C"
+       }
+      ]
+     ],
+     "cards": [
+      [
+       "result",
+       "先发后放"
+      ],
+      [
+       "ipc_tok",
+       "包默认 pickle"
+      ]
+     ]
+    },
+    {
+     "thread": "sched",
+     "at": [
+      "result",
+      "lru"
+     ],
+     "title": "后放：输出进树，解锁，还行",
+     "text": "后放：B、C 各 17 个有 K/V 的 token 交给树（这几行）——前 10 个早在树里，这次各新增一片 7 个输出的叶子（第 8 个输出没有 K/V）。然后全部解锁，树里 28 个 token 都可逐出；行 3、行 4 还回去，一个槽也不还，空闲槽仍是 14–17。",
+     "code": [
+      "python/sglang/srt/mem_cache/common.py",
+      484,
+      486
+     ],
+     "fx": [
+      [
+       "set",
+       "result",
+       {
+        "doing": "release"
        }
       ],
       [
@@ -5321,10 +5419,6 @@
      ],
      "cards": [
       [
-       "result",
-       "先发后放"
-      ],
-      [
        "lru",
        "解锁挪回"
       ]
@@ -5337,7 +5431,7 @@
       "app"
      ],
      "title": "两条一起变回文字，两个铃一起响",
-     "text": "绿色小人一包解两条：两条的参照段一起 batch_decode 一次，\"参照段 + 新 token\"再一起解一次，得到 \" Tokyo. Tokyo is the capital of Japan\" 和 \" Rome. Rome is the capital of Italy\"【假设】，还是一包两条推回③ 回文本管。handle_loop 收到这一包，填好两张等待单，在循环末尾两个铃一起响；两个 Task 各取各的结果，asyncio.gather 一起返回（这几行）：generate 返回一个列表 [B 的结果, C 的结果]。同时 Scheduler 那边轮 20 空转。",
+     "text": "绿色小人一包解两条：各解一次\"参照段\"（上一次已提交的那段，这里是提示的最后 5 个）和\"参照段 + 新 token\"，相减得到两段文字【假设】，一包两条推回③ 回文本管。handle_loop 填好两张等待单，两个铃一起响，asyncio.gather 一起返回（这几行）：generate 返回 [B 的结果, C 的结果]。同时 Scheduler 轮 20 空转。",
      "code": [
       "python/sglang/srt/managers/tokenizer_manager.py",
       3613,

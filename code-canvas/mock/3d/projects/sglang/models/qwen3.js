@@ -210,7 +210,7 @@ export default function qwen3(K, opts) {
 //   page_table 一行 11 格   回放图时图外由 normal_decode_set_metadata 按 req_pool_indices 抄进固定缓冲  srt/layers/attention/flashattention_backend.py:3726-3734, 3895-3909
 //   连线                   内核按 page_table 的槽号去 k_buffer[层] 里取                              flashattention_backend.py:3035-3044
 //   cache_seqlens          每条读几格                                                                flashattention_backend.py:2977；kernels/ops/attention/metadata.py:595-596
-//   前缀为什么能借          前缀树逐个比 token id，相同的那段才交出槽号                               srt/mem_cache/unified_cache/unified_tree_core.py:1095-1100
+//   前缀为什么能借          前缀树拿 B 的 token 和树里那一段比，相同的那段才交出槽号（Python 核是倍增窗口 + 二分，不逐个比）  srt/mem_cache/unified_cache/unified_tree_core.py:1095-1100
 //
 // 颜色照 model-spec 第十一节。本场景另有约定：KV 池格子、page_table 格子、取出的 K/V 格子的淡底色 = 那份 K/V 是谁算的（A 玫红、B 紫、C 棕），
 // 括注上写着字母；左列张量条前的字母牌 = 这一条属于哪条请求。张量条本身：橙 = 这一步算出，金 = 前面已算定。
@@ -232,12 +232,12 @@ export function deep(K, opts) {
   const RES_X = -7.55;
   // 右区：格子 0.8 宽、1.0 深；槽 0–8 占第 0–8 格，9–17 合成第 9–11 格，18–23 占第 12–17 格，24–32 合成第 18–19 格
   const CW = 0.8, CD = 1.0, RN_X = -2.95, RN_W = 3.3, X0 = -0.75;
-  const ZT = -6.95, ZC = -5.85, ZBR = -4.62, ZK = -3.65, ZV = -2.55, ZOL = -1.4, ZB = 0.05, ZPOS = 1.0, ZGK = 2.05, ZGV = 3.15, ZGR = 4.15;
-  const LANE_B = [-1.65, -1.25, -0.85], LANE_C = [-4.45, -4.8, -5.15];   // page_table 第 8、9、10 格的连线拐弯走的横道
-  const VZ = (i) => 0.8 * i, VN_X = 10.7, VV_X = 13.85;
+  const ZT = -6.95, ZC = -6.75, ZBR = -4.62, ZK = -3.65, ZV = -2.55, ZOL = -1.4, ZB = 0.05, ZPOS = 1.0, ZGK = 2.05, ZGV = 3.15, ZGR = 4.15;
+  const LANE_B = [-1.65, -1.25, -0.85], LANE_C = [-4.6, -5.15, -5.7];   // page_table 第 8、9、10 格的连线拐弯走的横道
+  const VZ = (i) => 1.0 * i, VN_X = 10.7, VV_X = 13.85;
   const gx = (g) => X0 + g * CW;
   const slotX = (s) => gx(s <= 8 ? s : s - 6);          // 槽 0–8、18–23
-  const B9X = gx(10), B9W = 3 * CW, B24X = gx(18.5), B24W = 2 * CW;
+  const B9X = gx(10), B9W = 3 * CW, B24X = gx(19.15), B24W = 2.1 * CW;   // 和槽 23 之间留半格空，字不挤在一起
   const cellX = (j) => gx(j + 1);                       // page_table 第 j 格（= 位置 j），前 8 格正好对着槽 1–8
   const zTop = (z) => z - CD / 2, zBot = (z) => z + CD / 2;
   const SLOTS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 18, 19, 20, 21, 22, 23];
@@ -281,7 +281,7 @@ export function deep(K, opts) {
     return noShadow(g);
   }
   // 变量名牌：套环（平时浅灰，这一步动了是橙）+ 深灰白字；text 可以是两行
-  function tag(text, w, d = 0.62) {
+  function tag(text, w, d = 0.84) {
     const g = new THREE.Group(), ring = K.box(w + 0.14, 0.05, d + 0.14, GREY, 0.06);
     g.add(ring, K.at(plate(text, w, d, NAME, { h: 0.06 }), 0, 0.05, 0));
     g.userData.tint = ring;
@@ -391,7 +391,7 @@ export function deep(K, opts) {
       W('n.layer', () => tag('layer_id', RN_W - 0.3), [RN_X, PT - 0.04, ZT], s.layer.hot ? HOT : GREY);
       const c = s.layer.hot ? HOT : PAPER;
       W(`lv|${s.layer.v}|${c}`, () => plate(String(s.layer.v), Math.max(1.7, tw(s.layer.v)), 0.72, c, { h: 0.1 }), [0.35 + Math.max(0, tw(s.layer.v) - 1.7) / 2, PT - 0.04, ZT]);
-      W('lnote', () => plate('共 28 层（0–27），每层各有一份 KV 池', 7.0, 0.62, PAPER, { h: 0.04 }), [5.1, PT - 0.04, ZT]);
+      W('lnote', () => plate('共 28 层（0–27），每层各有一份 KV 池', 7.0, 0.8, PAPER, { h: 0.04 }), [5.1, PT - 0.04, ZT]);
     }
     // KV 池
     if (s.pool) {
@@ -432,7 +432,7 @@ export function deep(K, opts) {
     // page_table 的两行（名牌两行：变量名 · 哪条请求 + 它是哪一行）
     const ptRow = (who, P, Wh, z, p, ln, lanes, dir) => {
       const hot = new Set(p.hot || []), tr = new Set(p.trail || []), len = p.len || 11;
-      W(`n.pt${who}|${len}`, () => tag([`page_table[${who === 'B' ? 0 : 1}]`, `${who}：行 ${who === 'B' ? 3 : 4} 前 ${len} 格`], RN_W - 0.3, 1.24), [RN_X, PT - 0.04, z], p.m === 'hot' ? HOT : GREY);
+      W(`n.pt${who}|${len}`, () => tag([`page_table[${who === 'B' ? 0 : 1}]`, `${who}：行 ${who === 'B' ? 3 : 4} 前 ${len} 格`], RN_W - 0.3, 1.5), [RN_X, PT - 0.04, z], p.m === 'hot' ? HOT : GREY);
       for (let j = 0; j < len; j++) {
         const c = p.m === 'hot' ? HOT : p.m === 'n' ? PAPER : PALE[Wh[j]];
         W(`pt${who}${j}|${P[j]}|${c}`, () => plate(String(P[j]), CW - 0.06, CD, c, { h: 0.08 }), [cellX(j), PT - 0.04, z]);
@@ -474,8 +474,8 @@ export function deep(K, opts) {
     // 变量（右前方）
     (s.vars || []).forEach(([name, val, mode], i) => {
       const c = mode === 'hot' ? HOT : mode === 'gold' ? GOLD : PAPER;
-      W(`vn${i}|${name}`, () => plate(name, 3.2, 0.66, NAME, { h: 0.06 }), [VN_X, PT - 0.04, VZ(i)]);
-      W(`vv${i}|${val}|${c}`, () => plate(val, 2.9, 0.66, c, { h: 0.1 }), [VV_X, PT - 0.04, VZ(i)]);
+      W(`vn${i}|${name}`, () => plate(name, 3.2, 0.84, NAME, { h: 0.06 }), [VN_X, PT - 0.04, VZ(i)]);
+      W(`vv${i}|${val}|${c}`, () => plate(val, 2.9, 0.84, c, { h: 0.1 }), [VV_X, PT - 0.04, VZ(i)]);
     });
     // 函数牌、轮次牌、小人
     if (s.fn) W(`fn|${s.fn.join('|')}`, () => plate(s.fn, 6.4, 1.3, FNC, { h: 0.1 }), [-11.6, PT - 0.04, 5.3]);
@@ -543,7 +543,7 @@ export function deep(K, opts) {
 
   const steps = [
     { title: '左边：这一层的张量',
-      text: '轮 12（轮：调度循环转一圈）发射了前向 BC·D1。前向 = GPU 上跑一次模型；名字里的字母是请求名：A·P 是 A 的 prefill，BC·D1 是 B、C 同批的第 1 次 decode。这一批两条：B 是第 0 条、C 是第 1 条，每条只算 1 个新 token。左边这块会一行行长出这一层里的张量，只给形状，数学不展开。',
+      text: '这一批两条：B 是第 0 条、C 是第 1 条，每条只算 1 个新 token。左边这块会一行行长出这一层里的张量，只给形状，数学不展开。',
       code: ['python/sglang/srt/models/qwen3.py', 756, 764],
       view: V(-15.3, -8.0, -4.6, 7.3),
       state: { intro: 'L', fn: ['Qwen3Model.forward', '28 层依次跑'], man: 'Scheduler 主线程', round: RD },
@@ -552,7 +552,7 @@ export function deep(K, opts) {
         { at: A(-7.6, 5.3, PT + 0.9), title: '小人只发射', text: 'BC·D1 回放一张录好的 CUDA graph（录好的一串 GPU 操作，回放时整串一次发射）。Scheduler 主线程把它发射出去就回调度循环，这一层的计算都在 GPU 上跑；回放时这些 Python 代码不再逐行执行，GPU 重放的是录图时它们发出的那串内核【推断】。' },
       ] },
     { title: '右边：KV 池第 0 层',
-      text: 'KV 池存每个 token 在每一层的 K、V，后面的 token 做注意力时来读。右边是第 0 层的那一份：上一排 k_buffer、下一排 v_buffer，一格一个槽（槽：存一个 token 的 K/V 的位置，从 1 数）。源码把槽叫 page，后面的 page_table 就是"槽号表"。可用槽 1–32【假设：池子只有 32 个槽】。格子的淡底色 = 这份 K/V 是哪条请求算的，上面的括注写着字母。',
+      text: 'KV 池存每个 token 在每一层的 K、V，后面的 token 做注意力时来读。右边是第 0 层那一份：上排 k_buffer、下排 v_buffer，一格一个槽（存一个 token 的 K/V 的位置，从 1 数；源码叫 page）。可用槽 1–32【假设：池子只有 32 个槽】。',
       code: ['python/sglang/srt/mem_cache/memory_pool.py', 2973, 2977],
       view: V(-4.6, -5.1, 15.0, -1.8),
       state: { ...POOL, layer: null, round: RD },
@@ -562,7 +562,7 @@ export function deep(K, opts) {
         { at: A(RN_X, ZK), title: '28 层各一份', text: '这是第 0 层的那一份。Qwen3-0.6B 有 28 层【外部：config】，每层有自己的一份 k_buffer / v_buffer，槽号是同一套。' },
       ] },
     { title: '输入：两条各 1 个 token',
-      text: 'BC·D1 的 input_ids = [26194, 21718]：B 上一步采出的 " Tokyo"、C 的 " Rome"【假设：示例输出，真实模型没跑过】（从哪取来见"调度循环"零件）。positions = [10, 10]：两条都在位置 10（位置从 0 数，前面已有 10 个 token）。第 0 层之前先查词嵌入：每个 token 变成 1024 个数，两条合起来 hidden 的形状是 (2, 1024)。',
+      text: 'input_ids = [26194, 21718]：B、C 上一步采出的 " Tokyo"、" Rome"【假设：示例输出，真实模型没跑过】。positions = [10, 10]：两条都在位置 10（从 0 数，前面已有 10 个 token）。进第 0 层之前先查词嵌入：每个 token 变成 1024 个数，hidden 是 (2, 1024)。',
       code: ['python/sglang/srt/models/qwen3.py', 746, 749],
       view: V_IN,
       state: { ...POOL, layer: null, ids: { m: '' }, rows: [{ k: 'hid', m: 'hot' }], fn: ['Qwen3Model.forward', '词嵌入 · 进第 0 层之前'], round: RD },
@@ -572,7 +572,7 @@ export function deep(K, opts) {
         { at: shapeAt('hid'), title: '(2, 1024)', text: '2 条 × 每条 1024 个数（hidden 1024 是 Qwen3-0.6B 的 config【外部】）。' },
       ] },
     { title: '进第 0 层：先归一化',
-      text: '进第 0 层（layer_id 从 0 数）。先做输入归一化（RMSNorm），同时残差另带一份，等注意力算完再加回去。代码框里只看得到一个调用 attn_boundary.prepare：它是边界函数，这两件事都合在里面，内部不展开。形状不变，还是 (2, 1024)。',
+      text: '进第 0 层（layer_id 从 0 数）。先做输入归一化（RMSNorm），残差另带一份，等注意力算完再加回去。这两件事都合在边界函数 attn_boundary.prepare 里，内部不展开。形状还是 (2, 1024)。',
       code: ['python/sglang/srt/models/qwen3.py', 681, 687],
       view: V_IN,
       state: { ...POOL, layer: { v: 0, hot: true }, ids: IDS, rows: [{ k: 'hid', m: 'hot', name: 'hidden（归一化后）' }], res: 'hot', fn: ['attn_boundary.prepare', '边界函数 · 内部不展开'], round: RD },
@@ -581,7 +581,7 @@ export function deep(K, opts) {
         { at: segAt('hid'), title: '橙 = 这一步算出', text: '前几步算定的张量是金色（比如上面的 input_ids）。' },
       ] },
     { title: 'qkv_proj：1024 → 4096',
-      text: '一次矩阵乘，把每条的 1024 个数变成 4096 个：q、k、v 三个投影的权重拼在一起，一次算完。4096 = 16 个查询头 × 128 + 8 个 KV 头 × 128 + 8 × 128（查询头是 KV 头的两倍：每 2 个查询头共用 1 个 KV 头，叫 GQA；头数都是 Qwen3-0.6B 的 config【外部】）。',
+      text: '一次矩阵乘，把每条的 1024 个数变成 4096 个：q、k、v 三个投影的权重拼在一起，一次算完。4096 = q 16 个头 × 128 + k 8 个头 × 128 + v 8 个头 × 128（每 2 个查询头共用 1 个 KV 头，叫 GQA；头数是 config【外部】）。',
       code: ['python/sglang/srt/models/qwen3.py', 372, 372],
       view: V(-15.3, -7.0, -5.6, -3.3),
       state: { ...POOL, ids: IDS, rows: [HID, { k: 'qkv', m: 'hot' }], res: 'on', fn: ['self_attn.forward_prepare_native', '第 0 层 · 注意力前半'], round: RD },
@@ -596,7 +596,7 @@ export function deep(K, opts) {
         { at: segAt('qkvs', 0), title: 'q：不存', text: '2048 = 16 个查询头 × 128，只在这一步的注意力里用。' },
       ] },
     { title: 'q、k 归一化 + RoPE',
-      text: 'Qwen3 比 Qwen2 多一步：q、k 每个头各做一次 RMSNorm（默认配置下、JIT 内核可用时，H100 上一个原地内核做完——原地 = 直接改 q、k 本身，不另开一份【推断】；qk_norm.py:100-121）。接着 RoPE 把位置编进 q 和 k：按 positions = 10 把它们转一个和位置有关的角度（qk_norm.py:245），同一个 token 放在别的位置，k 就不一样。v 不动。',
+      text: 'Qwen3 比 Qwen2 多一步：q、k 每个头各做一次 RMSNorm（H100 上一个内核原地做完，直接改 q、k 本身【推断】）。接着 RoPE 按 positions = 10 把 q、k 转一个和位置有关的角度：同一个 token 放在别的位置，k 就不一样。v 不动。',
       code: ['python/sglang/srt/models/qwen3.py', 424, 434],
       view: V_QKV,
       state: { ...POOL, ids: IDS, rows: [HID, { k: 'qkv', m: 'gold' }, { k: 'qkvs', m: 'norm', name: 'q · k · v（转过）' }], res: 'on', fn: ['apply_qk_norm_rope', '第 0 层 · 位置 10'], round: RD },
@@ -605,7 +605,7 @@ export function deep(K, opts) {
         { at: segAt('qkvs', 2, 'C'), title: 'v 不动', text: '金色 = 上一步算定、这一步没碰。' },
       ] },
     { title: '按头变形：(2, 8, 128)',
-      text: 'q、k、v 交给这一层的 RadixAttention。它先把 k、v 看成"每条 8 个 KV 头、每头 128 个数"：(2, 8, 128)，只是换个看法、不搬数据。KV 池的一个槽存的正好是一个 token 的这一份：8 × 128 个 K、8 × 128 个 V。q 到后端里再看成 (2, 16, 128)。',
+      text: 'q、k、v 交给这一层的 RadixAttention。它把 k、v 看成"每条 8 个 KV 头、每头 128 个数"：(2, 8, 128)，只换看法、不搬数据。KV 池的一个槽存的正好是一个 token 的这一份：8 × 128 个 K、8 × 128 个 V。',
       code: ['python/sglang/srt/layers/radix_attention.py', 193, 201],
       view: V_QKV,
       state: { ...POOL, ids: IDS, rows: [HID, { k: 'qkv', m: 'gold' }, { k: 'qkvs', m: 'heads', name: 'q · k · v（转过）', shape: 'q 2048 · k、v (2,8,128)' }], res: 'on', fn: ['RadixAttention.forward', '第 0 层'], round: RD },
@@ -614,7 +614,7 @@ export function deep(K, opts) {
         { at: shapeAt('qkvs'), title: '形状牌', text: 'q 还是 (2, 2048)；k、v 已是 (2, 8, 128)。' },
       ] },
     { title: '交给后端：forward_decode',
-      text: '这批是 decode（每条只算 1 个新 token），注意力后端走 forward_decode。H100 上默认的后端是 FA3（FlashAttention 3：一个现成的注意力 GPU 内核，SGLang 在外面包了一层后端）。一起传进去的 layer 带着 layer_id = 0：后面写哪一层的 k_buffer、读哪一层的，都看它。',
+      text: '这批是 decode（每条只算 1 个新 token），注意力后端走 forward_decode。H100 上默认的后端是 FA3（FlashAttention 3：一个现成的注意力 GPU 内核，SGLang 在外面包了一层）。传进去的 layer 带着 layer_id = 0：写哪一层、读哪一层都看它。',
       code: ['python/sglang/srt/layers/attention/base_attn_backend.py', 427, 436],
       view: V_L,
       state: { ...BASE, layer: { v: 0, hot: true }, fn: fnW },
@@ -623,7 +623,7 @@ export function deep(K, opts) {
         { at: A(RN_X, ZK), title: 'k_buffer[0]', text: '第 0 层的那一片。整个池子是 28 片，每层一片。' },
       ] },
     { title: '写到哪：out_cache_loc',
-      text: '先写。写到哪由 KVWriteLoc 给出：loc 就是这批的 out_cache_loc = [22, 23]——调度器在轮 12 给 B、C 各分的 1 个新槽（怎么分见"KV 池与分配器"零件）。第 0 条（B）写槽 22，第 1 条（C）写槽 23。代码里的 window_locs 是滑动窗口用的，本演示用不上。',
+      text: '先写。写到哪由 KVWriteLoc 给出：loc 就是这批的 out_cache_loc = [22, 23]：调度器在轮 12 给 B、C 各分的 1 个新槽。B（第 0 条）写槽 22，C（第 1 条）写槽 23。代码里的 window_locs 是滑动窗口用的，本演示用不上。',
       code: ['python/sglang/srt/mem_cache/memory_pool.py', 2060, 2065],
       view: V_W,
       state: { ...BASE, olc: 'hot', fn: fnW },
@@ -632,16 +632,16 @@ export function deep(K, opts) {
         { at: A(B24X, (ZK + ZV) / 2), title: '24–32 也空着', text: '本演示到这时还没人用过，合成一块画。' },
       ] },
     { title: '写：槽 22 ← B 的 k、v',
-      text: 'store 把 k 的第 0 行（B 的 8 × 128 个数）写进 k_buffer[0] 的槽 22，v 的第 0 行写进 v_buffer[0] 的槽 22；C 的写进 23。两条一次写完（JIT 内核可用时是一个 CUDA 内核 store_cache，memory_pool.py:272-282）。代码里的 k_scale / v_scale、window_write_locs 是量化缓存和滑动窗口用的，本演示用不上。',
+      text: 'store 把 k 的第 0 行（B 的 8 × 128 个数）写进 k_buffer[0] 的槽 22，v 的第 0 行写进 v_buffer[0] 的槽 22；C 的写进 23，两条一次写完。代码里的 k_scale / v_scale、window_write_locs 是量化缓存和滑动窗口用的，本演示用不上。',
       code: ['python/sglang/srt/layers/attention/flashattention_backend.py', 2801, 2814],
       view: V_W,
       state: { ...BASE, wr: 'hot', olc: 'on', fn: fnW },
       notes: [
-        { at: slotAt(22), title: 'k_buffer[0][22]', text: '橙 = 这一步写的格子。下一步起它是 B 的淡紫：这份 K/V 是 B 算的。' },
+        { at: slotAt(22), title: 'k_buffer[0][22]', text: '橙 = 这一步写的格子。下一步起它是 B 的淡紫：这份 K/V 是 B 算的。H100 上这一下由一个 GPU 内核 store_cache 做完（memory_pool.py:272-282）。' },
         { at: slotAt(20, ZV), title: '池子的形状', text: '每层一个 (33, 8, 128) 的张量：33 = 32 槽 + 槽 0【假设】（memory_pool.py:2973-2977）。bf16 下一个槽一层的 K、V 各 2 KiB【推断：按形状算】。' },
       ] },
     { title: '取出这次前向的表',
-      text: '再读。读哪些槽，看元数据里的 page_table 和 cache_seqlens。它们不是每层查一次：这次前向开头建一次，存在 forward_metadata 里，28 层都用同一份（代码里那行注释说的就是这个）。page_table 一条一行，按位置记这条请求的 K/V 在哪个槽：第 0 行给 B、第 1 行给 C。cache_seqlens = [11, 11]：每条读 11 格。',
+      text: '再读。读哪些槽看 page_table 和 cache_seqlens：这次前向开头建一次，28 层共用（代码里那行注释说的就是这个）。page_table 一条一行，按位置记这条请求的 K/V 在哪个槽，第 0 行给 B、第 1 行给 C。cache_seqlens = [11, 11]：每条读 11 格。',
       code: ['python/sglang/srt/layers/attention/flashattention_backend.py', 2823, 2824],
       view: V(-4.6, -4.9, 15.4, 2.3),
       state: { ...RB, ptB: { m: 'n' }, vars: [['out_cache_loc', '[22, 23]', ''], ['req_pool_indices', '[3, 4]', ''], ['cache_seqlens', '[11, 11]', 'hot']] },
@@ -651,28 +651,35 @@ export function deep(K, opts) {
         { at: varAt(2), title: 'cache_seqlens = 11', text: '= seq_lens：前面 10 个 + 这次 1 个。' },
       ] },
     { title: '表从哪来：图外抄进来',
-      text: 'BC·D1 回放录好的 CUDA graph，图只认录图时那块固定的显存【外部：CUDA graph】。所以发射之前，Scheduler 主线程在图外先发一个小内核 normal_decode_set_metadata：按 req_pool_indices = [3, 4]，把 req_to_token 行 3、行 4 的前 11 格抄进固定缓冲里的 page_table，cache_seqlens 填 [11, 11]。行：req_to_token 表的一行，一条请求一行（源码把行叫 slot，和这里的说法正好相反）。抄的是槽号，K/V 一个都不搬。',
+      text: 'BC·D1 回放录好的 CUDA graph，图只认录图时那块固定显存【外部】。所以发射前，Scheduler 主线程在图外先发一个小内核：按 req_pool_indices = [3, 4]，把 req_to_token（一条请求一行，按位置记槽号）行 3、行 4 的前 11 格抄进固定的 page_table。抄的是槽号，K/V 一个不搬。',
       code: ['python/sglang/srt/layers/attention/flashattention_backend.py', 3726, 3734],
       view: V(-4.6, -4.9, 15.4, 2.3),
       state: { ...RB, ptB: { m: 'hot' }, man: 'Scheduler 主线程（图外）', fn: ['normal_decode_set_metadata', '回放之前 · 图外'], vars: [['out_cache_loc', '[22, 23]', ''], ['req_pool_indices', '[3, 4]', 'hot'], ['cache_seqlens', '[11, 11]', '']] },
       notes: [
-        { at: A(RN_X, ZB), title: '行 3 的前 11 格', text: 'B 的位置 0–10 各在哪个槽。行 3 后面还空着的格子不抄：每条读多少由 cache_seqlens 限定（kernels/ops/attention/metadata.py:595-596）。' },
+        { at: A(RN_X, ZB), title: '行 3 的前 11 格', text: 'B 的位置 0–10 各在哪个槽。源码把这里的"行"叫 slot，和我们的说法正好相反。行里后面还空着的格子不抄：每条读多少由 cache_seqlens 限定（kernels/ops/attention/metadata.py:595-596）。' },
         { at: varAt(1), title: '为什么是行 3、4', text: '可用行 1–4【假设：只有 4 行】。空闲行从列表尾部拿：A 当初拿走 4；A 还回后 B、C 一次切走尾部的 [3, 4]，B 得 3、C 得 4（见"KV 池与分配器"零件）。' },
         { at: cB(9), title: '只是槽号', text: '橙 = 这一步抄进来的格子。' },
       ] },
-    { title: '前 8 格：槽 1–8，A 写的',
-      text: '逐格看 B 这一行：位置 0–7 → 槽 1–8。右边的代码不是这一次执行的：它是 prefill 那条路（forward_extend）里的 store，轮 1 的 A·P（A 的 prefill）执行它，把 A 位置 0–9 的 K/V 写进了槽 1–10。B 凭什么能用？轮 11 B 进来时，前缀树逐个比 token id，B 的前 8 个和 A 的完全相同，才把这 8 个槽号交给 B（unified_tree_core.py:1095-1100）；token 相同、位置也相同，算出的 K/V 就相同【外部：因果注意力的数学】。',
-      code: ['python/sglang/srt/layers/attention/flashattention_backend.py', 2054, 2067],
+    { title: '前 8 格：槽 1–8',
+      text: '逐格看 B 这一行：位置 0–7 → 槽 1–8，玫红底：里面的 K/V 是 A 算的，B 读它们、自己不再算。decode 读之前就取这两样：代码首行的 page_table、末行的 cache_seqlens（中间几行是滑动窗口用的，本演示不走）。',
+      code: ['python/sglang/srt/layers/attention/flashattention_backend.py', 2965, 2977],
       view: V(-4.6, -5.0, 9.0, 3.0),
-      state: { ...RB, ptB: { m: 'id', hot: ALL8 }, lnB: { hot: ALL8 }, sHot: RG(1, 8), vd: { t: ['位置 0–7：A、B 的 token 一样', '→ 同一份 K/V，直接读'], x: 4.6, z: 2.25, w: 6.6 } },
+      state: { ...RB, ptB: { m: 'id', hot: ALL8 }, lnB: { hot: ALL8 }, sHot: RG(1, 8) },
       notes: [
         { at: cB(3), title: '玫红底 = A 算的', text: '格子的底色是这份 K/V 是谁算的；池子上方的括注写着"A 写的 · 轮 1"。' },
-        { at: slotAt(4, ZV), title: '和第 11 步的 store', text: 'decode 走 forward_decode 里的那一段（第 2801 行），prefill 走这一段（第 2054 行），调的是同一个 store。window_locs、k_scale 本演示用不上。' },
-        { at: A(4.6, 2.25), title: '为什么相同', text: '一个 token 在某一层的 K/V，只由它自己、它前面的 token 和它的位置算出来；这三样 A、B 在位置 0–7 上都一样。' },
+      ] },
+    { title: '凭什么借 A 的槽',
+      text: '槽 1–8 是轮 1 的 A·P 写的：prefill 那条路里的这段 store，把 A 位置 0–9 的 K/V 写进了槽 1–10。B 能借，是因为轮 11 B 进来时，前缀树拿 B 的 token 和树里那一段比，比出前 8 个相同、位置 8 起不同，就把这 8 个槽号交给了 B。',
+      code: ['python/sglang/srt/layers/attention/flashattention_backend.py', 2054, 2067],
+      view: V(-4.6, -5.0, 9.0, 3.0),
+      state: { ...RB, ptB: { m: 'id', trail: ALL8 }, lnB: { trail: ALL8 }, sHot: RG(1, 8), vd: { t: ['位置 0–7：A、B 的 token 一样', '→ 同一份 K/V，直接读'], x: 4.6, z: 2.25, w: 6.6 } },
+      notes: [
+        { at: A(4.6, 2.25), title: '为什么相同', text: '一个 token 在某一层的 K/V，只由它自己、它前面的 token 和它的位置算出来【外部：因果注意力的数学】；这三样 A、B 在位置 0–7 上都一样。' },
+        { at: slotAt(4, ZV), title: '和第 11 步的 store', text: 'decode 走第 2801 行那段，prefill 走这一段，调的是同一个 store。' },
       ] },
     { title: '第 8、9 格：B 自己的',
-      text: '位置 8、9（" Japan is"）→ 槽 18、19：B 自己在轮 11 的 BC·P（B、C 同批的 prefill）里写的。A 独有的槽 9–17 装的是 " France is" 和 A 的输出，B 这一行跳过它们。decode 这边不管谁写的：读之前只取两样现成的东西，代码首行的 page_table 和末行的 cache_seqlens（中间几行是滑动窗口用的，本演示不走）。',
-      code: ['python/sglang/srt/layers/attention/flashattention_backend.py', 2965, 2977],
+      text: '位置 8、9（" Japan is"）→ 槽 18、19：B 自己在轮 11 的 BC·P（B、C 同批的 prefill）里写的，用的也是这段 store。A 独有的槽 9–17 装着 " France is" 和 A 的输出，B 这一行跳过它们。',
+      code: ['python/sglang/srt/layers/attention/flashattention_backend.py', 2054, 2067],
       view: V(4.6, -5.0, 11.0, 0.9),
       state: { ...RB, ptB: { m: 'id', hot: [8, 9], trail: ALL8 }, lnB: { hot: [8, 9], trail: ALL8 }, sHot: [18, 19], sTrail: RG(1, 8) },
       notes: [
@@ -680,16 +687,16 @@ export function deep(K, opts) {
         { at: A(B9X, (ZK + ZV) / 2), title: '跳过 9–17', text: 'A 的位置 8–16 在这里，和 B 的 " Japan is" 不同，B 不读。' },
       ] },
     { title: '第 10 格：槽 22，刚写的',
-      text: '位置 10 → 槽 22，就是前面刚写进去的那一格。先写后读，所以这次的 token 自己也在键里：causal = True，查询在位置 10，能看位置 0–10 全部 11 个键【外部：flash-attn 的因果遮罩按 KV 长度右对齐】。要是先读后写，cache_seqlens 照样是 11，第 11 个键读到的就是槽 22 里的旧内容（这里是建池时填的 0），而不是这个 token 自己的 K/V。',
+      text: '位置 10 → 槽 22，就是前面刚写的那一格。先写后读，所以这次的 token 自己也在键里：causal = True，位置 10 的查询能看位置 0–10 全部 11 个键【外部：flash-attn 的因果遮罩按 KV 长度右对齐】。',
       code: ['python/sglang/srt/layers/attention/flashattention_backend.py', 2849, 2851],
-      view: V(4.6, -5.0, 15.4, 3.7),
-      state: { ...RB, ptB: { m: 'id', hot: [10], trail: RG(0, 9) }, lnB: { hot: [10], trail: RG(0, 9) }, sHot: [22], sTrail: [...RG(1, 8), 18, 19], vd: { t: ['查询在位置 10，键在位置 0–10', 'causal → 11 个全看'], x: 11.6, z: 2.95, w: 6.6 } },
+      view: V(4.6, -5.0, 15.4, 4.1),
+      state: { ...RB, ptB: { m: 'id', hot: [10], trail: RG(0, 9) }, lnB: { hot: [10], trail: RG(0, 9) }, sHot: [22], sTrail: [...RG(1, 8), 18, 19], vd: { t: ['查询在位置 10，键在位置 0–10', 'causal → 11 个全看'], x: 6.6, z: 3.25, w: 6.6 } },
       notes: [
         { at: cB(10), title: '第 11 格', text: 'cache_seqlens = 11，正好读到这里为止。' },
-        { at: slotAt(22), title: '槽 22', text: '写在 store（第 2801 行）、读在内核调用（第 3035 行），先后就是代码的先后。' },
+        { at: slotAt(22), title: '要是先读后写', text: '写在 store（第 2801 行）、读在内核调用（第 3035 行）。要是反过来，第 11 个键读到的是槽 22 里的旧内容（这里是建池时填的 0），不是这个 token 自己的 K/V。' },
       ] },
     { title: '读：按 11 个槽号取 K/V',
-      text: 'flash_attn_with_kvcache 一次收下：q 看成 (2, 16, 128)，k_cache / v_cache = 第 0 层整片 k_buffer / v_buffer，page_table，cache_seqlens = [11, 11]。内核按表里的槽号去池里取：B 取槽 1–8、18、19、22 的 K 和 V，各 11 份。这就是两级寻址：位置 → 槽号（查表）→ 这一层 k_buffer 里的那一格。',
+      text: 'flash_attn_with_kvcache 一次收下 q、第 0 层整片 k_buffer / v_buffer、page_table、cache_seqlens = [11, 11]。内核按表里的槽号去池里取：B 取槽 1–8、18、19、22 的 K、V 各 11 份。这就是两级寻址：位置 → 槽号（查表）→ 这一层 k_buffer 里的那一格。',
       code: ['python/sglang/srt/layers/attention/flashattention_backend.py', 3035, 3044],
       view: V(-4.6, -4.4, 13.4, 4.6),
       state: { ...RB, vars: [], ptB: { m: 'id' }, lnB: { hot: RG(0, 10) }, sHot: [...RG(1, 8), 18, 19, 22], gather: 'hot', q: 'gold' },
@@ -699,12 +706,12 @@ export function deep(K, opts) {
         { at: A(RN_X, ZGR), title: '内核在哪', text: '默认用 sgl-fa3 包里的 FA3 内核（environ.py:1912；kernels/ops/attention/flash_attention_v3.py:35-39, 72-76），不在本仓库【外部】。' },
       ] },
     { title: '注意力：1 个查询对 11 个键',
-      text: 'B 只有 1 个查询（位置 10）。每个查询头拿 q 和 11 个 K 各比一次，得到 11 个权重，再对 11 个 V 做加权和，得到 128 个数。16 个查询头、8 个 KV 头：每 2 个查询头共用 1 个 KV 头【外部：GQA，由 flash-attn 处理】。输出 (2, 16, 128)，代码这一行把它摊平成 (2, 2048)。',
+      text: 'B 只有 1 个查询（位置 10）。每个查询头拿 q 和 11 个 K 各比一次，得到 11 个权重，再对 11 个 V 做加权和，得到 128 个数。输出 (2, 16, 128)，代码这一行把它摊平成 (2, 2048)。',
       code: ['python/sglang/srt/layers/attention/flashattention_backend.py', 3170, 3170],
       view: V(-4.6, 1.4, 8.4, 6.4),
       state: { ...RB, vars: [], ptB: { m: 'id' }, gather: 'on', q: 'hot', rows: [...R_PRE, { k: 'att', m: 'hot', shape: '(2,16,128)→(2,2048)' }], vd: { t: ['1 个查询 × 11 个键 → 11 个权重', '对 11 个 V 加权和 → 每头 128 个数', '输出 (2, 16, 128) → 摊平 (2, 2048)'], x: 4.0, z: 5.3, w: 7.0 } },
       notes: [
-        { at: A(RN_X, ZGR), title: 'q', text: '只有这一个查询；11 个键里最后一个（槽 22）就是它自己的 k。' },
+        { at: A(RN_X, ZGR), title: 'q', text: '只有这一个查询；11 个键里最后一个（槽 22）就是它自己的 k。16 个查询头每 2 个共用 1 个 KV 头【外部：GQA，由 flash-attn 处理】。' },
         { at: A(4.0, 5.3), title: '数学只到这', text: '打分、softmax、加权和都在内核里【外部】。' },
       ] },
     { title: 'o_proj：2048 → 1024',
@@ -726,36 +733,36 @@ export function deep(K, opts) {
         { at: segAt('o'), title: '进 MLP 的输入', text: '还是 (2, 1024)。' },
       ] },
     { title: 'MLP：→ 6144 → 3072 → 1024',
-      text: 'gate_up_proj 一次算出 gate、up 两半 (2, 6144)；SiLU(gate) × up 得 (2, 3072)；down_proj 压回 (2, 1024)。Qwen3 直接借用 Qwen2 的 MLP（qwen3.py:53）。这就是第 0 层的输出。',
+      text: 'gate_up_proj 一次算出 gate、up 两半 (2, 6144)；SiLU(gate) × up 得 (2, 3072)；down_proj 压回 (2, 1024)，这就是第 0 层的输出。decode 走代码中间第 131–134 行那一支：H100 上没开量化，它里面就是 SiLU(gate) × up；另两支本演示不走。',
       code: ['python/sglang/srt/models/qwen2.py', 128, 137],
       view: V_LOW,
       state: { ...RB, rows: [...R_PRE, ATT, { k: 'o', m: 'gold', name: '+ 残差 · 归一化' }, { k: 'gu', m: 'hot' }, { k: 'act', m: 'hot' }, { k: 'dn', m: 'hot' }], fn: ['Qwen2MLP.forward', '第 0 层 · MLP'] },
       notes: [
-        { at: segAt('gu', 1), title: '两半', text: '前 3072 是 gate、后 3072 是 up（MLP 中间 3072 是 config【外部】）。' },
+        { at: segAt('gu', 1), title: '两半', text: '前 3072 是 gate、后 3072 是 up（MLP 中间 3072 是 config【外部】）。Qwen3 直接借用 Qwen2 的 MLP（qwen3.py:53）。' },
         { at: segAt('dn'), title: '层输出', text: '(2, 1024)，直接喂给第 1 层。' },
       ] },
     { title: '28 层都这样',
-      text: '第 0 层的输出喂给第 1 层，一直到第 27 层，每层把上面的事重做一遍。每层有自己的一份 k_buffer / v_buffer，但槽号是同一批：每层都写自己那份的槽 22、23，读自己那份的槽 1–8、18、19、22；page_table、cache_seqlens 是开头建的那一份，28 层共用。28 层之后再归一化一次、乘 lm_head（和词嵌入共用权重）得到 logits，采样见"模型执行"零件。',
+      text: '第 0 层的输出喂给第 1 层，一直到第 27 层，每层把上面的事重做一遍。每层有自己的一份 k_buffer / v_buffer，槽号是同一套：每层都写自己那份的槽 22、23，读槽 1–8、18、19、22。28 层之后再归一化、乘 lm_head 得到 logits，采样见"模型执行"零件。',
       code: ['python/sglang/srt/models/qwen3.py', 756, 764],
       view: V(-4.6, -7.4, 13.6, -1.9),
       state: { ...RB, ids: null, res: '', kb: '0…27', stack: 1, sTrail: [...RG(1, 8), 18, 19, 22, 23], layer: { v: 27, hot: true }, fn: ['Qwen3Model.forward', 'for i in 0…27'], vars: [], rows: [] },
       notes: [
-        { at: LV, title: '到第 27 层', text: 'layer_id 从 0 走到 27，每层一遍。' },
-        { at: A(RN_X, (ZK + ZV) / 2, PT + 1.2), title: '28 份，同一套槽号', text: 'k_buffer 是 28 个张量的列表，每层一个（memory_pool.py:3054-3055）；第 l 层写的是 k_buffer[l][22]。' },
+        { at: LV, title: '到第 27 层', text: 'layer_id 从 0 走到 27，每层一遍。page_table、cache_seqlens 还是开头建的那一份。' },
+        { at: A(RN_X, (ZK + ZV) / 2, PT + 1.2), title: '28 份，同一套槽号', text: 'k_buffer 是 28 个张量的列表，每层一个（memory_pool.py:3054-3055）；第 l 层写的是 k_buffer[l][22]。lm_head 和词嵌入共用权重。' },
         { at: slotAt(5), title: '每层都读 A 的', text: 'A 在 A·P 时每一层都写过槽 1–8，所以 B 在每一层都能借。' },
       ] },
     { title: '同批的 C：读行 4',
-      text: '回到第 0 层看第 1 条 C：同样的事和 B 同时做。写槽 23；读 page_table 第 1 行 = req_to_token 行 4 的前 11 格 [1..8, 20, 21, 23]——第 13 步那一次抄表就把两行都抄了。前 8 格是同样的槽 1–8：在这一层里，B、C 读的是同一份 A 当初写的 K/V，没有拷贝。第 8、9 格是 C 自己的槽 20、21，第 10 格是刚写的 23。',
+      text: '回到第 0 层看第 1 条 C：和 B 同时做。写槽 23；读 page_table 第 1 行 = req_to_token 行 4 的前 11 格 [1..8, 20, 21, 23]（第 13 步这几行一次抄了两行）。前 8 格是同样的槽 1–8：B、C 读的是同一份 A 当初写的 K/V，没有拷贝。',
       code: ['python/sglang/srt/layers/attention/flashattention_backend.py', 3726, 3734],
-      view: V(-4.6, -6.6, 13.4, 0.7),
+      view: V(-4.6, -7.6, 13.4, 0.7),
       state: { ...RB, br: false, layer: null, vars: [], ptB: { m: 'id', pos: false }, lnB: { trail: ALL8 }, ptC: { m: 'id', hot: RG(0, 10) }, lnC: { hot: RG(0, 10) }, sHot: [...RG(1, 8), 20, 21, 23], fn: fnR },
       notes: [
         { at: cC(3), title: '行 4：同样的 1–8', text: '前 8 格和 B 那一行一模一样。' },
-        { at: slotAt(5, ZV), title: '一份 K/V，两条在读', text: 'C 的橙线从上面来，B 的浅橙线从下面来，落在同一批槽上。前缀复用在 GPU 这一侧就是这样：表里抄同样的槽号。' },
+        { at: slotAt(5, ZV), title: '一份 K/V，两条在读', text: 'C 的橙线从后面来，B 的浅橙线从前面来，落在同一批槽上。前缀复用在 GPU 这一侧就是这样：表里抄同样的槽号。' },
         { at: cC(9), title: '棕底 = C 算的', text: '槽 20、21（C 的 prefill）、23（这一步刚写）。' },
       ] },
     { title: '对照：prefill 也先写再读',
-      text: '回看轮 11 的 BC·P（prefill：把还没算的 prompt token 一次算完）。也是先 store（第 14 步那段代码）再调内核（右边这几行）：out_cache_loc = [18, 19, 20, 21]，先把 B 位置 8、9 的 K/V 写进槽 18、19（C 写 20、21），再按表读——那时 B 的一行是前 10 格 [1..8, 18, 19]，cache_seqlens = [10, 10]，每条 2 个查询（位置 8、9）读 10 个键，因果遮罩让位置 8 只看 0–8【外部】。A·P 也一样。',
+      text: '回看轮 11 的 BC·P（prefill：把还没算的 prompt token 一次算完）。它也先写再读：先用第 15 步那段 store 把 B 位置 8、9 的 K/V 写进槽 18、19（C 写 20、21），再调右边这个内核按表读，B 那时读前 10 格。A·P 也一样。',
       code: ['python/sglang/srt/layers/attention/flashattention_backend.py', 2463, 2469],
       view: V(-4.6, -5.0, 15.4, 3.6),
       state: { pool: true, kb: 0, layer: L0, br: true, pre: true, round: '回看：轮 11 · 前向 BC·P', banner: '回看：轮 11 的 BC·P（不是 BC·D1）', fn: ['FA3 后端 · forward_extend', '轮 11 · 先写再读'],
@@ -763,14 +770,14 @@ export function deep(K, opts) {
         vars: [['out_cache_loc', '[18, 19, 20, 21]', 'hot'], ['req_pool_indices', '[3, 4]', ''], ['cache_seqlens', '[10, 10]', '']] },
       notes: [
         { at: slotAt(19), title: '刚写的 18–21', text: '这次 prefill 的 4 个新 token（B、C 各 2 个）。槽 22、23 那时还没写（虚线）。' },
-        { at: cB(9), title: '10 格，2 个查询', text: 'B 的位置 0–9；查询是位置 8、9。cu_seqlens_q = [0, 2, 4] 告诉内核每条几个查询（flashattention_backend.py:1669-1674）。' },
+        { at: cB(9), title: '10 格，2 个查询', text: 'B 读位置 0–9；这次 B 有 2 个查询（位置 8、9），因果遮罩让位置 8 只看 0–8【外部】。' },
       ] },
   ];
 
   return {
     group, size: [SW, SD], height: 1.6,
     title: '一层：先写槽，再按表读',
-    intro: '轮 12 发射的前向 BC·D1 里，B、C 各带 1 个新 token 过 Qwen3 的一层解码层（前面的轮次把 B、C 的 prompt 算完了，这一层的输出最后交给采样）。看三件事：张量的形状怎么变（左边）；这个 token 的 K/V 写进哪个槽；注意力按哪张表、从哪些槽读历史 K/V——B 的前 8 个槽是 A 当初写的。以 B 为主，C 是同批的另一条，最后再看。本场景另有约定：格子的淡底色 = 那份 K/V 是谁算的（A 玫红、B 紫、C 棕），括注上写着字母。',
+    intro: '轮 12 发射的前向 BC·D1 里，B、C 各带 1 个新 token 过 Qwen3 的一层（前向 = GPU 上跑一次模型；A·P 是 A 的 prefill，BC·D1 是 B、C 同批的第 1 次 decode）。看这个 token 的 K/V 写进哪个槽、注意力按哪张表从哪些槽读历史，B 的前 8 个槽是 A 当初写的。以 B 为主、C 最后看；格子的淡底色 = 那份 K/V 是谁算的（A 玫红、B 紫、C 棕）。',
     steps, set,
   };
 }

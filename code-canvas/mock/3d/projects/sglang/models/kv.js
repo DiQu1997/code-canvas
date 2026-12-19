@@ -226,7 +226,7 @@ export default function kv(K, { w, d, color, label, sub, threads }) {
     { at: [hx, QY + CH, hz],
       title: '从头部拿槽',
       text: '要 n 个槽就从队首切走 n 个，剩下的还是原来的先后。',
-      ref: ['python/sglang/srt/mem_cache/allocator/token.py', 54, 63] },
+      ref: ['python/sglang/srt/mem_cache/allocator/token.py', 61, 63] },
     { at: [EX - 0.05, QY + 0.06, ZB],
       title: '还到队尾',
       text: '还回的槽号接在队尾，所以用过一阵后队列是乱序的，如 32, 11, 12…',
@@ -312,6 +312,11 @@ export function deep(K, opts) {
       }
     };
     side(w, true, -d / 2); side(w, true, d / 2); side(d, false, -w / 2); side(d, false, w / 2);
+    return noShadow(g);
+  }
+  function solidRect(w, d, col, t = 0.05) {
+    const g = new THREE.Group();
+    for (const [bw, bd, x, z] of [[w, t, 0, -d / 2], [w, t, 0, d / 2], [t, d, -w / 2, 0], [t, d, w / 2, 0]]) g.add(K.at(K.box(bw, 0.03, bd, col, 0.01, { edges: false }), x, 0, z));
     return noShadow(g);
   }
   function plate(lines, w, d, col, o = {}) {
@@ -478,14 +483,14 @@ export function deep(K, opts) {
     for (const [a, b] of s.br || []) {
       for (let r = Math.floor(a / 11); r <= Math.floor(b / 11); r++) {
         const s0 = Math.max(a, r * 11), s1 = Math.min(b, r * 11 + 10), x0 = KX(s0) - KW / 2 - 0.06, x1 = KX(s1) + KW / 2 + 0.06;
-        W(`brf|${s0}|${s1}`, () => dashRect(x1 - x0, KD + 0.14, INK, 0.07), [(x0 + x1) / 2, KH + 0.1, KZ(s0)]);
+        W(`brf|${s0}|${s1}`, () => solidRect(x1 - x0, KD + 0.14, INK, 0.07), [(x0 + x1) / 2, KH + 0.1, KZ(s0)]);
       }
     }
-    if (s.brText) W(`brt|${s.brText.join('|')}`, () => plate(s.brText, CARDW, LINE * s.brText.length + 0.12, LGREY, { h: 0.05, dash: INK }), [CARDX, FT, 2.55 + (LINE * s.brText.length + 0.12) / 2]);
+    if (s.brText) W(`brt|${s.brText.join('|')}`, () => { const g = plate(s.brText, CARDW, LINE * s.brText.length + 0.12, LGREY, { h: 0.05 }); g.add(K.at(solidRect(CARDW - 0.06, LINE * s.brText.length + 0.06, INK, 0.07), 0, 0.055, 0)); return g; }, [CARDX, FT, 2.55 + (LINE * s.brText.length + 0.12) / 2]);
     // 两级寻址的指示器
     if (s.row) W(`arow|${s.row[0]}`, () => tag(`row = ${s.row[0]}`), [ROWX, FT, RZ(s.row[0])], s.row[1] ? HOT : GREY);
     if (s.pos) W(`apos|${s.pos[0]}`, () => postTag(`pos = ${s.pos[0]}`, 0, -0.3), [CX(s.pos[0]), FT, RZ(4) + CD / 2 + 0.02], s.pos[1] ? HOT : GREY);
-    if (s.slot) W(`aslot|${s.slot[0]}`, () => postTag(`slot = ${s.slot[0]}`, 0, 0.3), [KX(s.slot[0]), FT, KZ(s.slot[0]) - KD / 2 - 0.02], s.slot[1] ? HOT : GREY);
+    if (s.slot) W(`aslot|${s.slot[0]}`, () => postTag(`槽 = ${s.slot[0]}`, 0, 0.3), [KX(s.slot[0]), FT, KZ(s.slot[0]) - KD / 2 - 0.02], s.slot[1] ? HOT : GREY);
     for (const [r, p, sl, c, hgt] of s.wires || []) {
       // 线从格子的左前角升起、贴着低处往前走，再拐到槽的左后角落下：不压住格里的数
       const H = hgt ?? 0.5, x0 = CX(p) - CW / 2 + 0.09, z0 = RZ(r) + CD / 2 - 0.09, zK = KZ(sl) - KD / 2 - 0.3, xs = KX(sl) - KW / 2 + 0.14, zs = KZ(sl) - KD / 2 + 0.14;
@@ -575,7 +580,7 @@ export function deep(K, opts) {
 
   const steps = [
     { title: '开机：三样东西',
-      text: '这一步只认位置。后排是空闲槽队列：槽 = 显存里存一个 token 的 K/V 的位置，源码里叫 page，所以空闲槽队列叫 free_pages。中间是 req_to_token 表，一条请求占一行。前排是 KV 池本身。【假设】池子 32 个槽，所以开机时队列是 1、2、…、32。',
+      text: '这一步只认位置。后排是空闲槽队列：槽是显存里存一个 token 的 K/V 的位置，源码里叫 page，所以这个队列叫 free_pages。中间是 req_to_token 表，一条请求占一行。前排是 KV 池本身。【假设】池子 32 个槽，开机时队列是 1、2、…、32。',
       code: ['python/sglang/srt/mem_cache/allocator/token.py', 43, 46],
       view: ALL,
       state: { ...BOOT },
@@ -585,27 +590,27 @@ export function deep(K, opts) {
         { at: kvAt(20), title: 'KV 池', text: '一格一个槽，槽号和队列里的牌一一对应。' },
       ] },
     { title: 'req_to_token 和空闲行',
-      text: 'req_to_token 是 GPU 上的一张整数表，开机全是 0。【假设】可用 4 行，代码另外多建一个行 0。哪些行空着记在 Python 列表 free_slots 里：[1, 2, 3, 4]，行 0 不在里面，所以不会分给真请求。注意：代码里的 slot 是我们说的行，page 是我们说的槽——free_slots 是空闲行，free_pages 是空闲槽。',
+      text: 'req_to_token 是 GPU 上的一张整数表，开机全是 0。【假设】可用 4 行，代码另外多建一个占位的行 0。空着的行记在 Python 列表 free_slots 里：[1, 2, 3, 4]，行 0 不在里面。注意源码的叫法和我们相反（右上的对照牌）：slot 是我们说的行，page 是我们说的槽。',
       code: ['python/sglang/srt/mem_cache/memory_pool.py', 528, 536],
-      view: V_SHELF,
-      state: { ...BOOT, shelf: SH0 },
+      view: V(-12.2, -5.8, 9.0, 1.1),
+      state: { ...BOOT, shelf: SH0, note: { t: ['我们叫 → 源码叫 → 空闲的记在', '行 → slot → free_slots', '槽 → page → free_pages'], x: 5.4, z: -1.15, w: 6.4 } },
       notes: [
-        { at: rlAt(0), title: '行 0：占位', text: '源码注释（第 528-529 行）：回放录好的 CUDA graph 时要把批凑到录过的大小，凑数的假请求默认用行 0，读写落在这里不伤人。' },
+        { at: rlAt(0), title: '行 0：占位', text: '源码注释（第 528-529 行）：decode 回放开机时录好的 CUDA graph，批里条数凑不到录过的大小时，补几条假请求凑数；它们默认用行 0，读写落在这里不伤人。' },
         { at: shelfAt(1), title: 'free_slots = [1, 2, 3, 4]', text: '空闲行号。拿行、还行都在右端（"尾"）。' },
-        { at: [OWX, FT + 0.1, RZ(3)], title: '行首小牌', text: '这一行此刻归哪条请求，印字母 A / B / C、涂它的颜色。现在都空着。' },
+        { at: [5.4, FT + 0.1, -1.15], title: '叫法对照', text: 'page_size = 1 时一页就是一个槽。下面凡是代码里出现 slot / page，都照这张牌换算。' },
       ] },
     { title: 'KV 池：33 个槽 × 28 层',
-      text: '每一层各有一块 k_buffer（存 K）和一块 v_buffer（存 V），第一维是槽：rows = 32 + page_size = 33，多出来的是占位的槽 0。page_size 是一页装几个 token，默认是 1【默认：H100 上用 FA3（FlashAttention 3）做注意力时】，所以一页就是一个槽——准入场景里"每条请求一页余量"的页就是它。Qwen3-0.6B 有 28 层【外部】，28 块这样的表叠着；画面只画第 l 层的 k_buffer。',
+      text: '每一层各有一块 k_buffer（存 K）和一块 v_buffer（存 V），第一维是槽（代码里叫 rows，指槽数，不是表的行）：32 + page_size = 33，多出来的是占位的槽 0。page_size 是一页装几个 token，默认 1，所以本演示里一页就是一个槽。Qwen3-0.6B 有 28 层【外部】，画面只画第 l 层的 k_buffer。',
       code: ['python/sglang/srt/mem_cache/memory_pool.py', 2973, 2977],
       view: V(-12.1, 2.2, 7.0, 7.1),
       state: { ...BOOT },
       notes: [
         { at: kvAt(0), title: '槽 0：占位', text: '不进空闲队列（token.py:43 注释）：补齐出来的假 token 把 K/V 写到槽 0，不会弄脏真请求的槽。' },
         { at: [kx1 + 0.55, FT + 0.2, kz1 + 0.5], title: '28 层叠着', text: '同一个槽号在每一层指同一个 token。Qwen3-0.6B 用 bf16 存（每个数 2 字节）：一个 token 每层 K+V = 8 个头 × 128 维 × 2 × 2 字节 = 4 KiB，28 层约 112 KiB【推断：按形状算】。' },
-        { at: kvAt(14), title: 'page_size = 1', text: '一个槽装一个 token（arg_groups/overrides.py:1831-1832）。大于 1 时一次拿一整页、几个 token 挨着放，本演示不涉及。' },
+        { at: kvAt(14), title: 'page_size = 1', text: '一个槽装一个 token（arg_groups/overrides.py:1831-1832；H100 上用 FA3 做注意力时的默认）。准入场景里"每条请求一页余量"的页就是它。' },
       ] },
     { title: '轮 1：A 拿一行',
-      text: '轮 1，A 被准入后，alloc_for_extend 先给它拿一行：alloc_rows(1) 从 free_slots（空闲行；代码里的 slot 就是行）的尾部切下最后 1 个 → [4]，所以 A 在行 4。为什么从尾部拿？源码注释说：从尾部弹只动被拿走的几个，从头部弹要把整个列表往前挪（第 580-581 行）。',
+      text: '轮 1，A 被准入后，alloc_for_extend 先给它拿一行：从 free_slots（空闲行）的尾部切下最后 1 个 → [4]，所以 A 在行 4。为什么从尾部拿：源码注释说，从尾部弹只动被拿走的几个，从头部弹要把整个列表往前挪（第 580-581 行）。',
       code: ['python/sglang/srt/mem_cache/memory_pool.py', 580, 583],
       view: V_SHELF,
       state: { ...BOOT, fn: fnA1, shelf: [1, 2, 3], own: { 4: 'A' }, rowHot: [4], rpi: ['[4]', 1] },
@@ -615,7 +620,7 @@ export function deep(K, opts) {
         { at: [0.2, FT + 0.12, TZ], title: 'req_pool_indices = [4]', text: '这一批每条请求拿到的行号；后面写表、读表都靠它。' },
       ] },
     { title: 'A 拿 10 个槽：从头部切',
-      text: 'A 的前缀命中 0，10 个提示 token 都要算，要 10 个新槽。分配器先看够不够（要 10、有 32，第 58 行），再从 free_pages（空闲槽；代码里的 page 就是槽）头部切下前 10 个 [1..10]，这就是 out_cache_loc：这一批每个新 token 一个槽。队列剩 [11..32]，先后不变。',
+      text: 'A 命中 0 个，10 个提示 token 都要算，要 10 个新槽。分配器先看够不够（要 10、有 32，第 58 行），再从 free_pages（空闲槽）头部切下前 10 个 [1..10]：这就是 out_cache_loc，这一批每个新 token 一个槽。队列剩 [11..32]，先后不变。',
       code: ['python/sglang/srt/mem_cache/allocator/token.py', 58, 63],
       view: V_Q,
       state: { ...BOOT, ...A1, tray: RG(1, 10), trayMode: 'hot' },
@@ -624,7 +629,7 @@ export function deep(K, opts) {
         { at: chipAt(0), title: '新的头部是 11', text: 'free_pages = free_pages[10:]（第 62 行）。' },
       ] },
     { title: '写行 4：位置 0–9 ← 槽 1–10',
-      text: '把槽号写进 A 那一行：A 没有可抄的前缀，只写新算的这段——req_to_token[4, 0:10] = out_cache_loc。从此"A 位置 p 的 K/V 在哪个槽"，查行 4 第 p 格就知道。画的是 CPU 写法；H100 上走同语义的 triton 内核（同文件第 99-127 行）。',
+      text: '把槽号写进 A 那一行：A 没有可抄的前缀，只写新算的这段，req_to_token[4, 0:10] = out_cache_loc。从此"A 位置 p 的 K/V 在哪个槽"，查行 4 第 p 格就知道。代码框里是不支持 triton 时逐条请求的写法，好读；H100 上由 GPU 上的一段内核程序（同文件第 99–127 行）一次做完同样的事。',
       code: ['python/sglang/srt/mem_cache/allocation.py', 141, 145],
       view: V_W,
       state: { ...BOOT, ...A1, tray: RG(1, 10), trayMode: 'gold', t: { 4: RG(1, 10) }, hot: RA(0, 9) },
@@ -633,7 +638,7 @@ export function deep(K, opts) {
         { at: trayAt(7), title: '金 = 已定的值', text: '这一批拿到的槽号，写表时照抄。' },
       ] },
     { title: 'A·P：K/V 写进槽 1–10',
-      text: 'A·P 是 A 的 prefill 那次前向（记法：A·P = A 的 prefill，A·D1 = A 的第 1 次 decode；BC·P、BC·D6 是 B、C 同批的那几次）。它在轮 1 发射给 GPU，调度器不等它算完。GPU 上每一层算出这 10 个 token 的 K、V，按 out_cache_loc 写进本层的槽 1–10（代码里的 loc）；28 层各写一次，槽号都一样。中间第 3482-3485 行那支本演示不走。',
+      text: 'A·P 是 A 的 prefill 那次前向（记法：A·P = A 的 prefill，A·D1 = A 的第 1 次 decode；BC·P、BC·D6 是 B、C 同批的那几次）。它在轮 1 发射给 GPU，调度器不等它算完。GPU 上每一层算出这 10 个 token 的 K、V，按 out_cache_loc 写进本层的槽 1–10（代码里的 loc；中间 _kv_fused 那几行本演示不走）；28 层槽号都一样。',
       code: ['python/sglang/srt/mem_cache/memory_pool.py', 3481, 3491],
       view: V_KV,
       state: { ...BOOT, ...A1, fn: fnAP, gpu: true, t: { 4: RG(1, 10) }, kv: KV_A10, kvHot: RG(1, 10),
@@ -643,7 +648,7 @@ export function deep(K, opts) {
         { at: at(CARDX, cardZ(2)), title: '写的时候不查表', text: '直接按这批拿到的槽号写；读的时候才查表（下两步）。' },
       ] },
     { title: '两级寻址①：查表得槽 6',
-      text: '同一次 A·P 里，第 l 层算注意力要读回 A 位置 5 的 K。注意力内核 FA3（FlashAttention 3，H100 上默认用它，代码不在本仓库）拿到的不是槽号，而是 page_table = req_to_token[[4], :10]：A 那一行的前 10 格（max_seq_len_k = 这一批里最长那条的长度，这里是 10）。第一级：行 4、位置 5 → req_to_token[4, 5] = 6。',
+      text: '同一次 A·P 里，第 l 层算注意力要读回 A 位置 5 的 K。注意力内核 FA3（FlashAttention 3，H100 上默认用它）拿到的不是槽号，而是 page_table：就是把 A 那一行的前 10 格切出来交给它。第一级：行 4、位置 5 → req_to_token[4, 5] = 6。',
       code: ['python/sglang/srt/layers/attention/flashattention_backend.py', 1646, 1648],
       view: V(-12.2, -4.7, 3.2, 2.9),
       state: { ...BOOT, ...A1, fn: fnAP, gpu: true, t: { 4: RG(1, 10) }, kv: KV_A10, row: [4, 1], pos: [5, 1], hot: [[4, 5]],
@@ -651,38 +656,39 @@ export function deep(K, opts) {
       notes: [
         { at: [ROWX, FT + 0.12, RZ(4)], title: 'row = 4', text: 'A 的行号（req_pool_indices 里的那个数）。' },
         { at: [CX(5), FT + 0.12, RZ(4) + CD / 2 + 0.02 + 0.37 + TD / 2], title: 'pos = 5', text: 'A 序列里的位置 5（token 576，" The"）。' },
-        { at: cellAt(4, 5), title: '这一格印着 6', text: '槽号。第一级寻址到此为止。' },
+        { at: cellAt(4, 5), title: '这一格印着 6', text: '槽号。第一级寻址到此为止。代码里的 max_seq_len_k = 这一批里最长那条的长度，这里是 10。' },
       ] },
     { title: '两级寻址②：取 k_buffer[l][6]',
-      text: '第二级：槽 6 → 本层 k_buffer 的第 6 格，A·P 刚写进去的 A 位置 5 的 K 就在那里。这一级在 FA3 内核里做：把整块 k_cache 和 page_table 一起交给它，它按表去取【外部：flash-attn 的分页 KV 读法】。为什么不给每条请求一段连续显存？源码没直说【推断】：槽可以零散地拿、零散地还；借前缀时只要把槽号抄进自己那一行，K/V 一个字节都不用搬（后面 B、C 那段会看到）。',
+      text: '第二级：槽 6 → 本层 k_buffer 的第 6 格，A·P 刚写进去的 A 位置 5 的 K 就在那里。这一级在 FA3 内核里做：整块 k_cache 和 page_table 一起交给它，它按表去取【外部】。名牌"槽 = 6"指的是 KV 池里的槽号。',
       code: ['python/sglang/srt/layers/attention/flashattention_backend.py', 2463, 2467],
       view: V(-9.8, -0.4, 6.0, 6.3),
       state: { ...BOOT, ...A1, fn: fnAP, gpu: true, t: { 4: RG(1, 10) }, kv: KV_A10, kvHot: [6], row: [4], pos: [5], slot: [6, 1], trail: [[4, 5]], wires: [[4, 5, 6, HOT]] },
       notes: [
-        { at: kvAt(6), title: 'k_buffer[l][6]', text: 'A 位置 5 的 K。v_buffer[l][6] 里是它的 V，同一个槽号。' },
+        { at: kvAt(6), title: 'k_buffer[l][6]', text: 'A 位置 5 的 K。v_buffer[l][6] 里是它的 V，同一个槽号。为什么不给每条请求一段连续显存？源码没直说【推断】：槽可以零散地拿、零散地还；借前缀时只要抄槽号，K/V 不用搬。' },
         { at: [(CX(5) + KX(6)) / 2 - 0.4, 1.35, (RZ(4) + KZ(6)) / 2], title: '行、位置 → 槽 → K/V', text: '两级：表把"第几条请求的第几个位置"翻译成槽号，槽号再指到每一层的显存。' },
       ] },
     { title: '轮 2：decode 拿 1 个槽',
-      text: '轮 2，A 进入 decode：每轮只算 1 个新 token，所以只要 1 个槽。page_size = 1 时 alloc_for_decode 走第 785 行 alloc_token_slots(bs × 1)，批里只有 A，bs = 1。照样从头部切 → [11]，队列剩 [12..32]。',
+      text: '轮 2，A 进入 decode：每轮只算 1 个新 token，只要 1 个槽。page_size = 1 时走第 785 行 alloc_token_slots(bs × 1)，批里只有 A，bs = 1。照样从头部切 → [11]，队列剩 [12..32]。',
       code: ['python/sglang/srt/mem_cache/allocation.py', 783, 785],
       view: V_Q,
       state: { ...BOOT, ...A1, fn: fnA2, q: RG(12, 32), tray: [11], trayMode: 'hot', t: { 4: RG(1, 10) }, kv: KV_A10 },
       notes: [
         { at: trayAt(0), title: 'out_cache_loc = [11]', text: 'bs = 1（批里一条），每条 1 个 token。' },
         { at: chipAt(0), title: '头部变成 12', text: '一次只切走一个。' },
+        { at: at(FNX, TZ), title: '提示这时进树', text: '同一轮后半段处理 A·P 的结果时，A 的 10 个提示 token 进了前缀树：树接手槽 1–10（见"前缀树"零件）。' },
       ] },
     { title: '写进第 10 格',
-      text: 'decode 写表只写一格：写在这条请求"现在的长度" seq_lens = 10 那一格（新 token 还没算进长度），所以 req_to_token[4, 10] = 11。位置 10 放的是 A 的第 1 个输出 12095（" Paris"）【假设：示例输出，真实模型没跑过】；轮 2 发射的 A·D1 会把它的 K/V 写进槽 11。',
+      text: 'decode 写表只写一格：写在这条请求"现在的长度" seq_lens = 10 那一格（新 token 还没算进长度），所以 req_to_token[4, 10] = 11。位置 10 放的是 A 的第 1 个输出 12095（" Paris"）【假设：真实模型没跑过】；轮 2 发射的 A·D1 会把它的 K/V 写进槽 11。',
       code: ['python/sglang/srt/mem_cache/allocation.py', 822, 826],
       view: V_W,
       state: { ...BOOT, ...A1, fn: fnA2, q: RG(12, 32), tray: [11], trayMode: 'gold', t: { 4: RG(1, 11) }, hot: [[4, 10]], kv: KV_A10,
-        vd: { t: ['req_to_token[4, 10] = 11'], x: -2.3, z: TZ - 0.15, w: 4.6 } },
+        vd: { t: ['req_to_token[4, 10] = 11'], x: -1.0, z: RZ(2) + 0.47, w: 4.6 } },
       notes: [
         { at: cellAt(4, 10), title: '位置 10 → 槽 11', text: '位置 10 是 A 的第 1 个输出（" Paris"）。' },
-        { at: at(-2.3, TZ - 0.15), title: '写在长度那一格', text: 'locs = seq_lens = [10]：长度 10 = 位置 0–9 已占，新 token 就是位置 10。' },
+        { at: at(-1.0, RZ(2) + 0.47), title: '写在长度那一格', text: 'locs = seq_lens = [10]：长度 10 = 位置 0–9 已占，新 token 就是位置 10。' },
       ] },
     { title: '轮 3–8：照此类推',
-      text: '之后每轮一样：从头部拿 1 个槽、写到下一格，GPU 再把 K/V 写进去。轮 3 拿 12 → 位置 11 … 轮 8 拿 17 → 位置 16，行 4 = [1..17]。A 一共 8 个输出，但第 8 个是最后一次前向 A·D7 算出来的，之后不再前向，没有 K/V、不占槽：所以 A 只占 10 + 7 = 17 格。',
+      text: '之后每轮一样：从头部拿 1 个槽、写到下一格。轮 3 拿 12 → 位置 11 … 轮 8 拿 17 → 位置 16，行 4 = [1..17]。A 一共 8 个输出，但第 8 个是最后一次前向 A·D7 算出来的，之后不再前向，没有 K/V、不占槽：A 只占 10 + 7 = 17 格。',
       code: ['python/sglang/srt/mem_cache/allocation.py', 783, 785],
       view: V_ROWS,
       state: { ...A8, hot: RA(11, 16), trail: [[4, 10]],
@@ -692,18 +698,18 @@ export function deep(K, opts) {
         { at: at(CARDX, 2.0), title: '17 而不是 18', text: '10 个提示 + 7 个有 K/V 的输出。第 8 个输出只是被采样出来，没有再算它的 K/V。' },
       ] },
     { title: '轮 9：A 结束，槽一个不还',
-      text: 'A 结束。提示的 10 个 token 早在轮 2 就进了前缀树（树接手了槽 1–10）；这次 release_kv_cache 先 checkpoint（第 486 行），把 7 个输出（槽 11–17）也插进树，树接手的长度 cache_protected_len 从 10 记到 17。再 free_kv_row 只还"这条请求占了、树没接手"的那段：A 一共占 17 个（owned_kv_len = 17），要还的 [17, 17) 是空的——一个槽都不还。中间第 487-494 行本演示不走。',
-      code: ['python/sglang/srt/mem_cache/common.py', 486, 500],
+      text: 'A 在轮 9 结束（轮 10 空转）。提示的 10 个 token 轮 2 就进了前缀树；这次先把 7 个输出（槽 11–17）也插进树（第 486 行），树接手的从 10 个变成 17 个。然后这几行只还"A 占了、树没接手"的那段：要还的 = A 占的 17 − 树接手的 17 = 0，一个槽都不还。',
+      code: ['python/sglang/srt/mem_cache/common.py', 495, 500],
       view: V_KV,
-      state: { ...A8, fn: fnA9, br: [[1, 17]], brText: ['虚线框 = 归前缀树保管', '1–10 轮 2 进树', '11–17 这次进树'],
-        vd: { t: ['树接手 17 个（原 10 个）', 'A 占了 17 个', '要还 [17, 17)：0 个'], x: CARDX, z: cardZ(3, 5.5), w: CARDW } },
+      state: { ...A8, fn: fnA9, br: [[1, 17]], brText: ['黑框 = 归前缀树保管', '1–10 轮 2 进树', '11–17 这次进树'],
+        vd: { t: ['树接手 17 个（原 10 个）', 'A 占了 17 个', '要还 17 − 17 = 0 个'], x: CARDX, z: cardZ(3, 5.5), w: CARDW } },
       notes: [
         { at: [KX(8), KH + 0.12, KZ(8) - KD / 2 - 0.05], title: '归树保管', text: '插树时 protect_prefix(17)（unified_radix_cache.py:2078）。槽 1–17 什么时候还，由前缀树的逐出决定（见"锁与逐出"零件）。' },
-        { at: at(CARDX, cardZ(3, 5.5)), title: '只还树没接手的那段', text: '第 495 行注释：保护着的前缀不归这条请求还。范围 = [cache_protected_len, owned_kv_len) = [17, 17)。' },
+        { at: at(CARDX, cardZ(3, 5.5)), title: '只还树没接手的那段', text: '第 495 行注释：保护着的前缀不归这条请求还。代码里树接手的长度叫 cache_protected_len，A 占的叫 owned_kv_len，要还的范围 [17, 17) 是空的。' },
       ] },
     { title: '行 4 还回尾部',
-      text: '接着 release_row → free_rows([4])：把 4 接回 free_slots（空闲行）的尾部，又是 [1, 2, 3, 4]（中间第 592-594 行本演示不走）。表里行 4 的数不清零，成了没人读的旧值：下一个拿到行 4 的请求会逐格覆盖；没覆盖到的读不到——注意力只读到这条请求的长度为止【外部：FA3 按 cache_seqlens 截】。',
-      code: ['python/sglang/srt/mem_cache/memory_pool.py', 589, 595],
+      text: '接着把行 4 接回 free_slots（空闲行）的尾部，又是 [1, 2, 3, 4]。表里行 4 的数不清零，成了没人读的旧值：下一个拿到行 4 的请求会逐格覆盖；没覆盖到的读不到——注意力只读到这条请求的长度为止【外部】。',
+      code: ['python/sglang/srt/mem_cache/memory_pool.py', 595, 595],
       view: V_SHELF,
       state: { ...A8, fn: fnA9, own: {}, t: {}, stale: STALE4, shelf: SH0, shelfHot: [4] },
       notes: [
@@ -711,7 +717,7 @@ export function deep(K, opts) {
         { at: cellAt(4, 3), title: '半透明 = 旧值', text: '数还在表里，但行 4 已经不归任何请求。' },
       ] },
     { title: '轮 11：B、C 一次拿两行',
-      text: '轮 11，B、C 同批 prefill。alloc_rows(2) 从 free_slots 尾部切下最后 2 个 → [3, 4]，再按批里的顺序分：B（在前）得行 3，C 得行 4，剩 [1, 2]。A 用过的行 4 又给了 C，但 C 没有继承 A 的任何东西：行号只是空出来的位置。',
+      text: '轮 11，B、C 同批 prefill。从 free_slots 尾部切下最后 2 个 → [3, 4]，按批里的顺序分：B（在前）得行 3，C 得行 4，剩 [1, 2]。A 用过的行 4 又给了 C，但 C 没有继承 A 的任何东西：行号只是空出来的位置。',
       code: ['python/sglang/srt/mem_cache/memory_pool.py', 562, 570],
       view: V_SHELF,
       state: { ...A8, ...B1, q: RG(18, 32), shelf: [1, 2], rowHot: [3, 4], rpi: ['[3, 4]', 1], t: {} },
@@ -721,7 +727,7 @@ export function deep(K, opts) {
         { at: [0.2, FT + 0.12, TZ], title: 'req_pool_indices = [3, 4]', text: '这一批两条请求各自的行号。' },
       ] },
     { title: '拿 4 个槽：[18..21]',
-      text: 'B、C 各命中 8 个（前缀树里有 A 留下的前 8 个），各要算 2 个（位置 8、9），一共要 4 个新槽。take_tokens 先 make_room(4)：空闲 15 个，够，不逐出；再 alloc(4) 从头部切 → [18, 19, 20, 21]，队列剩 [22..32]。',
+      text: 'B、C 各命中前缀树里 A 留下的前 8 个，各要算 2 个（位置 8、9），一共要 4 个新槽。先 make_room(4)：空闲 15 个，够，不逐出；再 alloc(4) 从头部切 → [18, 19, 20, 21]，队列剩 [22..32]。',
       code: ['python/sglang/srt/mem_cache/static_kv_storage.py', 286, 287],
       view: V_Q,
       state: { ...A8, ...B1, q: RG(22, 32), tray: RG(18, 21), trayMode: 'hot', t: {} },
@@ -730,7 +736,7 @@ export function deep(K, opts) {
         { at: chipAt(0), title: 'make_room(4)', text: '空闲 15 ≥ 4，前缀树一个都不用逐出。' },
       ] },
     { title: '写两行：前 8 格抄同样的槽号',
-      text: '写表分两段。前缀段：树把 B、C 命中的那条路径上的槽号拼出来（unified_radix_cache.py:6240-6247），都是 [1..8]，抄进行 3、行 4 的前 8 格——两行指向同一批槽。新算段：行 3 的位置 8、9 ← 18、19，行 4 的 ← 20、21。（H100 上这一步由一个 triton 内核把两段一次写完，逻辑相同；代码框里是源码里同一件事的逐条写法，好读。）',
+      text: '写表分两段（同一段代码，逐条请求的写法）。前缀段：树把 B、C 命中的那段前缀上的槽号拼出来，都是 [1..8]，抄进行 3、行 4 的前 8 格——两行指向同一批槽。新算段：行 3 的位置 8、9 ← 18、19，行 4 的 ← 20、21。',
       code: ['python/sglang/srt/mem_cache/allocation.py', 136, 145],
       view: V(-12.2, -5.8, 9.0, 1.1),
       state: { ...A8, ...B1, q: RG(22, 32), tray: RG(18, 21), trayMode: 'gold', t: BC(10), hot: [...RA(0, 9, 3), ...RA(0, 9, 4)] },
@@ -740,7 +746,7 @@ export function deep(K, opts) {
         { at: cellAt(4, 13), title: '旧值', text: 'A 留在行 4 位置 10–16 的槽号 11–17。C 的长度只到 10，读不到；之后 C 每轮写一格，逐格盖掉。' },
       ] },
     { title: '两行指向同一批槽',
-      text: 'BC·P 发射后，GPU 先把 B、C 位置 8、9 的 K/V 写进槽 18–21，再算注意力、按表读：第 l 层要 B 位置 5 的 K → req_to_token[3, 5] = 6 → k_buffer[l][6]；C 位置 5 也查到 6。槽 6 里是 A·P（轮 1 发射的那次前向）算的那份 K/V，三条请求读同一份。借前缀就是抄槽号，K/V 不复制、不搬家。',
+      text: 'BC·P 发射后，GPU 先把 B、C 位置 8、9 的 K/V 写进槽 18–21，再按表读：第 l 层要 B 位置 5 的 K → req_to_token[3, 5] = 6 → k_buffer[l][6]；C 位置 5 也查到 6。槽 6 里是 A·P 算的那份，三条请求读同一份。借前缀就是抄槽号，K/V 不复制、不搬家。',
       code: ['python/sglang/srt/layers/attention/flashattention_backend.py', 1646, 1648],
       view: V(-9.8, -1.4, 6.8, 6.3),
       state: { ...A8, ...B1, q: RG(22, 32), fn: fnBP, gpu: true, t: BC(10), kv: kvBC(10), kvHot: [6], hot: [[3, 5], [4, 5]], br: [[1, 8]],
@@ -751,7 +757,7 @@ export function deep(K, opts) {
         { at: cellAt(3, 7), title: 'page_table', text: '= req_to_token[[3, 4], :10]，两行一起交给 FA3。' },
       ] },
     { title: '轮 12：一次拿 2 个',
-      text: 'decode 批里有两条，alloc(2) 从头部切 → [22, 23]，按批里的顺序 B 拿 22、C 拿 23；写表：req_to_token[3, 10] = 22、req_to_token[4, 10] = 23（两条现在的长度都是 10）。C 这一格盖掉了 A 留下的旧值 11。',
+      text: 'decode 批里有两条，alloc(2) 从头部切 → [22, 23]，B 拿 22、C 拿 23；写表：req_to_token[3, 10] = 22、req_to_token[4, 10] = 23（两条现在的长度都是 10）。C 这一格盖掉了 A 留下的旧值 11。',
       code: ['python/sglang/srt/mem_cache/allocation.py', 822, 826],
       view: V(-12.2, -8.2, 3.5, 1.1),
       state: { ...A8, ...B1, fn: ['alloc_for_decode(B、C)', '轮 12 · 排 BC·D1'], q: RG(24, 32), tray: [22, 23], trayMode: 'gold', t: BC(11), kv: kvBC(10), hot: [[3, 10], [4, 10]] },
@@ -770,27 +776,27 @@ export function deep(K, opts) {
         { at: at(CARDX, 2.0), title: '只剩 [32]', text: '队列里的头和尾是同一张牌。下一轮要 2 个。' },
       ] },
     { title: '轮 17：空闲不够，先逐出',
-      text: '轮 17 排 decode 之前，调度器先问"下一步装得下吗"（check_decode_mem），这一问落到分配器这里：要 2 个，空闲只有 1 个（第 318 行），就请前缀树逐出（第 319 行）。逐多少：差 1 个；但树按叶子整片逐出。逐谁：没人锁的叶子里挑最久没用的，这时只有 A 的输出那片（槽 11–17），一片 7 个，够了。A 独有的 France is（槽 9、10）这时才变成叶子，还留着。为什么是它见"锁与逐出"零件。',
+      text: '轮 17 排 decode 之前，调度器先问"下一步装得下吗"（check_decode_mem），落到分配器这里：要 2 个、空闲只有 1 个（第 318 行），就请前缀树逐出（第 319 行）。树只从没人锁的叶子整片逐出，这时只有 A 的输出那片（槽 11–17，见右边的小树），一片 7 个，够了。',
       code: ['python/sglang/srt/mem_cache/allocator/base.py', 316, 320],
       view: V_KV,
       state: { ...A8, ...B1, fn: ['check_decode_mem()', '轮 17 · 排 BC·D6 之前'], q: [32], t: BC(15), kv: kvBC(15), kvHot: RG(11, 17), br: [[11, 17]],
-        vd: { t: ['要 2 个，空闲 1 个', '→ 逐出 A 的输出那片叶子', '槽 11–17，共 7 个'], x: CARDX, z: cardZ(3), w: CARDW } },
+        note: { t: ['前缀树此刻：', '共享前 8 个 [1–8]：B、C 锁着', '→ France is [9, 10]：有孩子', '→→ A 的输出 [11–17]：叶子', '→ B、C 各自的 [18–21]：锁着'], x: 9.3, z: cardZ(5, 2.6), w: 5.8 } },
       notes: [
         { at: kvAt(14), title: 'A 的输出那片叶子', text: '槽 11–17 = A 的位置 10–16。B、C 都没走到这里，没人锁它，又最久没用。' },
-        { at: kvAt(9), title: '槽 9、10 留着', text: 'A 独有的 France is。差的 1 个已经够了，不再逐。' },
-        { at: at(CARDX, cardZ(3)), title: '谁触发、逐多少', text: '是排 decode 前的检查触发的（scheduler.py:6007），不是分配本身；差额 = 要的 − 空闲（base_prefix_cache.py:684-687）。' },
+        { at: kvAt(9), title: '槽 9、10 留着', text: 'A 独有的 France is，下面挂着 A 的输出，不是叶子。挑谁、为什么见"锁与逐出"零件。' },
+        { at: at(9.3, cardZ(5, 2.6)), title: '谁触发、逐多少', text: '是排 decode 前的检查触发的（scheduler.py:6007），不是分配本身；差额 = 要的 2 − 空闲 1 = 1，但一片叶子整片逐出，还回 7 个。' },
       ] },
     { title: '还回的 7 个接在队尾',
-      text: '树把这 7 个槽还给分配器：free 不排序，直接拼到 free_pages（空闲槽）的尾部，队列变成 [32, 11, 12, …, 17]。槽里的旧 K/V 不擦，只是没有任何一行再指向它们。为什么不插回原位？源码没说理由；默认 need_sort = False 就是简单拼接，只有 PD 分离（prefill 和 decode 分到不同机器上跑）时才先存一边、不够时再合并排序（kv_cache_configurator.py:3496）。',
+      text: '树把这 7 个槽还给分配器：不排序，直接拼到 free_pages（空闲槽）的尾部，队列变成 [32, 11, 12, …, 17]——还回来的接在队尾，所以用过一阵后队列是乱序的。槽里的旧 K/V 不擦，只是没有任何一行再指向它们。',
       code: ['python/sglang/srt/mem_cache/allocator/token.py', 69, 73],
       view: V_Q,
       state: { ...A8, ...B1, fn: ['check_decode_mem()', '轮 17 · 排 BC·D6 之前'], q: [32, ...RG(11, 17)], qHot: RG(11, 17), t: BC(15), kv: kvAfterEvict(15) },
       notes: [
         { at: chipAt(4), title: '接在 32 后面', text: 'torch.cat((free_pages, free_index))（第 73 行）。' },
-        { at: chipAt(0), title: '32 还在头部', text: '原来剩的那一个，下一步先被拿走。' },
+        { at: chipAt(0), title: '32 还在头部', text: '原来剩的那一个，下一步先被拿走。还到队尾是默认 need_sort = False 时的行为，本演示里如此。' },
       ] },
     { title: 'alloc(2) → [32, 11]',
-      text: '这时空闲 8 个，分配本身不用再逐出。照常从头部切 2 个：[32, 11]，按批里的顺序 B 拿 32、C 拿 11——C 拿到的正是 A 的位置 10 住过的槽。队列剩 [12..17]。',
+      text: '这时空闲 8 个，分配本身不用再逐出。照常从头部切 2 个（代码里的 free_pages 就是空闲槽队列）：[32, 11]，按批里的顺序 B 拿 32、C 拿 11——C 拿到的正是 A 的位置 10 住过的槽。队列剩 [12..17]。',
       code: ['python/sglang/srt/mem_cache/allocator/token.py', 61, 63],
       view: V_Q,
       state: { ...A8, ...B1, fn: fnB7, q: RG(12, 17), tray: [32, 11], trayMode: 'hot', t: BC(15), kv: kvAfterEvict(15) },
@@ -799,7 +805,7 @@ export function deep(K, opts) {
         { at: chipAt(0), title: '剩 [12..17]', text: '6 个。' },
       ] },
     { title: '位置 15：C 住进槽 11',
-      text: '写表：req_to_token[3, 15] = 32、req_to_token[4, 15] = 11。轮 17 发射的 BC·D6（B、C 的第 6 次 decode：轮 11 发射 BC·P，轮 12 起每轮一次 decode）会把 B、C 位置 15 的 K/V 写进槽 32、11。槽 11 先装 A 的位置 10，现在装 C 的位置 15：同一个槽号先后属于两条请求，中间隔着一次逐出。',
+      text: '写表：req_to_token[3, 15] = 32、req_to_token[4, 15] = 11。轮 17 发射的 BC·D6（B、C 同批的第 6 次 decode）会把位置 15 的 K/V 写进槽 32、11。槽 11 先装 A 的位置 10，现在装 C 的位置 15：同一个槽号先后属于两条请求，中间隔着一次逐出。',
       code: ['python/sglang/srt/mem_cache/allocation.py', 822, 826],
       view: V(-9.8, -1.4, 8.4, 6.3),
       state: { ...A8, ...B1, fn: fnB7, q: RG(12, 17), t: BC(16), kv: kvAfterEvict(16), kvHot: [32, 11], hot: [[3, 15], [4, 15]] },
@@ -809,7 +815,7 @@ export function deep(K, opts) {
         { at: kvAt(32), title: 'B 拿 32', text: '队列原来剩的最后一个。' },
       ] },
     { title: '轮 18：最后一次拿槽',
-      text: '轮 18 最后一次拿槽：[12, 13] → 位置 16（B 12、C 13），队列剩 [14, 15, 16, 17]。这时行 3 = [1..8, 18, 19, 22, 24, 26, 28, 30, 32, 12]，行 4 = [1..8, 20, 21, 23, 25, 27, 29, 31, 11, 13]：一行里的槽号东一个西一个，靠表一格一格翻译。B、C 的第 8 个输出同样不再前向、不占槽。',
+      text: '轮 18 最后一次拿槽：[12, 13] → 位置 16（B 12、C 13），队列剩 [14, 15, 16, 17]。这时一行里的槽号东一个西一个，靠表一格一格翻译。B、C 的第 8 个输出同样不再前向、不占槽。',
       code: ['python/sglang/srt/mem_cache/allocation.py', 783, 785],
       view: V_ROWS,
       state: { ...A8, ...B1, fn: ['alloc_for_decode(B、C)', '轮 18 · 排 BC·D7'], q: RG(14, 17), t: BC(17), kv: kvAfterEvict(17), hot: [[3, 16], [4, 16]],
@@ -819,23 +825,23 @@ export function deep(K, opts) {
         { at: at(CARDX, 2.0), title: '剩 [14..17]', text: '到最后都没用上。' },
       ] },
     { title: '轮 19：只还行，不还槽',
-      text: 'B、C 同时结束，照 A 那次：前 10 个在轮 12 时已在树里，这次各插进 7 个输出，free_kv_row 的范围都是 [17, 17)，一个槽都不还，队列还是 [14..17]；然后先 B 后 C 各还一行，free_slots 又是 [1, 2, 3, 4]。树里 28 个槽 + 空闲 4 个 = 32。',
+      text: 'B、C 在轮 19 同时结束（轮 20 空转），照 A 那次：各把 7 个输出插进树，要还的都是 17 − 17 = 0，一个槽都不还，队列还是 [14..17]；再先 B 后 C 各还一行，free_slots 又是 [1, 2, 3, 4]。树里 28 个槽 + 空闲 4 个 = 32。',
       code: ['python/sglang/srt/mem_cache/common.py', 498, 510],
       view: V_KV,
       state: { ...A8, fn: fnB9, own: {}, q: RG(14, 17), shelf: SH0, shelfHot: [3, 4], t: {}, stale: { 3: ROW_B, 4: ROW_C }, kv: kvAfterEvict(17), br: [[1, 13], [18, 32]],
-        brText: ['虚线框 = 树里 28 个', '槽 1–13、18–32'],
+        brText: ['黑框 = 树里 28 个', '槽 1–13、18–32'],
         vd: { t: ['空闲 4 个：槽 14–17', '行 3、4 还回', 'free_slots = [1, 2, 3, 4]'], x: CARDX, z: cardZ(3, 4.75), w: CARDW } },
       notes: [
         { at: kvAt(11), title: '槽 11 现在是 C 的', text: '装着 C 的位置 15，归树保管，等下一个请求来借或被逐出。' },
         { at: kvAt(15), title: '槽 14–17 空着', text: '空闲槽一个没多。' },
-        { at: at(CARDX, cardZ(3, 4.75)), title: '28 + 4 = 32', text: '行 3、4 的数照旧留在表里，没人读。' },
+        { at: at(CARDX, cardZ(3, 4.75)), title: '28 + 4 = 32', text: '行 3、4 的数照旧留在表里，没人读。结束的请求把槽留在树里，空闲槽只会越来越少；之后要槽，不够时就靠逐出收回【推断】。' },
       ] },
   ];
 
   return {
     group, size: [SW, SD], height: 1.6,
     title: 'KV 池：拿行、拿槽、还',
-    intro: 'Scheduler 主线程每排一批，都要给新 token 找地方放 K/V：给请求在 req_to_token 表里拿一行，从空闲队列拿槽，把槽号写进这一行；读的时候反过来按表查槽。这一层从开机走到 B、C 结束（轮 1–19），看行和槽怎么拿、怎么还、怎么被几条请求共用。本场景另有约定：行首小牌和 KV 池的槽印着请求的字母、涂着它的颜色（A 玫红、B 紫、C 棕）；池子 32 个槽、表 4 行是演示用的【假设】。',
+    intro: 'Scheduler 主线程每排一批，都要给新 token 找地方放 K/V：在 req_to_token 表里拿一行，从空闲队列拿槽，把槽号写进这一行；读的时候反过来按表查槽。这一层从开机走到 B、C 结束（只给有活的轮编号：A 跑轮 1–10，在轮 9 结束、轮 10 空转；B、C 跑轮 11–20），池子 32 个槽、表 4 行是演示用的【假设】。行首小牌和槽上印着请求字母、涂它的颜色（A 玫红、B 紫、C 棕）。',
     steps, set,
   };
 }

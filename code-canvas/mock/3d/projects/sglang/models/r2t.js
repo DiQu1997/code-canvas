@@ -10,7 +10,7 @@
 //   17 列 + 后排位置刻度           每行真实宽度 row_width = 上下文长度 + decode 预留：mem_cache/allocation_sizing.py:118-124；
 //                               只画前 17 列（每条请求最多用到位置 0–16）
 //   格子里的号牌                   写表：前缀 [0:prefix_len] ← 树里的槽号，新的 [prefix_len:seq_len] ← out_cache_loc：
-//                               mem_cache/allocation.py:136-144
+//                               mem_cache/allocation.py:118-127
 //   行首身份牌                     这一行现在归哪条请求；行从空闲行表尾部拿：mem_cache/memory_pool.py:580-587
 //   墨色连接条 + 浅灰格            相邻两行同几列是同一个槽号（B、C 的前 8 格都是 A 写的槽 1–8）
 //   蓝色边框 + 浅蓝号牌            这一步刚写或正在读的格子；读时 FA3 取 req_to_token[行, :长度] 当 page_table：

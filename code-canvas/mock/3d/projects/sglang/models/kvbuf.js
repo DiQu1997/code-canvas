@@ -213,7 +213,7 @@ export default function kvbuf(K, opts) {
     { at: [cx(9), yTop, vz],
       title: '谁写的 K/V',
       text: '颜色是谁写的 K/V；槽从空闲队列头拿：A 拿 1–17，B、C 从 18 起。',
-      ref: ['python/sglang/srt/mem_cache/allocator/token.py', 54, 63] },
+      ref: ['python/sglang/srt/mem_cache/allocator/token.py', 61, 63] },
     { at: [cx(26), yTop, kz],
       title: '先写后读',
       text: '蓝框是这一步写或读的槽：每层先写新 K/V，再按 req_to_token 读。',

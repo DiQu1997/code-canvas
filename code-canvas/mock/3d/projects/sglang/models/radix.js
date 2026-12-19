@@ -341,14 +341,16 @@ export function deep(K, opts) {
   const FNC = K.shade(color, 1.65), LINEC = K.shade(color, 0.5), SHARED = GREY;
 
   // ── 尺寸
-  const SW = 25.2, SD = 13.8, FT = 0.12, PT = FT + 0.06;          // 地板；节点底板顶
-  const U = 1.1, GB = 1.5, XP0 = -9.05, XR = XP0 - 2.5;           // 一格宽；节点之间的缝；位置 0 的 x；根的 x
-  const ZW = -5.85, ZT = -3.2, ZB = 2.0, ZC = 4.2;                // 工作台 / 主道 / B 道 / C 道的中线
+  const SW = 27.0, SD = 13.8, FT = 0.12, PT = FT + 0.06;          // 地板；节点底板顶
+  const U = 1.1, GB = 1.5, G8 = 2.6, XP0 = -9.05, XR = XP0 - 2.5; // 一格宽；节点之间的缝；劈开后位置 8 前的缝（留出分叉的竖线和键牌）；位置 0 的 x；根的 x
+  const ZW = -5.85, ZT = -3.2, ZB = 2.0, ZC = 4.9;                // 工作台 / 主道 / B 道 / C 道的中线
   const ZKO = -1.82, ZBT = -0.78, ZBS = -0.12, ZLO = 0.52, ZLO2 = 1.24, ZV = 1.8;   // key 带：上方名牌行、token 行、value 行 / 位置刻度、下方两行名牌；结果牌
   const VZ0 = 2.85, VDZ = 0.86;                                    // 左前方变量：第一行的 z、行距
   const zName = (zc) => zc - 0.68, zTok = (zc) => zc, zSlot = (zc) => zc + 0.68;
   const LANE = { W: ZW, T: ZT, B: ZB, C: ZC };
-  const X = (p, g8) => XP0 + p * U + (p >= 10 ? GB : 0) + (g8 && p >= 8 ? GB : 0);
+  const X = (p, g8) => XP0 + p * U + (p >= 10 ? GB : 0) + (g8 && p >= 8 ? G8 : 0);
+  // 劈开后 N_shared 的三个孩子从同一根竖线分出去：XE = N_shared 右端，XTR = 竖线，XCH = 孩子左端，CX8 = 孩子表键牌
+  const XE = X(7) + U / 2 + 0.08, XTR = XE + 0.35, XCH = X(8, true) - U / 2 - 0.08, CX8 = (XTR + XCH) / 2 + 0.05;
   const BX = (b, g8) => (b <= 0 ? X(0, g8) - U / 2 : (X(b - 1, g8) + X(b, g8)) / 2);   // 第 b 格左边那条缝
   const SPx = ['sp1', 'sp2', 'sp3'];
 
@@ -457,13 +459,13 @@ export function deep(K, opts) {
     if (stage === 'B' || stage === 'BC') N.push({ id: 'NB', p0: 8, p1: 9, lane: 'B', name: 'N_B · B', c: COL.B, toks: by([6323, 374], 8), slots: by([18, 19], 8) });
     if (stage === 'BC') N.push({ id: 'NC', p0: 8, p1: 9, lane: 'C', name: 'N_C · C', c: COL.C, toks: by([15344, 374], 8), slots: by([20, 21], 8) });
     // 连线：[名字, 折线点, 灰牌（子边首 token）的位置, 字]
-    const zt = zTok(ZT), mid8 = BX(8, g8), mid10 = BX(10, g8);
+    const zt = zTok(ZT), mid10 = BX(10, g8);
     E.push(['root', [[XR + 0.5, zt], [X(0, g8) - U / 2, zt]], [(XR + 0.5 + X(0, g8) - U / 2) / 2, zt], 16141]);
     if (stage !== 'A') E.push(['ao', [[mid10 - GB / 2, zt], [mid10 + GB / 2, zt]], [mid10, zt], 12095]);
     if (sp) E.push(['tail', [[X(7) + U / 2, ZW + 1.0], [X(7) + U / 2, ZT - 1.0]], [X(7) + U / 2, (ZW + ZT) / 2], 9625]);
-    if (g8) E.push(['tail', [[mid8 - GB / 2, zt], [mid8 + GB / 2, zt]], [mid8, zt], 9625]);
-    if (stage === 'B' || stage === 'BC') E.push(['nb', [[mid8, zt], [mid8, zTok(ZB)], [mid8 + GB / 2, zTok(ZB)]], [mid8, zTok(ZB)], 6323]);
-    if (stage === 'BC') E.push(['nc', [[mid8, zTok(ZB)], [mid8, zTok(ZC)], [mid8 + GB / 2, zTok(ZC)]], [mid8, zTok(ZC)], 15344]);
+    if (g8) E.push(['tail', [[XE, zt], [XCH, zt]], [CX8, zt], 9625]);
+    if (stage === 'B' || stage === 'BC') E.push(['nb', [[XTR, zt], [XTR, zTok(ZB)], [XCH, zTok(ZB)]], [CX8, zTok(ZB)], 6323]);
+    if (stage === 'BC') E.push(['nc', [[XTR, zTok(ZB)], [XTR, zTok(ZC)], [XCH, zTok(ZC)]], [CX8, zTok(ZC)], 15344]);
     return { g8, N, E };
   }
 
@@ -553,13 +555,14 @@ export function deep(K, opts) {
         toks.forEach((t, p) => W(`pos${p}|${g8}`, () => noShadow(K.silk(String(p), U - 0.1, 0.68, { ink: NAME })), [X(p, g8), PT, ZBS]));
       }
     }
-    if (s.round) W(`round|${s.round}`, () => plate(s.round, 1.7, 0.6, PAPER, { h: 0.06, dash: INK }), [XR - 0.15, PT - 0.04, ZKO]);
+    if (s.round) W(`round|${s.round}`, () => plate(s.round, 1.7, 0.6, PAPER, { h: 0.06 }), [XR - 0.15, PT - 0.04, ZKO]);
     // key 带上方：key_offset（缝右）、prev_prefix_len（缝左）、n（缝左）、step（n 那条缝的右边）
     const bandTop = ZBT - 0.36, bandBot = ZBT + 0.36;
     const eTag = (key, text, b, side, z, zEnd, mv) => W(`${key}|${text}|${side}`, () => edgeTag(text, side, 0, zEnd - z), [BX(b, g8), PT - 0.04, z], mv ? HOT : GREY);
     if (s.ko) {
       const [b, name, mv] = s.ko;
-      eTag('ko', `${name} = ${b}`, b, 1, ZKO, bandBot, mv);
+      if (s.koLow) eTag('ko', `${name} = ${b}`, b, -1, ZLO, bandTop, mv);   // 树上方没地方时贴到 key 带下方、缝的左边
+      else eTag('ko', `${name} = ${b}`, b, 1, ZKO, bandBot, mv);
     }
     if (s.pp != null) eTag('pp', `prev_prefix_len = ${s.pp}`, s.pp, -1, ZKO, bandTop, false);
     if (s.n != null) eTag('n', `n = ${s.n}`, s.n, -1, ZKO, bandBot, s.nHot);
@@ -576,7 +579,8 @@ export function deep(K, opts) {
     if (s.ck) {
       const [p, mv] = s.ck, t = WHO[s.band.who][1][p];
       W(`ckf|${p}|${g8}`, () => frame(U - 0.02, 0.8, HOT, 0.07), [X(p, g8), PT + 0.08, ZBT], null);
-      W(`ck|${t}`, () => tag(`child_key = ${t}`), [Math.max(X(p, g8), XR + 0.3 + tw(`child_key = ${t}`) / 2), PT - 0.04, ZLO], mv ? HOT : GREY);
+      const cw = tw(`child_key = ${t}`), cx = Math.max(X(p, g8), XR + 0.3 + cw / 2, s.koLow ? BX(p, g8) + 0.2 + cw / 2 : -99);
+      W(`ck|${t}`, () => tag(`child_key = ${t}`), [cx, PT - 0.04, ZLO], mv ? HOT : GREY);
     }
     // 结果牌
     if (s.vd) W(`vd|${s.vd.t.join('|')}`, () => plate(s.vd.t, s.vd.w, 0.52 * s.vd.t.length + 0.12, INK, { h: 0.08 }), [s.vd.x, PT - 0.04, s.vd.z ?? ZV]);
@@ -653,24 +657,24 @@ export function deep(K, opts) {
 
   const steps = [
     { title: 'A 来了：拿什么去查',
-      text: '轮 1（调度器的循环转一次叫一轮），请求 A 的 10 个 prompt token 进了等待队列。准入之前，调度器先拿它到前缀树里查：树里记着"哪段 token 的 K/V 已经算好、存在哪些槽"（槽：显存里存一个 token 的 K/V 的位置）。拿去查的叫 key，就是这 10 个 token，但设了上限：最多匹配 输入长度 − 1 = 9 个。',
+      text: '轮 1（调度器的循环转一次叫一轮），请求 A 的 10 个 token 进了等待队列。准入前先拿它查前缀树：树里记着"哪段 token 的 K/V 已经算好、放在哪些槽"（槽 = 显存里放一个 token 的 K/V 的位置）。拿去查的叫 key，最多匹配 10 − 1 = 9 个：至少留最后一个给这一轮算。',
       code: ['python/sglang/srt/managers/req.py', 1246, 1248],
       view: V(XL, -4.5, X(9) + 1.0, 6.85),
       state: { tree: 'empty', band: BAND_A, round: '轮 1', fn: fnA1 },
       notes: [
         { at: bandAt(4), title: 'key：A 的 10 个 token', text: 'Answer in one word. The capital of France is。下面一排小数字是位置（从 0 数）；和上方树里的格子按位置对齐：同一列 = 序列里同一个位置。' },
-        { at: bandAt(9), title: '为什么留一个不匹配', text: '源码注释（第 1247 行）给的理由是为了能算 logprob。【推断】另一层：哪怕整条 prompt 都在树里，也得留最后一个 token 重新算，这一轮才有它的 logits 用来采下一个 token。位置 9 画成虚线：不参与匹配。' },
+        { at: bandAt(9), title: '为什么留一个不匹配', text: '源码注释（第 1247 行）说是为了能算 logprob。【推断】另一层：哪怕整条都在树里，也得留最后一个 token 重新算，这一轮才有它的 logits 来采下一个 token。位置 9 画成虚线 = 不参与匹配。' },
         { at: [XR, FT + 0.42, zTok(ZT)], title: '空树', text: '开机后树里只有根。根不存 token，是所有节点的起点。' },
       ] },
     { title: '从根出发',
-      text: '_match_prefix_helper 是匹配的主循环。先把变量摆好：node（当前站在哪个节点）= 根；key_offset（key 里已经对上的长度）= 0；child_key = key[0] = 16141，拿它去当前节点的"孩子表"里找下一步往哪走——孩子表是一个字典，键是每个孩子那一段的第一个 token。value 收集一路对上的槽号，现在是空的；best_match_node 记"走到的最深的可用节点"，先是根。第 1055–1057 行另外三个变量给主机缓存和别的组件用，本演示里不影响结果，不画。',
-      code: ['python/sglang/srt/mem_cache/unified_cache/unified_tree_core.py', 1050, 1057],
+      text: '_match_prefix_helper 是匹配的主循环，先摆好变量：node（此刻站在哪个节点）= 根，key_offset（key 里已对上的长度）= 0，child_key = key[0] = 16141。拿 child_key 查 node 的孩子表：一个字典，键是每个孩子那一段的第一个 token。',
+      code: ['python/sglang/srt/mem_cache/unified_cache/unified_tree_core.py', 1050, 1054],
       view: V(XL, -4.5, X(9) + 0.9, 4.35),
       state: { tree: 'empty', band: BAND_A, round: '轮 1', fn: fnA1, ptr: [['node', 'root', 1]], ko: [0, 'key_offset', 1], ck: [0, 1], vars: [['value', '[ ]', 'hot'], ['best_match_node', '根', 'hot']] },
       notes: [
-        { at: [XR, PT + 0.12, ZT - 1.02], title: 'node = 根', text: '指针类变量画成"套环 + 深灰名牌"，贴在它指着的节点上；套环变橙 = 这一步它动了。' },
-        { at: tagAt(0, 1, 'key_offset = 0', ZKO), title: 'key_offset = 0', text: '竖杆立在 key 带的一条缝上：缝左边是已经对上的部分，现在一个都没有。' },
+        { at: tagAt(0, 1, 'key_offset = 0', ZKO), title: 'key_offset = 0', text: '名牌下伸出一根短杆，立在 key 带的一条缝上：缝左边是已对上的部分，现在一个都没有。' },
         { at: [XR + 0.3 + tw('child_key = 16141') / 2, PT + 0.12, ZLO], title: 'child_key = 16141', text: 'key 里位置 key_offset（= 0）那一格的 token（第 1052 行）。' },
+        { at: varAt(1), title: 'value、best_match_node', text: 'value 收集一路对上的槽号，现在是空的；best_match_node 记走到的最深可用节点，先是根。' },
       ] },
     { title: '根下没有 16141：命中 0',
       text: '循环条件是"key 还没走完，并且 child_key 在 node 的孩子表里"。根的孩子表是空的，16141 不在里面，循环一次都不走。value 还是空的，命中长度 = value 里的槽数之和 = 0（第 1223 行），记进 A.prefix_len。A 的 10 个 token 都要在 GPU 上从头算。',
@@ -679,17 +683,17 @@ export function deep(K, opts) {
       state: { tree: 'empty', band: BAND_A, round: '轮 1', fn: fnA1, ptr: [['node', 'root']], ko: [0, 'key_offset'], ck: [0], vd: { t: ['16141 在根的孩子表里？', '表是空的 → 不进循环'], x: VX, w: 5.0 }, vars: [['value', '[ ]', ''], ['best_match_node', '根', ''], ['A.prefix_len', '0', 'hot']] },
       notes: [
         { at: vdAt(VX), title: '查孩子表', text: '墨色牌 = 一次比较的结果，用完就收。查字典一次就知道有没有以 16141 开头的孩子。' },
-        { at: varAt(2), title: 'A.prefix_len = 0', text: '橙 = 这一步刚写：A 一个 token 都借不到。它不是定死的值：prompt 插进树之后，它会更新成"已经交给树保管的长度"（A 在轮 2 之后是 10，common.py:301）。' },
+        { at: varAt(2), title: 'A.prefix_len = 0', text: '橙 = 这一步刚写：A 一个 token 都借不到。它不是定死的值：每次 checkpoint 之后设成这次 prefill 算到的位置 extend_end（A 在轮 2 之后是 10，common.py:301）。' },
       ] },
     { title: '轮 2：prompt 插成一个节点',
-      text: '时间跳到轮 2：A 的 prefill（把 prompt 一次算完）已经做完，10 个 token 的 K/V 写进了槽 1–10（槽怎么分配见"KV 池"零件）。这时把 prompt 插进树里（checkpoint）：key = 这 10 个 token，value = A 在 req_to_token 表里那一行记的槽号 [1..10]。插入也从根走：根下没有 16141，于是 _add_new_node 建一个新叶子 N_A（A 的 prompt 那一段）：key、parent 在前几行设好，第 1765 行把槽号拷一份放进节点，第 1766 行在根的孩子表里登记 16141 → N_A。随后 A 锁住 N_A（锁怎么计数见"锁与逐出"零件），A.prefix_len 更新成 10。',
+      text: '轮 1 发射的 prefill（把 prompt 一次算完），轮 2 才处理它的结果：10 个 token 的 K/V 已在槽 1–10，这时把 prompt 插进树（checkpoint）。根下没有 16141，于是 _add_new_node 建新叶 N_A（A 的 prompt 那一段）：第 1765 行把槽号 [1..10] 拷进节点，第 1766 行在根的孩子表里登记 16141 → N_A。',
       code: ['python/sglang/srt/mem_cache/unified_cache/unified_tree_core.py', 1765, 1766],
       view: V(XL, -4.5, X(9) + 0.9, 0.35),
       state: { tree: 'A', band: { who: 'A', len: 10, slots: 1 }, round: '轮 2', fn: ['checkpoint(A) → insert', '轮 2 · A 的 prefill 算完'], ptr: [['state.node', 'root']], hotNode: ['NA'], chipHot: ['root'] },
       notes: [
-        { at: slotAt(4), title: '一格两行', text: '上行是 token，下行是它的 K/V 所在的槽号（槽从 1 数，槽 0 是占位）。节点只存槽号，不存 K/V 本身。' },
+        { at: slotAt(4), title: '一格两行', text: '上行是 token，下行是它的 K/V 所在的槽号（槽从 1 数，槽 0 是占位）。节点只存槽号，不存 K/V 本身。名条的颜色是请求的身份色：A 洋红、B 紫、C 棕，共享段灰。' },
         { at: rootChip(), title: '孩子表：16141 → N_A', text: '连线上的灰牌就是父节点孩子表里的键 = 这个孩子那一段的第一个 token。橙 = 这一步刚写进去。' },
-        { at: bandSlotAt(2), title: 'value', text: '插入时随 key 一起带进来的槽号，一个 token 一个。' },
+        { at: bandSlotAt(2), title: 'value', text: 'key 带下面一行：随 key 一起带进来的槽号，取自 A 在 req_to_token 表里那一行。' },
       ] },
     { title: '轮 9：A 结束，整条插回',
       text: '时间再跳到轮 9：A 生成满 8 个 token【假设：输出是示例，真实模型没跑过】，结束了。release 时把它算过 K/V 的全部 token 插回树里：prompt 10 个 + 前 7 个输出 = 17 个，槽 1–17（up_to = owned_kv_len = 17）。第 8 个输出 13 只被采样出来、没被前向过，没有 K/V，不插。',
@@ -701,7 +705,7 @@ export function deep(K, opts) {
         { at: bandSlotAt(16), title: '17 个，槽 1–17', text: 'up_to = owned_kv_len = 17：只插有 K/V 的部分。前 10 个（槽 1–10）在轮 2 已经进树，这次新增的是 7 个输出。' },
       ] },
     { title: '先走 N_A：10 个全对上',
-      text: '插入的走法和匹配一样：根下 16141 → N_A，拿 N_A 的 key 和插入的 key 比（第 1482 行；用的是同一套倍增窗口，后面 B 那段细演）：10 个全同，对上 10 个 = N_A 的长度，第 1483 行的"比节点短"不成立，不用劈。',
+      text: '插入分四段：WALK 沿树往下走、OVERLAP 处理和已有节点重叠的部分、COMMIT 建新叶、TAIL 收尾。先 WALK：根下 16141 → N_A，拿 N_A 的 key 和插入的 key 比（第 1482 行，比法和匹配一样，B 那段细演）：10 个全同 = N_A 的长度，第 1483 行"比节点短"不成立，不用劈。',
       code: ['python/sglang/srt/mem_cache/unified_cache/unified_tree_core.py', 1482, 1483],
       view: V(XR - 0.8, -4.5, X(10) + 1.0, 2.6),
       state: { tree: 'A', band: { who: 'A', len: 17, slots: 1 }, round: '轮 9', fn: ['_insert_walk_step', '轮 9 · 插入 A 的 17 个'], ptr: [['state.node', 'root']], hl: NA_T(RG(0, 9)), chipHot: ['root'], vd: { t: ['N_A 的 10 个 对 key 前 10 个 → 全同', '10 = 节点长 → 不劈'], x: VX, w: 6.6 } },
@@ -709,26 +713,26 @@ export function deep(K, opts) {
         { at: tokAt(5), title: '橙 = 这一步比的', text: '树里 N_A 的 10 格和 key 的前 10 格。' },
       ] },
     { title: '重叠的 10 个：不算重复',
-      text: '对上的这 10 个位置，树里已经有槽 1–10，A 这次带来的 value 前 10 个也是槽 1–10。要不要把带来的那份当"重复"还掉？看 prev_prefix_len = 10：这条请求已经交给树保管的长度（unified_radix_cache.py:1904），就是轮 2 插进去的那 10 个，本来就是树里那一份。dup_start = max(0, 10 − 已走的 0) = 10，要还的范围 value[10:10] 是空的，一个都不放（第 1544-1545 行）。',
+      text: 'OVERLAP：如果这条请求自己又算了一份树里已有的 K/V，多出来的槽要还给分配器。A 没多算：prev_prefix_len = 10（轮 2 已交给树的那 10 个），total_prefix_length = 0（走到 N_A 之前已走的长度），dup_start = max(0, 10 − 0) = 10，要还的 value[10:10] 是空的。',
       code: ['python/sglang/srt/mem_cache/unified_cache/unified_tree_core.py', 1544, 1545],
       view: V(XL, -4.5, X(10) + 1.2, 2.7),
-      state: { tree: 'A', band: { who: 'A', len: 17, slots: 1 }, round: '轮 9', fn: ['_insert_overlap_step', '轮 9 · 插入 A 的 17 个'], ptr: [['state.node', 'root']], pp: 10, hl: { band: { vHot: RG(0, 9) } }, vd: { t: ['dup_start = max(0, 10 − 0) = 10', 'value[10:10] 是空的 → 不还槽'], x: VX, w: 6.4 } },
+      state: { tree: 'A', band: { who: 'A', len: 17, slots: 1 }, round: '轮 9', fn: ['_insert_overlap_step', '轮 9 · 插入 A 的 17 个'], ptr: [['state.node', 'root']], pp: 10, ko: [0, 'total_prefix_length'], hl: { band: { vHot: RG(0, 9) } }, vd: { t: ['dup_start = max(0, 10 − 0) = 10', 'value[10:10] 是空的 → 不还槽'], x: VX, w: 6.4 } },
       notes: [
-        { at: tagAt(10, -1, 'prev_prefix_len = 10', ZKO), title: 'prev_prefix_len = 10', text: '贴在位置 9 和 10 之间的缝上：缝左边的槽本来就是树里的。' },
-        { at: vdAt(VX + 2.2), title: '什么时候会还掉重复的槽', text: '本数据里不会发生。两条前缀相同的请求同一批 prefill 时会：两条都没命中、各算了一份；后插的那条走到先插的节点时，重叠里位置 ≥ prev_prefix_len 的部分是自己多算的，就把自己那几个槽还掉（第 1544-1576 行），它那一行改记树里的槽（unified_radix_cache.py:2055-2058）。' },
+        { at: tagAt(10, -1, 'prev_prefix_len = 10', ZKO), title: 'prev_prefix_len = 10', text: '取自 A 的 cache_protected_len（unified_radix_cache.py:1904）。贴在位置 9 和 10 之间的缝上：缝左边的槽本来就是树里那一份。' },
+        { at: vdAt(VX + 2.2), title: '什么时候会多算', text: '两条前缀相同的请求同一批 prefill、都没命中时，各算了一份；后插的那条走到这里就把自己多算的槽还掉。' },
       ] },
     { title: '12095 不在孩子表：建新叶',
-      text: 'state.node 走到 N_A，已走长度 total_prefix_length = 10，key 和 value 都切掉前 10 个，剩 7 个。下一个 token 12095 不在 N_A 的孩子表里（N_A 还没有孩子），插入就转入 COMMIT 阶段（插入分四段：WALK 沿树往下走、OVERLAP 处理重叠（上一步）、COMMIT 建新叶、TAIL 收尾，第 1441-1448 行）：剩下的 7 个 token 和槽 11–17 建成新叶 N_A_out（A 的输出那片叶子），挂在 N_A 下，N_A 的孩子表登记 12095 → N_A_out。',
-      code: ['python/sglang/srt/mem_cache/unified_cache/unified_tree_core.py', 1598, 1611],
+      text: '走完 N_A：state.node = N_A，total_prefix_length 加到 10，key 和 value 都切掉前 10 个、剩 7 个。回到 WALK，下一个 token 12095 不在 N_A 的孩子表里（这几行），转入 COMMIT：剩下的 7 个 token 和槽 11–17 建成新叶 N_A_out（A 的输出那片叶子），挂在 N_A 下。',
+      code: ['python/sglang/srt/mem_cache/unified_cache/unified_tree_core.py', 1472, 1476],
       view: V(X(5) - 0.6, -4.5, X(16) + 0.8, 0.35),
       state: { tree: 'Aout', band: { who: 'A', len: 17, slots: 1, done: 10 }, round: '轮 9', fn: ['_insert_commit_step', '轮 9 · 插入 A 的 17 个'], ptr: [['state.node', 'NA', 1]], ko: [10, 'total_prefix_length', 1], hotNode: ['AO'], chipHot: ['ao'] },
       notes: [
         { at: tokAt(13), title: 'N_A_out：7 个输出', text: '槽 11–17；连线上的灰牌 12095 = N_A 孩子表里新添的键。A 结束后整棵树是 根 → N_A[1–10] → N_A_out[11–17]，两个节点都没上锁。' },
         { at: tagAt(10, 1, 'total_prefix_length = 10', ZKO), title: '已走 10 个', text: '浅橙 = 已经走过、切掉的部分；剩下的 7 个就是新叶的内容。' },
-        { at: nameAt(X(7)), title: '之后还有一次插入', text: '同一次释放里，A 的 prompt 那 10 个还会再插一次。源码注释说用意是在 prompt 边界把节点切开，让逐出能只丢输出、留住 prompt（unified_radix_cache.py:2018-2020）；本演示里这条边界已经有了，这一下的效果之一是 N_A 的访问先后排到了 N_A_out 之后（N_A 比 N_A_out 新）。输出先被逐出的直接原因是逐出只从没锁的叶子下手：N_A_out 是叶子，N_A 下面还挂着它（见"锁与逐出"零件）。' },
+        { at: nameAt(X(7)), title: '之后还有一次插入', text: '同一次释放里，A 的 prompt 那 10 个还会再插一次；源码注释说用意是在 prompt 边界切开节点，好让逐出只丢输出（unified_radix_cache.py:2018-2020）。它对逐出的影响在"锁与逐出"零件里演。' },
       ] },
     { title: '轮 11：B 来了，根下找到 N_A',
-      text: '换一条请求：轮 11（轮号只数有活的轮：A 独自跑的是轮 1–10），B、C 同一轮到达，B 在前。B 的 10 个 token 和 A 只差在位置 8（6323 对 9625）。照 A 那次一样起步：node = 根，key_offset = 0，child_key = 16141。这回根的孩子表里有 16141，于是 child = N_A，进入循环。',
+      text: '换一条请求：轮 11（A 在轮 9 结束，轮 10 空转，之后空转的轮不编号），B、C 同一轮到达，B 在前。照 A 那次起步：node = 根，key_offset = 0，child_key = 16141。这回根的孩子表里有 16141，于是 child = N_A，进入循环。',
       code: ['python/sglang/srt/mem_cache/unified_cache/unified_tree_core.py', 1088, 1089],
       view: V(XL, -4.5, X(9) + 0.9, 2.7),
       state: { ...B0, n: null, fn: fnB1, ptr: [['node', 'root'], ['child', 'NA', 1]], ck: [0], chipHot: ['root'], vd: { t: ['16141 在根的孩子表里？', '在 → child = N_A'], x: VX, w: 5.0 } },
@@ -753,7 +757,7 @@ export function deep(K, opts) {
       notes: [
         { at: tagAt(0, -1, 'lo = 0', ZLO), title: 'lo 和 hi', text: '窗口的左右边界，贴在位置刻度下方的缝上：lo 在缝左、hi 在缝右，窗口是 [lo, hi)，直接对着上面的位置数读。' },
         { at: tokAt(0), title: '一次切片比较', text: '源码注释：每个窗口是一次 C 层面的切片比较，长前缀上不用 Python 逐个循环（第 252-254 行）。' },
-        { at: [BX(9) + 1.0, PT + 0.12, ZKO], title: 'Rust 核怎么比', text: '线上默认的 Rust 核在这里是逐个 token 比（rust/sglang-radix-tree/src/node.rs:1038-1050）。比法不同，数出来的长度一样；后面劈在哪、怎么劈与用哪个核无关。' },
+        { at: [BX(9) + 1.0, PT + 0.12, ZKO], title: 'Rust 核怎么比', text: '线上默认的 Rust 核在这里是逐个 token 比（rust/sglang-radix-tree/src/node.rs:1038-1050）。比法不同，数出来的长度一样（仓库有两种核跑同一批用例的测试，我们没有逐条核对）。' },
       ] },
     { title: '窗口 [1,3)：相同',
       text: '相同，所以 lo 挪到 hi = 1，step 翻倍成 2，新窗口的 hi = 1 + 2 = 3。比 [304, 825] 对 [304, 825]：相同。（代码框中间第 261–268 行是窗口里出现不同时才走的二分，这个窗口不走。）',
@@ -798,7 +802,7 @@ export function deep(K, opts) {
         { at: vdAt(VX, ZV + 0.26), title: '5 次比较', text: '[0,1) [1,3) [3,7) [7,9) 四个窗口，加二分一次。' },
       ] },
     { title: '8 < 10：要劈开',
-      text: '回到主循环：prefix_len = 8（这个孩子对上了几个）。可 N_A 有 10 个 token，只对上前 8 个（位置 0–7）：这 8 个是 A、B 共有的，后 2 个（位置 8、9）只属于 A。节点要么整段借、要么不借，所以要在位置 7 和 8 之间把它劈成两段。（第 1096 行的 full_kv_hit_length 也加了 8：那是给 mamba 之类别的组件和主机缓存用的命中长度，本演示用不到，不画。）',
+      text: '回到主循环：prefix_len = 8（这个孩子对上了几个）。N_A 有 10 个 token，只对上前 8 个（位置 0–7，A、B 共有）；后 2 个（位置 8、9）只属于 A。节点要么整段借、要么不借，所以要在位置 7 和 8 之间把它劈成两段。',
       code: ['python/sglang/srt/mem_cache/unified_cache/unified_tree_core.py', 1095, 1098],
       view: V(XL, -4.5, X(9) + 0.9, 3.6),
       state: { ...B0, n: null, fn: fnB1, hl: NA_T([], RG(0, 7)), vd: { t: ['prefix_len 8 对 len(child.key) 10', '更短 → _split_node(…, 8)'], x: VX, w: 6.0 }, vars: [['prefix_len', '8', 'hot']] },
@@ -827,23 +831,23 @@ export function deep(K, opts) {
         { at: rootChip(), title: '根还指着它', text: '根的孩子表里 16141 此刻仍指向这个节点（第 1709 行才改）。' },
       ] },
     { title: '劈开③：槽号一分为二',
-      text: '节点上可以挂几种数据（K/V 槽号、滑动窗口的 K/V、mamba 状态……），每种叫一个"组件"；劈开时每个组件把自己那份分给两段。本演示只有 K/V 槽号这一种：新父节点拿 value 的前 8 个 [1..8]，原节点留后 2 个 [9, 10]（第 618–620 行）。切的只是槽号这个小数组（各 clone 一份），显存里的 K/V 一个都没搬、没复制。锁数照抄（第 614 行）：新父节点的 lock_ref = 原节点的，此刻是 0（A 已经结束、放了锁）；第 615–616 行的主机备份锁、会话计数本演示都是 0。',
-      code: ['python/sglang/srt/mem_cache/unified_cache/components/base.py', 614, 620],
+      text: '节点上挂的每种数据（叫"组件"，本演示只有 K/V 槽号这一种）各自一分为二：新父节点拿 value 的前 8 个 [1..8]，原节点留后 2 个 [9, 10]。切的只是槽号这个小数组（各 clone 一份），显存里的 K/V 一个都没搬。',
+      code: ['python/sglang/srt/mem_cache/unified_cache/components/base.py', 617, 620],
       view: V_SP,
       state: { ...SP, tree: 'sp3', hl: { NS: { slotHot: 1 } }, lock: ['NS', 'NA'] },
       notes: [
         { at: slotAt(3, 'W'), title: '槽 1–8', text: 'value[:8]，这一步刚写，所以是橙色。' },
         { at: slotAt(9), title: '槽 9、10', text: 'value[8:]。' },
-        { at: nameAt(X(7) - 0.75, 'W'), title: '要是劈的时候带着锁', text: '这里锁数是 0。要是 A 还在跑、原节点带着锁被劈开：两段照抄同一个锁数。"受保护 / 可逐出"两本账按 token 数记，10 个受保护的 token 劈成 8 + 2 仍是 10 个受保护，所以 _split_node 不碰这两本账（unified_tree_core.py:1674-1744）；树的自检就是逐个节点重数：锁数 > 0 的节点的 token 记进受保护（:3645-3667）。【推断】照抄而不清零，正是为了重数和账对得上——锁本来就是整条路径上的计数，锁着原节点的请求，路径现在也经过新父节点。' },
+        { at: nameAt(X(7) - 0.75, 'W'), title: 'lock_ref 照抄', text: '第 614 行把原节点的锁数抄给新父节点，此刻两段都是 0（A 已结束、放了锁）。要是带着锁劈开，两段同一个锁数；"受保护 / 可逐出"两本账按 token 数记，8 + 2 仍是 10，所以不用改账。' },
       ] },
     { title: '劈开④：根改指新节点',
-      text: '然后在根的孩子表里，把键 16141 改指新节点（第 1709 行）：键没变（两段开头都是 16141），只换了指向。新节点落进树里：根 → N_shared[1–8] → N_A_tail[9, 10] → N_A_out[11–17]。之后还有两件只和逐出有关的收尾：N_A_tail 的访问先后记成"刚访问"（第 1738 行），可逐出叶子的名单按两个节点重新登记（第 1740-1741 行），见"锁与逐出"。',
+      text: '然后在根的孩子表里，把键 16141 改指新节点（第 1709 行）：键没变（两段开头都是 16141），只换了指向。树成了 根 → N_shared[1–8] → N_A_tail[9, 10] → N_A_out[11–17]。随后 N_A_tail 记成"刚访问"（第 1738 行），逐出时用得上（见"锁与逐出"）。',
       code: ['python/sglang/srt/mem_cache/unified_cache/unified_tree_core.py', 1709, 1709],
       view: V(XL, -4.5, X(10, true) + 0.6, -0.3),
       state: { ...SP, tree: 'split', chipHot: ['root'] },
       notes: [
         { at: rootChip(true), title: '16141 → N_shared', text: '同一个键，指向换了。' },
-        { at: chipAt(BX(8, true), zTok(ZT)), title: '9625 → N_A_tail', text: 'N_shared 的孩子表。' },
+        { at: chipAt(CX8, zTok(ZT)), title: '9625 → N_A_tail', text: 'N_shared 的孩子表。' },
         { at: bandAt(8, true), title: 'key 带跟着对齐', text: '位置 8 起的格子跟着树往右挪了，仍是同一列 = 同一位置。' },
       ] },
     { title: '收下 8 个槽：B 命中 8',
@@ -854,51 +858,51 @@ export function deep(K, opts) {
         vars: [['value', '[ [1..8] ]', 'hot'], ['best_match_node', 'N_shared', 'hot'], ['B.prefix_len', '8', 'hot']] },
       notes: [
         { at: varAt(0), title: 'value', text: '一路收集的槽号段；这里只有一段：N_shared 的 [1..8]。' },
-        { at: varAt(2), title: 'B.prefix_len = 8', text: 'key_offset 没有再加：劈开后直接 break，命中长度按 value 算。B 的 prefill 插进树之后，它会更新成 10。' },
-        { at: nameAt(X(0) + 0.8), title: '三个名字都指 N_shared', text: 'node 是循环里"此刻站在哪"；best_match_node 是"走到的最深、每个组件都认可的节点"（别的组件可能不认某些节点，第 1072-1077 行）；B.last_node 取"在显存里的最深节点"，只在开了主机缓存时才可能和前者不同。本演示只有 K/V、没开主机缓存，三者一致。准入时要锁住的是 last_node（见"锁与逐出"）。' },
+        { at: varAt(2), title: 'B.prefix_len = 8', text: 'key_offset 没有再加：劈开后直接 break，命中长度按 value 算。B 的 prefill 算完、checkpoint 之后，它设成 extend_end = 10。' },
+        { at: nameAt(X(0) + 0.8), title: '三个名字都指 N_shared', text: 'node 是循环里"此刻站在哪"；best_match_node 是走到的最深可用节点；B.last_node 是准入时要锁住的那个（见"锁与逐出"）。本演示里三者是同一个节点。' },
       ] },
     { title: 'C：8 个全中，不劈',
       text: '同一轮里接着匹配 C（Italy，位置 8 是 15344）。根下 16141 → N_shared。match_at：n = min(8, 9) = 8，窗口 [0,1) [1,3) [3,7) [7,8) 四次全同，返回 8。这回 8 = N_shared 的长度，整个节点都对上，不用劈：收下它的槽 [1..8]，node 走到 N_shared，key_offset 加到 8，child_key = key[8] = 15344。',
       code: ['python/sglang/srt/mem_cache/unified_cache/unified_tree_core.py', 1104, 1110],
       view: V_C,
-      state: { tree: 'split', band: BAND_C, round: '轮 11', fn: fnC, ptr: [['node', 'NS', 1], ['child', 'NS']], ko: [8, 'key_offset', 1], ck: [8, 1], hl: { NS: { hot: RG(0, 7) }, band: { hot: RG(0, 7) } },
+      state: { tree: 'split', band: BAND_C, round: '轮 11', fn: fnC, ptr: [['node', 'NS', 1], ['child', 'NS']], ko: [8, 'key_offset', 1], koLow: 1, ck: [8, 1], hl: { NS: { hot: RG(0, 7) }, band: { hot: RG(0, 7) } },
         vd: { t: ['四个窗口全同 → match_at 返回 8', '8 = len(N_shared.key) → 不劈'], x: VX, w: 6.4 },
         vars: [['prefix_len', '8', 'hot'], ['value', '[ [1..8] ]', 'hot'], ['best_match_node', 'N_shared', 'hot']] },
       notes: [
-        { at: tagAt(8, 1, 'key_offset = 8', ZKO, true), title: 'key_offset = 8', text: '位置 0–7 对上了，竖杆挪到位置 7 和 8 之间的缝上。' },
-        { at: [X(8, true), PT + 0.12, ZLO], title: 'child_key = 15344', text: '拿它去 N_shared 的孩子表里找下一步。' },
+        { at: tagAt(8, -1, 'key_offset = 8', ZLO, true), title: 'key_offset = 8', text: '位置 0–7 对上了，名牌的短杆挪到 key 带上位置 7 和 8 之间的缝。' },
+        { at: [BX(8, true) + 0.2 + tw('child_key = 15344') / 2, PT + 0.12, ZLO], title: 'child_key = 15344', text: '拿它去 N_shared 的孩子表里找下一步。' },
         { at: vdAt(VX), title: '为什么 C 不用劈', text: 'B 那一下已经把节点劈在位置 8 前面：N_shared 正好 8 个，C 整段对上。' },
       ] },
     { title: 'C：15344 不在孩子表，停',
       text: '循环条件再查一次：N_shared 的孩子表此刻只有 9625（B、C 自己的节点要等它们算完才插），15344 不在里面，循环结束。C.prefix_len = 8，last_node = N_shared：C 的位置 0–7 也借槽 1–8，只算位置 8、9。',
       code: ['python/sglang/srt/mem_cache/unified_cache/unified_tree_core.py', 1088, 1088],
       view: V(XL, -4.5, X(9, true) + 0.9, 4.9),
-      state: { tree: 'split', band: BAND_C, round: '轮 11', fn: fnC, ptr: [['node', 'NS'], ['child', 'NS']], ko: [8, 'key_offset'], ck: [8], chipHot: ['tail'], hl: { NS: { trail: RG(0, 7) }, band: { trail: RG(0, 7) } },
+      state: { tree: 'split', band: BAND_C, round: '轮 11', fn: fnC, ptr: [['node', 'NS'], ['child', 'NS']], ko: [8, 'key_offset'], koLow: 1, ck: [8], chipHot: ['tail'], hl: { NS: { trail: RG(0, 7) }, band: { trail: RG(0, 7) } },
         vd: { t: ['15344 在 N_shared 的孩子表里？', '只有 9625 → 不在 → 停'], x: VX, w: 5.8 },
         vars: [['value', '[ [1..8] ]', ''], ['best_match_node', 'N_shared', ''], ['C.prefix_len', '8', 'hot']] },
       notes: [
-        { at: chipAt(BX(8, true), zTok(ZT)), title: '只有 9625', text: '橙 = 这一步查的孩子表。' },
+        { at: chipAt(CX8, zTok(ZT)), title: '只有 9625', text: '橙 = 这一步查的孩子表。' },
         { at: varAt(2), title: 'C.prefix_len = 8', text: 'B、C 同批 prefill，各算 2 个 token（位置 8、9）。' },
       ] },
     { title: '轮 12：B 插回，长出 N_B',
-      text: '轮 12，B、C 的 prefill 算完，各自 checkpoint。B：key = 10 个 token，value = 它那一行的槽 [1..8, 18, 19]，prev_prefix_len = 8。走 N_shared：8 个全对上，不劈；重叠的 8 个就是 B 借来的那份，和 A 那次一样不算重复、不还槽。剩下 [6323, 374] 在 N_shared 的孩子表里找不到 → 转入 COMMIT，建新叶 N_B（B 独有的 Japan is），槽 18、19，孩子表登记 6323 → N_B。随后 B 改锁 N_B（见"锁与逐出"），B.prefix_len 更新成 10。',
-      code: ['python/sglang/srt/mem_cache/unified_cache/unified_tree_core.py', 1598, 1611],
+      text: '轮 12 处理 B、C 的 prefill 结果，各自插回。B 带着 value [1..8, 18, 19]、prev_prefix_len = 8 走 N_shared：8 个全对上、不劈；dup_start = max(0, 8 − 0) = 8，value[8:8] 是空的，不还槽（这几行）。剩下 [6323, 374] 不在孩子表 → 建新叶 N_B（B 独有的 Japan is），槽 18、19。',
+      code: ['python/sglang/srt/mem_cache/unified_cache/unified_tree_core.py', 1544, 1545],
       view: V(X(2) - 0.6, -4.5, X(9, true) + 2.6, ZB + 1.1),
       state: { tree: 'B', band: { who: 'B', len: 10, slots: 1, done: 8 }, round: '轮 12', fn: ['checkpoint(B) → insert', '轮 12 · B、C 的 prefill 算完'], ptr: [['state.node', 'NS', 1]], hotNode: ['NB'], chipHot: ['nb'],
         vd: { t: ['dup_start = max(0, 8 − 0) = 8', 'value[8:8] 是空的 → 不还槽'], x: VX - 0.4, w: 6.4 } },
       notes: [
         { at: tokAt(8, 'B', true), title: 'N_B：槽 18、19', text: 'B 在这次 prefill 里新算的位置 8、9。' },
-        { at: chipAt(BX(8, true), zTok(ZB)), title: '孩子表：6323 → N_B', text: 'N_shared 现在有两个孩子：9625、6323。' },
-        { at: vdAt(VX - 0.4), title: '不还槽', text: '第 1544-1545 行，和 A 插回时同一个判断。' },
+        { at: chipAt(CX8, zTok(ZB)), title: '孩子表：6323 → N_B', text: 'N_shared 现在有两个孩子：9625、6323。' },
+        { at: vdAt(VX - 0.4), title: '不还槽', text: '和 A 插回时同一个判断：重叠的 8 个就是 B 借来的那份。' },
       ] },
     { title: 'C 照此长出 N_C',
-      text: '照此类推，C 插回：走 N_shared 8 个，不劈、不还槽；15344 不在孩子表 → 建新叶 N_C（C 独有的 Italy is），槽 20、21，N_shared 的孩子表登记 15344 → N_C。到这里 N_shared 下面挂着三个孩子：N_A_tail（下面还挂着 A 的输出）、N_B、N_C；三条请求共用 N_shared 里槽 1–8 的 K/V。B、C 之后 decode 出的 token 等它们结束时再整条插入，和 A 那次一样。',
+      text: 'C 照此插回：走 N_shared 8 个，不劈、不还槽；15344 不在孩子表 → 建新叶 N_C（C 独有的 Italy is），槽 20、21（这两行，和建 N_A 同一个函数）。N_shared 下面现在并排三个孩子：N_A_tail（后面还挂着 A 的输出）、N_B、N_C，三条请求共用槽 1–8 的 K/V。',
       code: ['python/sglang/srt/mem_cache/unified_cache/unified_tree_core.py', 1765, 1766],
       view: V(X(0) - 0.8, -4.4, X(10, true) + 0.6, ZC + 1.1),
       state: { tree: 'BC', round: '轮 12', hotNode: ['NC'], chipHot: ['nc'] },
       notes: [
         { at: tokAt(9, 'C', true), title: 'N_C：槽 20、21', text: 'C 在这次 prefill 里新算的位置 8、9。' },
-        { at: chipAt(BX(8, true), zTok(ZC)), title: '三个孩子', text: 'N_shared 的孩子表：9625 → N_A_tail，6323 → N_B，15344 → N_C。' },
+        { at: chipAt(CX8, zTok(ZC)), title: '三个孩子', text: '从 N_shared 尾端同一根竖线分出去，键牌就是它的孩子表：9625 → N_A_tail，6323 → N_B，15344 → N_C。' },
         { at: tokAt(4, 'T', true), title: '共享段', text: '灰色的 N_shared：A 当初算的 8 个 token，B、C 都借用了。' },
       ] },
   ];
@@ -906,7 +910,7 @@ export function deep(K, opts) {
   return {
     group, size: [SW, SD], height: 1.2,
     title: '前缀树：匹配、劈开、插回',
-    intro: '调度器准入一条新请求之前，先拿它的 token 到前缀树里找"前面已经算过的那一段"：找到的部分直接借用已有的槽、不再计算；请求算完以后，再把自己的 token 和槽号插回树里，留给后来的请求。先说清演的是哪一份代码：线上默认用 Rust 写的树核心；Rust 核用不了时（没装上、非 Linux、开了会话缓存等，environ.py:874-884）回落到 Python 写的核心，这里演的是 Python 版。两者接口相同，本演示用到的匹配、劈开、插入预期结果相同（仓库有两种后端跑同一批用例的测试，我们没有逐条证明）：劈在哪、劈开后树长什么样，与用哪个核无关。不同的只是比较两段 token 的办法——Rust 核逐个 token 比，Python 版用"倍增窗口 + 二分"（第 11–16 步）。数据用全局示例：A、B、C 各 10 个 token，前 8 个相同，在位置 8 分叉（A 9625 / B 6323 / C 15344）；位置从 0 数，槽号从 1 数（槽 0 是占位）。先看 A 在空树上匹配、插入；再看 B 匹配到一半时节点怎么劈开（重头戏）；最后 C 匹配、B 和 C 插回。本场景另有约定：节点名条的颜色是请求的身份色（A 洋红、B 紫、C 棕，共享段灰），每格上行是 token、下行是槽号。',
+    intro: '准入一条请求前，调度器先拿它的 token 到前缀树里找已经算过的那一段、直接借用那些槽；请求算完后再把 token 和槽号插回树里。线上默认用 Rust 写的树核心（逐个 token 比），这里演的是接口相同的 Python 版（倍增窗口 + 二分）：只有第 11–16 步的比法不同，劈在哪、劈开后的树形、插入都与用哪个核无关。顺序：A 在空树上匹配、插回；B 匹配到一半把节点劈开（重头戏）；C 匹配，B、C 插回。',
     steps, set,
   };
 }

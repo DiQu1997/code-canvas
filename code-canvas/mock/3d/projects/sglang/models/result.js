@@ -262,7 +262,7 @@ export default function result(K, { w, d, color, label, sub, threads }) {
 //   prefill 先查后等 / decode 先等后查          srt/managers/scheduler_components/batch_result_processor.py:438, 446；1342-1343
 //   A.output_ids 追加                         batch_result_processor.py:474, 560；1445
 //   判结束 / FINISH_LENGTH / finished_len     srt/managers/req.py:1498-1535
-//   kv_ops 里排 checkpoint / release_ops 排释放  batch_result_processor.py:588-592；1388, 1893-1897
+//   kv_ops 里排 checkpoint / release_ops 排释放  batch_result_processor.py:588-592；1390, 1893-1897
 //   发不发 / 打包 / header / 推进管道          srt/managers/scheduler_components/output_streamer.py:587-618, 623-634, 645-650, 356-357
 //   先发后放                                 srt/managers/scheduler_components/request_retirer.py:212-225
 //   prefix_len = extend_end（checkpoint）      srt/mem_cache/common.py:286-301
@@ -287,7 +287,7 @@ export function deep(K, opts) {
   const X = (p) => XP0 + p * U + (p >= 10 ? GAPO : 0);
   const BX = (b) => (b <= 0 ? X(0) - U / 2 : b >= 18 ? X(17) + U / 2 : (X(b - 1) + X(b)) / 2);   // 第 b 格左边那条缝
   const ZRD = -6.35, ZQ = -4.45;                                  // 轮次条 / 处理道
-  const ZPT = -3.15, ZHD = -2.42, ZTK = -1.7, ZSL = -0.82, ZTR = -0.2, ZQB = 0.5, ZOW = 1.3;
+  const ZPT = -3.15, ZHD = -2.42, ZTK = -1.7, ZSL = -0.82, ZTR = -0.2, ZQB = 0.5, ZOW = 1.3, ZCP = 2.05;
   const ZLD = ZRD;                                                // 处理顺序梯：和轮次条同一排，在右半
   const ZFN = 2.75, ZOP = 5.2, FDX = 11.4, ZFR = -0.85, ZFL = -0.2; // 函数牌、KV 操作队列；两个字段在账本右端
   const TRX = -1.4, ZROOT = 2.7, ZNP = 3.95, ZNL = 5.65;         // 前缀树：根、提示那一段、输出那片叶子
@@ -456,6 +456,7 @@ export function deep(K, opts) {
       if (s.sto) eTag('sto', `send_token_offset = ${s.sto[0]}`, 10 + s.sto[0], s.sto[0] === 0 ? 1 : -1, ZPT, ZTK - 0.42, s.sto[1] === 'hot');
       if (kc) eTag('kc', `kv_committed_len = ${kc}`, kc, -1, ZQB, ZSL + 0.3, s.kcHot);
       if (s.owned) eTag('own', `owned_kv_len = ${s.owned[0]}`, s.owned[0], -1, ZOW, ZSL + 0.3, s.owned[1] === 'hot');
+      if (s.cpl) eTag('cpl', `cache_protected_len = ${s.cpl[0]}`, s.cpl[0], -1, ZCP, ZSL + 0.3, s.cpl[1] === 'hot');
     }
     // 输出 token：格子里的 + 正在搬的那一个（同一把钥匙，换位置就是"搬"）
     for (let k = 0; k < 8; k++) {
@@ -590,7 +591,7 @@ export function deep(K, opts) {
 
   // ── 每一步的底子
   const LST = { rr: 1, rb: 1 };
-  const B2 = { round: 2, lists: LST, inf: [2], band: true, kc: 11, outN: 0, pp: [0], sto: [0], free: 'taken', fn: ['process_batch_result_prefill(A·P)', '轮 2 · 处理 A 的 prefill 的结果'] };
+  const B2 = { round: 2, lists: LST, band: true, kc: 11, outN: 0, pp: [0], free: 'taken', fn: ['process_batch_result_prefill(A·P)', '轮 2 · 处理 A 的 prefill 的结果'] };
   const qB2 = { cells: [[['A·D1', '已发射']]], proc: 'A·P 的结果' };
   const LP = (cur, done) => ({ k: 'p', cur, done });
   const LD = (cur, done) => ({ k: 'd', cur, done });
@@ -611,13 +612,13 @@ export function deep(K, opts) {
 
   const steps = [
     { title: '轮 2：先发射，后处理',
-      text: '调度器的主循环转一次叫一轮（轮号只数有活的轮）。前向的名字照请求记：A·P 是 A 的 prefill，A·D1 是 A 的第 1 次 decode。本演示里（纯文本、默认环境变量、非投机解码）一轮的先后是：收请求 → 排下一批 → 发射给 GPU → 处理上一轮发射的那一步。所以轮 2 先发射了 A·D1，再回头处理 A·P 的结果：在途队列里 A·P 排在队头。',
-      code: ['python/sglang/srt/managers/scheduler.py', 2536, 2548],
+      text: '调度器的主循环转一次叫一轮（A 在轮 1 到达、轮 9 结束）。前向的名字照请求记：A·P 是 A 的 prefill，A·D1 是 A 的第 1 次 decode。本演示里一轮的先后是：收请求 → 排下一批 → 发射给 GPU → 处理上一轮发射的那一步。所以轮 2 先发射 A·D1，再回头处理 A·P 的结果。',
+      code: ['python/sglang/srt/managers/scheduler.py', 2541, 2548],
       view: V(-13.3, ZRD - 0.6, -3.5, ZQ + 0.9),
       state: { round: 2, q: { cells: [[['A·P', '结果待处理']], [['A·D1', '刚发射']]] } },
       notes: [
         { at: [RX(0), PT + 0.12, ZRD], title: '轮 2 处理 A·P', text: '每块下行写的是这一轮处理哪一步的结果：轮 2 处理 A·P，轮 3 处理 A·D1……轮 9 处理 A·D7。' },
-        { at: qAt(0), title: '在途队列', text: 'inflight_steps：已经发射、结果还没被 CPU 处理的那几步。发射时排到队尾（第 2541 行），处理时从队头取。' },
+        { at: qAt(0), title: '在途队列', text: 'inflight_steps：已经发射、结果还没被 CPU 处理的那几步。发射时排到队尾（第 2541 行），处理时从队头取（第 2548 行）：A·P 排在队头。' },
         { at: qAt(1), title: 'A·D1 已发射', text: '调度器只知道它已发射；GPU 多半还在算，不保证已算完。' },
       ] },
     { title: '取出 A·P，先查名单',
@@ -644,14 +645,14 @@ export function deep(K, opts) {
         { at: qAt(0), title: 'A·D1 不等', text: '它的结果下一轮再处理。' },
       ] },
     { title: 'A 的账本：token 和槽',
-      text: '先认一下 A 的账本。上行是 token：位置 0–9 是提示，10–17 留给 A.output_ids（max_new_tokens = 8【演示参数】）。下行是 req_to_token 第 4 行：位置 p 的 K/V 存在 KV 池的哪个槽。位置从 0 数、槽从 1 数（槽 0 是占位），所以位置 p 在槽 p + 1。A 拿到行 4，是因为空闲行从列表尾部拿（左下：1 2 3 4，A 拿走 4）。KV 池 32 个槽、req_to_token 4 行是【假设】。',
+      text: '先认一下 A 的账本。上行是 token：位置 0–9 是提示，10–17 留给 A.output_ids（max_new_tokens = 8【演示参数】）。下行是 req_to_token 第 4 行：位置 p 的 K/V 存在 KV 池的哪个槽；位置从 0 数、槽从 1 数（槽 0 是占位），所以位置 p 在槽 p + 1。',
       code: ['python/sglang/srt/managers/req.py', 246, 250],
       view: V(-12.4, ZPT - 0.5, 10.0, ZQB + 0.5),
       state: { ...B2, q: qB2, cd: '', ld: LP(-1, pick(dP, 2)), tok: { k: 0, at: 'tray' }, kcHot: true, slotHot: [10] },
       notes: [
         { at: slotAt(10), title: '槽 11 已经分了', text: '轮 2 排 A·D1 时给位置 10 分了槽 11，分配时就记进 kv_committed_len（右边代码），所以它此刻是 11；槽 11 的 K/V 归已发射的 A·D1 写，不保证已写完。' },
         { at: tagAt(0, 1, 'prefix_len = 0', ZPT), title: 'prefix_len = 0', text: '匹配时它 = 命中长度；A 进来时树是空的，命中 0。之后每次 checkpoint 会更新它。' },
-        { at: [-10.7 + 3 * 0.8, PT, ZQB], title: '行 4 被 A 拿着', text: '源码里的名字和正文相反：代码里的 slot 是我们说的行（空闲行叫 free_slots），page 是我们说的槽。' },
+        { at: [-10.7 + 3 * 0.8, PT, ZQB], title: '行 4 被 A 拿着', text: '空闲行从列表尾部拿（1 2 3 4，A 拿走 4）。代码里的 slot 是我们说的行（空闲行叫 free_slots），page 是我们说的槽。KV 池 32 个槽、4 行是【假设】。' },
       ] },
     { title: '记：12095 落进位置 10',
       text: 'next_token_ids.tolist() 把拷回来的结果变成 Python 列表（第 474 行），批里只有 A 一条，它那一个 append 进 A.output_ids：托盘上的 12095 搬进位置 10，现在 1 个。它的 K/V 要等 A·D1 把它送进模型才算出来，写进槽 11。',
@@ -682,30 +683,31 @@ export function deep(K, opts) {
         { at: ldAt(4), title: 'checkpoint 和释放', text: 'checkpoint：没结束，把算好的交给树，行和锁留着。释放：结束了，交树、解锁、还行。' },
       ] },
     { title: '发：非流式，这一轮不发',
-      text: '接下来 stream_then_release 先“发”、后执行 kv_ops。发：A 没结束、是非流式请求（stream=False【默认】）。非流式默认每 50 个 token 中途发一次、结束时再发一次（SGLANG_FORCE_STREAM_INTERVAL = 50【默认】；源码只写了这个间隔，没写为什么）。1 % 50 ≠ 0 → 不发。A 一共只有 8 个输出，所以它只会在结束时发。',
+      text: '接下来 stream_then_release 先“发”、后执行 kv_ops。A 没结束、是非流式请求（stream=False【默认】）：非流式默认每 50 个 token 中途发一次、结束时再发一次（SGLANG_FORCE_STREAM_INTERVAL = 50【默认】）。1 % 50 ≠ 0 → 不发。A 只有 8 个输出，所以只在结束时发。',
       code: ['python/sglang/srt/managers/scheduler_components/output_streamer.py', 615, 618],
       view: V(-0.5, ZPT - 0.5, 13.4, PIZ1),
       state: { ...B2, q: qB2, cd: '', ld: LP(5, pick(dP, 5)), outN: 1, fr: ['None'], fl: ['None'], ops: KVOP(), sto: [0, 'hot'], pkg: 'none' },
       notes: [
         { at: tagAt(10, 1, 'send_token_offset = 0', ZPT), title: 'send_token_offset = 0', text: '贴在输出格的缝上：缝左边是已经发出去的，现在一个都没有。' },
         { at: [PKX, PT + 0.08, PKZ], title: '没有包', text: '虚线 = 不存在：这一轮 Detokenizer 什么都收不到。' },
+        { at: [PKX + 1.3, PT + 0.08, PKZ + 0.35], title: '非流式为什么还中途发', text: '源码只注释了"每 N 个 token 发一次中间结果"（environ.py:791），没写为什么。【推断】可能是为了输出很长时让 Detokenizer 分批解码，不必在结束时一次解一大段。' },
       ] },
     { title: '做 checkpoint：提示进树',
       text: '发完（这次没发）才执行 kv_ops：checkpoint 交到位置 extend_end = 10 为止（第 292 行），也就是位置 0–9、槽 1–10，前缀树里长出“A 的提示那一段”（怎么插见“前缀树”零件）；A.lock 从根换到这一段，它的锁计数 = 1（见“锁与逐出”零件）。最后 prefix_len = extend_end = 10。kv_committed_len 此刻是 11，但交的只是 prefill 算完的这 10 个——槽 11 归已发射的 A·D1 写。',
       code: ['python/sglang/srt/mem_cache/common.py', 298, 301],
       view: V(-12.4, ZPT - 0.5, 3.6, ZNP + 0.6),
-      state: { ...B2, q: qB2, cd: '', ld: LP(6, pick(dP, 6)), outN: 1, fr: ['None'], fl: ['None'], ops: KVOP('hot'), tree: [10, 'hot'], pp: [10, 'hot'], slotHot: RG(0, 9), pkg: 'none',
+      state: { ...B2, q: qB2, cd: '', ld: LP(6, pick(dP, 6)), outN: 1, fr: ['None'], fl: ['None'], ops: KVOP('hot'), tree: [10, 'hot'], pp: [10, 'hot'], slotHot: RG(0, 9), pkg: 'none', sto: [0], inf: [2],
         mt: { np: 1, lock: 'p', hot: 'p' } },
       notes: [
         { at: [(BX(0) + BX(10)) / 2, PT + 0.05, ZTR], title: '前缀树保管 0–9', text: '槽 1–10 从此归树管；A 的行 4 里还记着这些槽号，照常用。' },
-        { at: tagAt(10, -1, 'prefix_len = 10', ZPT), title: 'prefix_len：0 → 10', text: '它不是“定死的命中长度”：每次 checkpoint 之后更新为交到哪儿了。前缀树场景里它 = 命中长度，那是匹配时的初值。' },
+        { at: tagAt(10, -1, 'prefix_len = 10', ZPT), title: 'prefix_len：0 → 10', text: '它不是“定死的命中长度”：每次 checkpoint 之后设成 extend_end（这次 prefill 算到哪）；本演示里也正好是交给树的长度。前缀树场景里它 = 命中长度，那是匹配时的初值。' },
         { at: [TRX - 2.95, PT + 0.1, ZNP], title: 'A.lock：根 → 提示那一段', text: '原来指向根（根上不计数）。锁是路径上的计数，不是开关。' },
       ] },
     { title: '轮 2 收尾：在途减一',
       text: '结果处理完，_on_step_processed 把这一批每条请求的在途计数各减 1：A.inflight_steps 从 2（A·P、A·D1 都在途）变成 1（只剩 A·D1）。轮 9 排批时要看这个数。下一轮再从队头取 A·D1。',
       code: ['python/sglang/srt/managers/schedule_batch.py', 806, 808],
       view: V(-13.3, ZRD - 0.6, 10.0, ZQ + 0.9),
-      state: { ...B2, q: { cells: [[['A·D1', '在途']]] }, inf: [1, 'hot'], cd: '', ld: LP(-1, dP), outN: 1, fr: ['None'], fl: ['None'], ops: { n: 'kv_ops' }, tree: [10], pp: [10], pkg: 'none',
+      state: { ...B2, q: { cells: [[['A·D1', '在途']]] }, inf: [1, 'hot'], sto: [0], cd: '', ld: LP(-1, dP), outN: 1, fr: ['None'], fl: ['None'], ops: { n: 'kv_ops' }, tree: [10], pp: [10], pkg: 'none',
         mt: { np: 1, lock: 'p' }, fn: ['_on_step_processed(A·P)', '轮 2 · 收尾'] },
       notes: [
         { at: [INFX, PT + 0.12, ZQ], title: 'A.inflight_steps：2 → 1', text: '发射时 +1（schedule_batch.py:801-804），处理完 −1。' },
@@ -731,7 +733,7 @@ export function deep(K, opts) {
         { at: slotAt(11), title: '槽 12', text: '轮 3 排 A·D2 时分的。' },
       ] },
     { title: '判、排、发、做：都没事',
-      text: '剩下四件照轮 2 那样答，只是数换了：update_finish_state（第 1448 行）查 len 2 对 8 → 没结束；没结束的 decode 条什么 KV 操作都不排（只有 prefill 条排 checkpoint，第 588 行的条件）；stream_then_release 先发：非流式、2 % 50 ≠ 0 → 不发；再执行 release_ops：空的。prefill 的处理函数里这个队列叫 kv_ops，decode 的叫 release_ops（第 1388 行），是两个函数各自的局部变量。',
+      text: '剩下四件照轮 2 那样答：len 2 对 8 → 没结束；没结束的 decode 条什么 KV 操作都不排；先发：非流式、2 % 50 ≠ 0 → 不发；再执行 release_ops：空的（这几行）。decode 的处理函数里这个队列叫 release_ops（第 1390 行），和 prefill 那边的 kv_ops 是两个函数各自的局部变量。',
       code: ['python/sglang/srt/managers/scheduler_components/batch_result_processor.py', 1515, 1521],
       view: V(0.4, ZRD - 0.7, 13.4, ZQ + 0.9),
       state: { ...B3, q: { cells: [[['A·D2', '已发射']]], proc: 'A·D1 的结果' }, outN: 2, outHot: [1], ld: LD(-1, { 0: '拷回了', 1: '在', 2: '+25521', 3: '没结束', 4: '不排', 5: '不发', 6: '无事可做' }),
@@ -752,8 +754,8 @@ export function deep(K, opts) {
         { at: qAt(0), title: 'A·D7 在途', text: '它在轮 9 被处理。' },
       ] },
     { title: '轮 9 先排：A 被剔出运行批',
-      text: '轮 9 排批时，调度循环先找“在途那一步一记上就到上限”的请求：A 已确认 7 个输出，第 8 个还在途（A·D7），7 + 1 ≥ 8 → 把 A 从运行批 running_batch 里剔掉。运行批空了，这一轮不发射。所以 A 的第 8 个输出不会再被送进模型：没有第 9 次前向，它也就没有 K/V（本演示不跑 PD 分离）。只改了运行批，running_reqs 名单里 A 还在。',
-      code: ['python/sglang/srt/managers/scheduler.py', 5994, 5998],
+      text: '轮 9 排批时，先找“在途那一步一记上就到上限”的请求：A 已确认 7 个输出，第 8 个还在途（A·D7），7 + 1 ≥ 8 → 把 A 从运行批 running_batch 里剔掉（这几行）。运行批空了，这一轮不发射，A 的第 8 个输出不会再被送进模型、也就没有 K/V。running_reqs 名单里 A 还在。',
+      code: ['python/sglang/srt/managers/scheduler.py', 5998, 6002],
       view: V(-4.5, ZRD - 0.6, 11.4, ZQ + 0.9),
       state: { ...B9, q: { cells: [[['A·D7', '在途']], [['没有 A·D8', '不发射'], 1]] }, lists: { rr: 1, rb: 0, hot: 'rb' }, outN: 7,
         fn: ['update_running_batch', '轮 9 · 先排批：剔掉 A'], vd: [{ t: ['A：已确认 7 个 + 在途 1 个 ≥ 8', '→ 剔出运行批，这一轮不发射'], x: 7.2, z: ZRD, w: 7.4 }], ld: undefined },
@@ -795,7 +797,7 @@ export function deep(K, opts) {
       view: V(-12.6, ZFN - 0.7, -1.0, ZOP + 0.6),
       state: { ...E9, ld: LD(4, pick(d9, 4)), ops: REL('hot') },
       notes: [
-        { at: [FVX, PT + 0.15, ZOP], title: 'release_ops', text: '这一批里结束的请求的释放，“发”之后才执行（第 1388、1515-1521 行）。' },
+        { at: [FVX, PT + 0.15, ZOP], title: 'release_ops', text: '这一批里结束的请求的释放，“发”之后才执行（第 1390、1515-1521 行）。' },
       ] },
     { title: '发：把 8 个编号抄进包',
       text: 'stream_then_release 先发。A 已经结束，必发（output_streamer.py:587-593）。把这一条记进包里：rid "A"、结束原因 length 8、从 send_token_offset 0 起的全部输出——8 个 token 编号是抄过去的，A 的账本里一个不少。记完 send_token_offset = 8。轮 2–8 一次都没发，这是 A 的第一包，也是最后一包。',
@@ -834,25 +836,26 @@ export function deep(K, opts) {
         { at: ldAt(6), title: '最后一件：做 KV 操作', text: '只有本批没有附加输出时是先发后放（batch_result_processor.py:1507-1509）；本演示没有附加输出。' },
       ] },
     { title: '放：17 个交给前缀树',
-      text: 'release_kv_cache 先算 A 名下有 K/V 的长度：owned_kv_len = min(kv_committed_len 17, 提示 10 + 输出 8) = 17，第 8 个输出没有 K/V，不算（中间第 475-483 行：退掉“多前向了一步”的那一位只在长度恰好 = 提示 + finished_len 时才做，A 是 17 ≠ 18，不退；mamba 检查本演示不走）。然后 checkpoint 交给前缀树：位置 0–16、槽 1–17。提示的 10 个早在轮 2 进了树，新增的是 7 个输出那片叶子（槽 11–17）。同一次 checkpoint 里树还在提示边界再插一次提示（源码注释：在提示边界切开，好让逐出能只丢输出；本演示里这条边界早就有了，效果之一是提示那一段的访问先后排到输出之后——见“前缀树”“锁与逐出”零件）。A.lock 换到输出那片叶子：两段的锁计数都是 1。',
-      code: ['python/sglang/srt/mem_cache/common.py', 474, 486],
+      text: 'release_kv_cache 先算出 A 名下有 K/V 的长度 owned_kv_len = 17（第 474 行；第 8 个输出没有 K/V，不算），然后 checkpoint 交给前缀树（这几行）：位置 0–16、槽 1–17。提示的 10 个早在轮 2 进了树，新增的是 7 个输出那片叶子（槽 11–17）。',
+      code: ['python/sglang/srt/mem_cache/common.py', 484, 486],
       view: V(-5.6, ZTK - 0.5, 8.6, ZNL + 0.6),
       state: { ...E9, ld: LD(6, d9), sto: [8], lists: { rr: 0, rb: 0 }, env: 'pipe', pkg: 'gone', tree: [17, 'hot'], owned: [17, 'hot'], slotHot: RG(10, 16),
         mt: { np: 1, nl: 1, lock: 'l', hot: 'l' }, fn: ['release_kv_cache(A)', '轮 9 · 后放'] },
       notes: [
         { at: tagAt(17, -1, 'owned_kv_len = 17', ZQB), title: 'owned_kv_len = 17', text: 'req.py:941-948 取 kv_committed_len 和“提示 + finished_len”的小者。' },
-        { at: [TRX, PT + 0.15, ZNL], title: '新叶：A 的输出', text: '槽 11–17 第一次交给前缀树。树怎么插、边界那一下见“前缀树”零件。' },
-        { at: [TRX - 2.95, PT + 0.1, ZNL], title: 'A.lock 换到叶子', text: 'checkpoint 里先解旧锁、再锁新节点（unified_radix_cache.py:2060-2074）。' },
+        { at: [TRX, PT + 0.15, ZNL], title: '新叶：A 的输出', text: '槽 11–17 第一次交给前缀树。同一次 checkpoint 里提示还会在边界再插一次，见“前缀树”“锁与逐出”零件。' },
+        { at: [TRX - 2.95, PT + 0.1, ZNL], title: 'A.lock 换到叶子', text: 'checkpoint 里先解旧锁、再锁新节点（unified_radix_cache.py:2060-2074）：两段的锁计数都是 1。' },
       ] },
     { title: '放：解锁，尾巴是空的',
-      text: '交完之后：要 A 自己还的只有 [cache_protected_len, owned_kv_len) 这段——树保管的那段不归 A 还（第 495 行注释），交树后 cache_protected_len 已是 17，这段是空的；放开 A 手里的锁：路径上的锁计数各减 1，两段都归 0，A.lock = None（计数怎么减、归 0 之后谁能逐出见“锁与逐出”零件）。再还“多分配的尾巴”：位置从 owned_kv_len 到 kv_allocated_len 的槽——两者都是 17，尾巴是空的，一个槽都不还。',
+      text: '交完之后，A 自己要还的只有树没收下的那段 [cache_protected_len, owned_kv_len)：交树时 cache_protected_len 设成了 17，这段是空的。接着放开 A 的锁：路径上的锁计数各减 1，两段都归 0，A.lock = None。最后“多分配的尾巴” [17, 17) 也是空的。',
       code: ['python/sglang/srt/mem_cache/common.py', 495, 505],
       view: V(-6.0, ZFN - 0.6, 11.2, ZNL + 0.6),
       state: { ...E9, ld: LD(6, d9), sto: [8], lists: { rr: 0, rb: 0 }, env: 'pipe', pkg: 'gone', tree: [17], owned: [17], mt: { np: 0, nl: 0, lock: 'none', hot: 'pl' },
-        fn: ['release_kv_cache(A)', '轮 9 · 后放'], vd: [{ t: ['尾巴 = [owned 17, kv_allocated_len 17)', '→ 空：一个槽都不还'], x: 7.4, z: PKZ, w: 7.0 }] },
+        cpl: [17, 'hot'], fn: ['release_kv_cache(A)', '轮 9 · 后放'], vd: [{ t: ['[cache_protected_len 17, owned 17) → 空', '尾巴 [owned 17, kv_allocated_len 17) → 空'], x: 7.4, z: PKZ, w: 7.4 }] },
       notes: [
-        { at: [TRX + 2.65, PT + 0.1, ZNP], title: '锁计数归 0', text: '提示那一段和输出那片叶子都没人锁了：之后显存不够时，没锁的叶子可以被逐出。' },
-        { at: [7.4, PT + 0.1, PKZ], title: '尾巴是空的', text: 'A 结束时 kv_allocated_len = kv_committed_len = 17：没有多分配的槽。' },
+        { at: [TRX + 2.65, PT + 0.1, ZNP], title: '锁计数归 0', text: '提示那一段和输出那片叶子都没人锁了：之后显存不够时，没锁的叶子可以被逐出（见“锁与逐出”零件）。' },
+        { at: tagAt(17, -1, 'cache_protected_len = 17', ZCP), title: 'cache_protected_len = 17', text: '树保管的长度：checkpoint 交树时设的（unified_radix_cache.py:2078）。它左边的槽归树管，不归 A 还（第 495 行注释）。' },
+        { at: [7.4, PT + 0.1, PKZ], title: '这两段什么时候不空', text: '前一段：树只收按页对齐的部分，一页装多个 token（page_size > 1）时凑不满一页的尾巴由请求自己还。后一段：按 EOS 之类的停止 token 结束时，overlap 已经多发射了一步、多分了一个槽（第 555-558 行注释），在这里还掉。本演示按长度结束、一页一个 token，两段都空。' },
       ] },
     { title: '放：行 4 还回，账结清',
       text: '最后把行 4 还给 req_to_token：空闲行回到 1 2 3 4。行 4 里的旧槽号不清，下一个拿到行 4 的请求会逐格覆盖。槽 1–17 的 K/V 留在树里，等后来的请求借用（槽和行的去向见“KV 池与分配器”零件）。A 在调度器这一侧的账到此结清。',
@@ -869,7 +872,7 @@ export function deep(K, opts) {
   return {
     group, size: [SW, SD], height: 1.2,
     title: '结果处理：记、判、发、放',
-    intro: '调度器每一轮都要处理上一轮发射的那一步的结果：等它拷回 CPU、把新 token 记进请求、判断结束没有、决定这一轮发不发给 Detokenizer、给这条请求的 K/V 存进度或者释放。用请求 A 走一遍（10 个提示 token，max_new_tokens = 8【演示参数】）：轮 2 处理它的 prefill，轮 3–8 各处理一次 decode，轮 9 处理最后一步、按长度结束。A 的 8 个输出 token 是【假设】的示例（真实模型没跑过）。结束时先把包发出去、再释放：源码只规定了这个顺序，没写理由，下面说到理由的地方都标【推断】。GPU 怎么算、树怎么插、槽和行怎么分，各有各的零件，这里一句话指过去。',
+    intro: '调度器每一轮都要处理上一轮发射的那一步的结果：等它拷回 CPU、记下新 token、判断结束没有、决定发不发给 Detokenizer、给 K/V 存进度或释放。用请求 A 走一遍：轮 2 处理它的 prefill，轮 3–8 各处理一次 decode，轮 9 处理最后一步、按长度结束（A 的 8 个输出是【假设】的示例）。结束时先发包、再释放：源码只规定了这个顺序、没写理由，下面说到理由的地方都标【推断】。',
     steps, set,
   };
 }
