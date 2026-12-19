@@ -1075,4 +1075,4 @@ B、C 的 `text` 见 7.3，`cached_tokens` 各为 8【推断：`cached_tokens +=
 8. **分段图为什么在注意力处断开**（第五轮返工时模型执行场景的 agent 对源码纠正）：不是"注意力的形状随已有长度变、录不进固定形状的图"——那是我们推的，错了（非默认的 full 后端就把注意力录进了图）。
    源码的说法（`model_executor/runner/prefill_cuda_graph_runner.py:17-22`，CUDA 上默认的 breakable 后端；"在注意力处断开、注意力的元数据回放时在图外重算"的原话在 `model_executor/runner_backend/breakable_cuda_graph_backend.py:68-71`）：每个档位的图**只按一条请求录**，回放时用真实批的元数据；
    一批有多条请求，靠把注意力要的元数据和最后的 LM head 放在图外跑来支持。档位只定 token 数，不定一批有几条。
-   decode 图则是按批大小录的，每条正好 1 个新 token，历史多长只是填进固定大小缓冲里的数（`model_executor/runner/decode_cuda_graph_runner.py:18-19`），所以注意力可以整个录进去【推断：这个"所以"是我们的理解】。给理由就照这个给；不展开就只说"注意力在断点处现算"。
+   decode 图则是按批大小录的，每条正好 1 个新 token，历史多长只是填进固定大小缓冲里的数（按批大小录：`model_executor/runner/decode_cuda_graph_runner.py:426-431`；长度是填进缓冲的数：`:1377-1378`；默认 full、一个形状一张整图：`:18-19`），所以注意力可以整个录进去【推断：这个"所以"是我们的理解】。给理由就照这个给；不展开就只说"注意力在断点处现算"。
