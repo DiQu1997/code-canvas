@@ -627,7 +627,7 @@ export function deep(K, opts) {
       state: { ...R0, fn: ['_commit_prefill_admission(B)', '轮 11 · 准入时定下的账'], card: { B: ['pl', 'ee', 't'] } },
       notes: [
         { at: plAt('B'), title: 'prefix_len = 8', text: '名牌贴在一条缝上：缝左边 8 个 token 是借来的。' },
-        { at: eeAt('B'), title: 'extend_end = 10', text: '这一轮算到第 10 格左边的缝为止（不含）：这次要算的就是位置 8、9。K/V 是 A 当初算的。' },
+        { at: eeAt('B'), title: 'extend_end = 10', text: '这一轮算到第 10 格左边的缝为止（不含）：这次要算的就是位置 8、9。' },
         { at: tokAt('B', 3), title: '灰格：借来的前缀', text: '三条请求共享的前 8 个 token，K/V 已在显存，这次不再算。' },
       ] },
     { title: 'C 一样；各要算 2 个',
@@ -748,7 +748,7 @@ export function deep(K, opts) {
       notes: [
         { at: slotAt('B', 3), title: '槽 1–8：两条共用', text: 'B、C 的行里前 8 格都是槽 1–8：同一份 K/V，谁都不再算。' },
         { at: slotAt('B', 8.5), title: 'B：槽 18、19', text: '位置 8、9 这次新算，K/V 写到这里。' },
-        { at: slotAt('C', 8.5), title: 'C：槽 20、21', text: 'H100 上走的那个内核在同文件第 99–127 行。写行的细节见"KV 池与分配器"零件。' },
+        { at: slotAt('C', 8.5), title: 'C：槽 20、21', text: 'H100 上走同文件第 99–127 行那一支，它调的内核在 kernels/ops/memory/common.py。写行的细节见"KV 池与分配器"零件。' },
       ] },
     { title: 'input_ids 留空',
       text: '最后存字段：self.input_ids = None。为什么留空：4 个 id 还在 CPU 的 prefill_input_ids_cpu 里，发射（把批交给 GPU，下一步）时才拷进显存；到了 decode（之后每轮每条只算 1 个新 token），输入由 FutureMap（GPU 上按行号存每条上一步采出的 token）直接给。prefill 批组好了。',

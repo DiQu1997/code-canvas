@@ -578,8 +578,8 @@ export function deep(K, opts) {
       view: V_TREE,
       state: { tree: T_A9, lk: { NA: 0, NAO: 0 }, rank: { NAO: 1, NA: 2 }, rootTag: 1, bar: { e: 17, p: 0 }, fn: ['release_kv_cache(A)', '轮 9 · A 结束'] },
       notes: [
-        { at: lockAt('NAO'), title: '挂锁上的数 = lock_ref', text: '锁不是开关，是计数：每条在跑的请求把自己那条路径（从它的节点一直到根）上的节点各 +1。0 = 没人锁（锁梁抬起）。' },
-        { at: cellAt(8), title: '32 格的条', text: '槽 = KV 池里放一个 token 的 K/V 的位置；池子 32 个槽【假设】，真实 H100 上是几十万个。从左起：浅绿 = evictable，深绿 = protected，白 = 已分给在跑的请求、还没进树，虚线 = 空闲。新节点一建好，它的 token 先记进 evictable（unified_tree_core.py:1767-1769）。' },
+        { at: lockAt('NAO'), title: '挂锁上的数 = lock_ref', text: '锁不是开关，是计数：每条在跑的请求把自己那条路径上的节点各 +1（从它的节点往上，到根之前为止，根自己不加）。0 = 没人锁（锁梁抬起）。' },
+        { at: cellAt(8), title: '32 格的条', text: '槽 = KV 池里放一个 token 的 K/V 的位置；池子 32 个槽【假设】。从左起：浅绿 = evictable，深绿 = protected，白 = 已分给在跑的请求、还没进树，虚线 = 空闲。新节点一建好，它的 token 先记进 evictable（unified_tree_core.py:1767-1769）。' },
         { at: [XR, PT + 0.42, ZA], title: '根和名条', text: '根不存 token，它的锁开机就设成 1（第 590 行）。节点名条是请求的身份色、名字里带请求字母，共享段灰。' },
       ] },
     { title: '名次牌：N_A_out 比 N_A 旧',

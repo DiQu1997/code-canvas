@@ -583,7 +583,7 @@ export function deep(K, opts) {
         off: [19, 11], offHot: 1, calc: ['immediate 10 + 1 + 0 = 11', 'total_offset 0 + 11 + 8 = 19', 'current_offset 0 + 11 = 11'] },
       notes: [
         { at: toAt, title: 'total_offset = 19', text: '替 A 连将来的 8 个输出一起预留。' },
-        { at: coAt, title: '立即占 = 11', text: 'A 的 prefill 拿走 10 个槽，另 1 个是按页分配留的余量（一页 1 个槽时用不上）。另有一处拿它的余额和要价比：定长请求（ignore_eos：不理会结束符、必须出满 max_new 个）的放行检查。本演示没有这种请求。' },
+        { at: coAt, title: '立即占 = 11', text: 'A 的 prefill 拿走 10 个槽，另 1 个是按页分配留的余量（一页 1 个槽时用不上）。另有几条路会拿它的余额去比，本演示都不走，比如定长请求（ignore_eos：不理会结束符、必须出满 max_new 个）的放行检查。' },
         { at: crlAt(0), title: 'can_run_list = [A]', text: '这只是记账：放行的请求进这一轮的 prefill 批，真正分行、分槽在组批时（见"KV 池与分配器"零件）。队列里没有下一个，轮 1 的准入结束。' },
       ] },
 
@@ -682,7 +682,7 @@ export function deep(K, opts) {
       state: { ...B11, lock: L('B'), crl: ['B'], ask: askB, bal: { v: [15, 9, 0], m: '', res: 24 }, stamp: 'ok',
         off: [11, 3], calc: ['remaining_total 15 + 9 − 11 = 13', 'remaining_current 15 + 9 − 3 = 21', 'rem_chunk_tokens 8192 − 2 = 8190', '都 > 0 → CONTINUE'] },
       notes: [
-        { at: [CX - 1.6, T, 1.1], title: '两个余额', text: '第 607 行的 admits_more() 查 remaining_total、remaining_current 都 > 0；后者 = 空槽 + 可逐出 − 立即占。本演示里读立即占的就是这一查（每放行一条查一次）；它的余额 21 总比总预留的 13 大，先见底的总是总预留。' },
+        { at: [CX - 1.6, T, 1.1], title: '两个余额', text: '第 607 行的 admits_more() 查 remaining_total、remaining_current 都 > 0；后者 = 空槽 + 可逐出 − 立即占。本演示里读立即占的就是这一查（看每个候选之前、每放行一条之后各查一次）；它的余额 21 总比总预留的 13 大，先见底的总是总预留。' },
         { at: [CX - 1.6, T, 2.3], title: '两项输入量的额度', text: '都是一次 prefill 输入 token 数的上限：rem_input_tokens 默认 16384；rem_chunk_tokens 是前排那块 8192，超过它的长提示要分块算。本演示离上限很远，B 各用掉 2。' },
       ] },
 

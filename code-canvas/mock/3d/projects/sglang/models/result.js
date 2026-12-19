@@ -612,7 +612,7 @@ export function deep(K, opts) {
 
   const steps = [
     { title: '轮 2：先发射，后处理',
-      text: '调度器的主循环转一次叫一轮。前向（模型算一遍）的名字照请求记：A·P 是 A 的 prefill（整段提示算一遍），A·D1 是 A 的第 1 次 decode（再出一个 token）。本演示里一轮的先后是：收请求 → 排下一批 → 发射（把前向交给 GPU 排队）→ 处理上一轮发射的那一步。所以轮 2 先发射 A·D1，再回头处理 A·P 的结果。',
+      text: '调度器的主循环转一次叫一轮。前向（模型算一遍）的名字照请求记：A·P 是 A 的 prefill（把提示里还没算过的 token 一次算完；A 没有可借的前缀，10 个全算），A·D1 是 A 的第 1 次 decode（再出一个 token）。本演示里一轮的先后是：收请求 → 排下一批 → 发射（把前向交给 GPU 排队）→ 处理上一轮发射的那一步。所以轮 2 先发射 A·D1，再回头处理 A·P 的结果。',
       code: ['python/sglang/srt/managers/scheduler.py', 2541, 2548],
       view: V(-13.3, ZRD - 0.6, -3.5, ZQ + 0.9),
       state: { round: 2, q: { cells: [[['A·P', '结果待处理']], [['A·D1', '刚发射']]] } },
@@ -635,7 +635,7 @@ export function deep(K, opts) {
         { at: procAt(), title: '结果待拷回', text: '此刻还没等拷贝，下一步才等。' },
       ] },
     { title: '等：只等 A·P 的拷贝',
-      text: 'A·P 采样出的 token 编号在 GPU 上；发射时已经在单独的 copy 流（流 = GPU 上按先后执行的一条任务队列）上排了一次拷回 CPU，拷完记下事件 copy_done。copy_done.synchronize() 让主线程停在这里等它：只等 A·P 那份拷贝，不等刚发射的 A·D1。拷回来的是 [12095]，落在托盘上。',
+      text: 'A·P 采样出的 token 编号在 GPU 上；发射时已经在单独的 copy 流（流 = GPU 上一条按顺序执行的指令队列）上排了一次拷回 CPU，拷完记下事件 copy_done。copy_done.synchronize() 让主线程停在这里等它：只等 A·P 那份拷贝，不等刚发射的 A·D1。拷回来的是 [12095]，落在托盘上。',
       code: ['python/sglang/srt/managers/scheduler_components/batch_result_processor.py', 444, 446],
       view: V(-13.3, ZRD - 0.6, 4.3, ZQ + 0.9),
       state: { round: 2, q: { cells: [[['A·D1', '不等它']]], proc: 'A·P 的结果' }, cd: 'hot', lists: LST, tok: { k: 0, at: 'tray' },
@@ -651,9 +651,9 @@ export function deep(K, opts) {
       view: V(-12.4, ZPT - 0.5, 10.0, ZQB + 0.5),
       state: { ...B2, q: qB2, cd: '', ld: LP(-1, pick(dP, 2)), tok: { k: 0, at: 'tray' }, kcHot: true, slotHot: [10] },
       notes: [
-        { at: slotAt(10), title: '槽 11 已经分了', text: 'kv_committed_len = 已分到槽的位置数。轮 2 排 A·D1 时给位置 10 分了槽 11，分配时就记上（右边代码），所以它此刻是 11；槽 11 的 K/V 归已发射的 A·D1 写，不保证已写完。' },
+        { at: slotAt(10), title: '槽 11 已经分了', text: 'kv_committed_len 记的是已提交的 K/V 到第几个位置。普通 decode 一分到槽就记上（右边代码），所以本演示里它总等于已分到槽的位置数：轮 2 排 A·D1 时给位置 10 分了槽 11，它此刻是 11；槽 11 的 K/V 归已发射的 A·D1 写，不保证已写完。' },
         { at: tagAt(0, 1, 'prefix_len = 0', ZPT), title: 'prefix_len = 0', text: '匹配时它 = 命中长度；A 进来时树是空的，命中 0。之后每次 checkpoint 会更新它。' },
-        { at: [-10.7 + 3 * 0.8, PT, ZQB], title: '行 4 被 A 拿着', text: '空闲行从列表尾部拿（1 2 3 4，A 拿走 4）。代码里的 slot 是我们说的行（空闲行叫 free_slots），page 是我们说的槽。KV 池 32 个槽、4 行是【假设】。' },
+        { at: [-10.7 + 3 * 0.8, PT, ZQB], title: '行 4 被 A 拿着', text: '空闲行从列表尾部拿（1 2 3 4，A 拿走 4）。右边代码框里的 slots 指的是槽。KV 池 32 个槽、4 行【假设】。' },
       ] },
     { title: '记：12095 落进位置 10',
       text: 'next_token_ids.tolist() 把拷回来的结果变成 Python 列表（第 474 行），批里只有 A 一条，它那一个 append 进 A.output_ids：托盘上的 12095 搬进位置 10，现在 1 个。它的 K/V 要等 A·D1 把它送进模型才算出来，写进槽 11。',
