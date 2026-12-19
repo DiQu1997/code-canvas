@@ -369,7 +369,7 @@ function panel() {
   if (deep) {
     const d = P[deep.id].def, m = deep.m;
     const raw = new THREE.Color(d.color), badge = '#' + (K.lum(raw) > 0.45 ? raw.lerp(new THREE.Color(K.INK), 0.55) : raw).getHexString(); // 浅色零件的步号圈压深，白字才读得出
-    $('#body').innerHTML = `<div class="kicker"><a id="up">← ${esc(D.title)}</a> › ${esc(d.label)} 内部</div><h2>${esc(m.title)}</h2><p class="intro">${esc(m.intro || '')}</p>`
+    $('#body').innerHTML = `<div class="kicker"><a id="up">← ${esc(D.title)}</a> › ${esc(d.label)} 内部</div><h2>${esc(m.title)}</h2><p class="intro${deep.i ? ' folded' : ''}">${esc(m.intro || '')}</p>`
       + '<ol class="steps">' + m.steps.map((st, i) => `<li class="${i === deep.i ? 'cur' : i < deep.i ? 'done' : ''}" data-d="${i}"><span class="n" style="background:${badge}">${i + 1}</span><div><b>${esc(st.title)}</b>`
         + (i === deep.i ? `<p>${esc(st.text)}</p>` + ((st.notes || []).length ? '<ul class="pins">' + st.notes.map((nt, k) =>
           `<li><em style="background:${d.color}">${k + 1}</em><span><b>${esc(nt.title.replace(/^[\u2460-\u2473]\s*/, ''))}</b>${esc(nt.text)}</span></li>`).join('') + '</ul>' : '') + codeBox(st.code) : '')
@@ -390,7 +390,7 @@ function panel() {
       + (legendList(legendOf(inspecting), 'open') || '<p class="scope">这个零件还没有图例。</p>') + diveBtn(inspecting) + visits(inspecting) + '<button id="back">← 回到步骤</button>';
     return;
   }
-  let h = `<div class="kicker">第 ${L + 1} 课 / 共 ${D.lessons.length} 课</div><h2>${esc(ls.title)}</h2><p class="intro">${esc(ls.intro)}</p>`;
+  let h = `<div class="kicker">第 ${L + 1} 课 / 共 ${D.lessons.length} 课</div><h2>${esc(ls.title)}</h2><p class="intro${n && S ? ' folded' : ''}">${esc(ls.intro)}</p>`; // 开场白只在这一课的第 1 步完整显示；之后收成一行（点一下展开），右栏留给当前这一步
   if (!n) {
     h += `<h3>这块板子怎么看</h3><dl class="howto">${D.howto.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`;
     h += `<p class="scope">${esc(D.not_covered)}</p>`;
@@ -742,6 +742,7 @@ $('#zi').onclick = () => zoomBy(1.25);
 $('#zo').onclick = () => zoomBy(0.8);
 $('#home').onclick = () => (deep ? focus(deepBox(deep.m), 420, true) : overview(420)); // 内部场景里也是回到全貌
 $('#body').addEventListener('click', (e) => {
+  const folded = e.target.closest('.intro.folded'); if (folded) { folded.classList.toggle('open'); return; }
   if (e.target.closest('#back') || e.target.closest('#up')) return apply(false);
   const dive = e.target.closest('button.dive'), ds = e.target.closest('li[data-d]');
   if (dive) return enter(dive.dataset.id);
