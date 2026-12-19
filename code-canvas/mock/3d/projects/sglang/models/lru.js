@@ -573,7 +573,7 @@ export function deep(K, opts) {
 
   const steps = [
     { title: 'A 结束后：树和两本账',
-      text: '轮 9，A 生成完 8 个 token（输出内容是【假设】）、放掉了锁。树里两个节点：N_A（A 的 10 个提示 token，槽 1–10）和它下面的 N_A_out（A 的前 7 个输出，槽 11–17）。树里的 token 记两本账：没锁、可以删的记 evictable，锁住、不能删的记 protected；现在是 17 / 0（下文都按这个顺序写）。',
+      text: '轮 9，A 生成完 8 个 token、放掉了锁【假设：输出内容是示例】。树里两个节点：N_A（A 的 10 个提示 token，槽 1–10）和它下面的 N_A_out（A 的前 7 个输出，槽 11–17）。树里的 token 记两本账：没锁、可以删的记 evictable，锁住、不能删的记 protected；现在是 17 / 0（下文都按这个顺序写）。',
       code: ['python/sglang/srt/mem_cache/unified_cache/unified_tree_core.py', 592, 593],
       view: V_TREE,
       state: { tree: T_A9, lk: { NA: 0, NAO: 0 }, rank: { NAO: 1, NA: 2 }, rootTag: 1, bar: { e: 17, p: 0 }, fn: ['release_kv_cache(A)', '轮 9 · A 结束'] },
@@ -583,8 +583,8 @@ export function deep(K, opts) {
         { at: [XR, PT + 0.42, ZA], title: '根和名条', text: '根不存 token，它的锁开机就设成 1（第 590 行）。节点名条是请求的身份色、名字里带请求字母，共享段灰。' },
       ] },
     { title: '名次牌：N_A_out 比 N_A 旧',
-      text: '名次牌印的是访问先后。A 结束时 release 先把 17 个 token 整条插回，接着把提示的 10 个再插一次（这几行注释说用意是在提示边界切开节点）。本演示里切口轮 2 就有了，这一下的效果是又走了一遍 N_A、刷新了它的先后，所以 N_A_out 比 N_A 旧。',
-      code: ['python/sglang/srt/mem_cache/unified_radix_cache.py', 2018, 2020],
+      text: '名次牌印的是访问先后。A 结束时 release 先把 17 个 token 整条插回，接着把提示的 10 个再插一次（这几行开头的注释说用意是在提示边界切开节点）。本演示里切口轮 2 就有了，这一下的效果是又走了一遍 N_A、刷新了它的先后，所以 N_A_out 比 N_A 旧。',
+      code: ['python/sglang/srt/mem_cache/unified_radix_cache.py', 2018, 2031],
       view: V(-12.7, -7.9, 6.0, -4.2),
       state: { tree: T_A9, lk: { NA: 0, NAO: 0 }, rank: { NAO: 1, NA: 2 }, rankHot: 1, hotNode: ['NA'], bar: { e: 17, p: 0 }, fn: ['insert(A 的提示)', '轮 9 · 在提示边界再插一次'] },
       notes: [
@@ -631,7 +631,7 @@ export function deep(K, opts) {
       ] },
     { title: 'C 照此三下：1→2→3→2',
       text: '接着轮到 C，C 也命中到 N_shared，照 B 的做法走同样三下：临时锁 1 → 2、提交 2 → 3、退出临时锁 3 → 2。三下都不是 0 ↔ 1，账一下都没动。轮 11 结束：N_shared 的 lock_ref 是 2（B、C 各一把），账 9 / 8；中间出现过一个瞬时的 3。',
-      code: ['python/sglang/srt/managers/scheduler_components/prefill_admission.py', 1131, 1142],
+      code: ['python/sglang/srt/managers/scheduler_components/prefill_admission.py', 1137, 1142],
       view: V(-12.7, -7.9, 10.4, 3.6),
       state: { tree: T_B1, lk: L_B1(2), lkHot: ['NS'], bar: { e: 9, p: 8 }, fn: ['with _lock_node(C.last_node)', '轮 11 · 紧接着给 C 准入'],
         seq: SEQ([...qB(3).map(([t]) => [t, 'trail']), ['C 临时锁 1→2', 'hot'], ['C 提交 2→3', 'hot'], ['C 退出 3→2', 'hot']]) },
@@ -689,7 +689,7 @@ export function deep(K, opts) {
       notes: [
         { at: freeAt(0), title: '只剩槽 32', text: '槽从 free_pages 头部拿（token.py:61-62）。代码里的 page 就是我们说的槽。' },
         { at: cellAt(26), title: '请求手里 10 / 空闲 1', text: '白格 = B、C 手里还没进树的槽 22–31；最右的虚线格 = 唯一空着的槽 32。' },
-        { at: [2.6, PT + 0.1, 4.9], title: '为什么会不够', text: '只因为我们假设的池子只有 32 个槽；真实 H100 上有几十万个槽【推断】，这条时间线一次逐出都不会有。' },
+        { at: [2.6, PT + 0.1, 4.9], title: '为什么会不够', text: '只因为我们假设的池子只有 32 个槽；真实 H100 上有几十万个槽，这条时间线一次逐出都不会有【推断】。' },
       ] },
     { title: '缺口 1，上限 9',
       text: '先算缺口：要 2、空闲 1，缺 1（request_cnt）。这一趟的上限 walk_quota = max(缺口 1, 已逐出 0 + 全部可逐出 9) = 9。说成人话：最多可以把能逐的都逐光，但每逐出一个就看一眼池子，空闲够 2 个就停。',
@@ -709,7 +709,7 @@ export function deep(K, opts) {
       state: { tree: T_B2, lk: L_B2, bar: { e: 9, p: 12, h: 10 }, leaf: { NAO: 'hot' }, fn: ['判据（平时增量维护）', '轮 17 · 这里替它对一遍'],
         chk: { NS: '锁 2 → 不是', NT: '孩子带 K/V → 不是', NAO: '没锁、没孩子 → 是', NB: '锁 1 → 不是', NC: '锁 1 → 不是' } },
       notes: [
-        { at: chkAt('NT'), title: '为什么非叶子不能删', text: '【推断】N_A_out 的 K/V 是接在 France is 后面算的；删了中间的 N_A_tail，N_A_out 就从根走不到、再也借不出去。源码只写了规则：孩子还带 K/V 就不算叶子（第 2710-2714 行）。' },
+        { at: chkAt('NT'), title: '为什么非叶子不能删', text: 'N_A_out 的 K/V 是接在 France is 后面算的；删了中间的 N_A_tail，N_A_out 就从根走不到、再也借不出去【推断】。源码只写了规则：孩子还带 K/V 就不算叶子（第 2710-2714 行）。' },
         { at: chkAt('NS'), title: '祖先也删不了', text: 'B 锁的是 N_B，但加锁一路加到根，N_shared 也是 2：锁住一个节点，等于锁住它到根的整条路径。' },
         { at: rootLock, title: '根不算', text: '第 2706 行第一条就排除根；根的锁又恒为 1。' },
       ] },
@@ -763,7 +763,7 @@ export function deep(K, opts) {
         heap: { rows: [], rk: R_B2 }, vars: [[TRK, '7', ''], ['available_size()', '8', '']],
         vd: { t: ['空闲 8 对 要 2', '够了 → 停，堆清空'], x: 8.8, z: -1.6, w: 4.4 } },
       notes: [
-        { at: [8.8, PT + 0.1, -1.6], title: '为什么不多删一点', text: '源码注释只说分配请求"池子有空就停"（第 1441-1442 行）。【推断】树里的 K/V 是留给后来的请求借的，多删一个就少一段能复用的前缀。' },
+        { at: [8.8, PT + 0.1, -1.6], title: '为什么不多删一点', text: '源码注释只说分配请求"池子有空就停"（第 1441-1442 行）。树里的 K/V 是留给后来的请求借的，多删一个就少一段能复用的前缀【推断】。' },
         { at: heapAt(0), title: '堆清空', text: '_evict_device_end 把堆和 lv 都清掉（full.py:229-232）；下一趟会重新建。' },
       ] },
     { title: 'B 拿 32、C 拿 11',
@@ -785,7 +785,7 @@ export function deep(K, opts) {
         seq: { name: 'B 的账', chips: [['插 N_B_out → 9 / 12', 'trail'], ['解旧锁 → 11 / 10', 'trail'], ['锁新叶 → 2 / 19', 'hot']] } },
       notes: [
         { at: seqAt(XQ0 + 1.6), title: '账的逐次', text: '每块写的是这一下之后的 evictable / protected。挪账的都是 0 ↔ 1 的那几个节点。' },
-        { at: cardAt('NBO'), title: 'N_B_out：7 个', text: 'B 的前 7 个输出（输出内容是【假设】）；第 8 个没有 K/V，不进树。' },
+        { at: cardAt('NBO'), title: 'N_B_out：7 个', text: 'B 的前 7 个输出；第 8 个没有 K/V，不进树。输出内容是【假设】。' },
       ] },
     { title: '再整条解锁：B 放完',
       text: '换锁刚把 B 的锁挂到新叶上，release 紧接着整条解掉（这两行）：N_B_out、N_B 1 → 0，9 个挪回 evictable；N_shared 2 → 1，不挪。B 放完：11 / 10。',
@@ -811,14 +811,14 @@ export function deep(K, opts) {
         { at: cardAt('NT'), title: '三片叶子', text: 'N_A_tail、N_B_out、N_C_out：没锁、下面没孩子，都在可逐出叶子集合里。' },
       ] },
     { title: '假设：24 槽时的起点',
-      text: '换一个对照，不是时间线：【假设：池子只有 24 个槽】，其余照全局示例。起点照右边墨牌的四行一步步推出来：C 被拒、等 B 结束才进；B 独自跑时逐出过 N_A_out，所以 N_A_tail 已是叶子；B 结束留下没锁的 N_B、N_B_out。画面停在 C 第 4 次 decode：要 1 个槽，空闲 0。',
+      text: '换一个对照，不是时间线：池子只有 24 个槽，其余照全局示例【假设】。起点照右边墨牌的四条一步步推出来：C 被拒、等 B 结束才进；B 独自跑时逐出过 N_A_out，所以 N_A_tail 已是叶子；B 结束留下没锁的 N_B、N_B_out。画面停在 C 第 4 次 decode：要 1 个槽，空闲 0。',
       code: ['python/sglang/srt/mem_cache/allocator/base.py', 316, 320],
       view: V(-12.6, -8.3, 12.4, 3.7),
       state: { hypo: HYPO24, tree: S24, ghost: ['NAO'], lk: L_S24, slotsAlt: SLOT24, leaf: { NT: 'on', NBO: 'on' },
         bar: { e: 11, p: 10, h: 3, pool: 24 }, fn: ['C 第 4 次 decode：要 1 个槽', '【假设】24 槽'],
-        vd: { t: ['① 轮 11，C 的余额', '7 + 9 − 11 = 5 < 11 → 拒', '② B 第 6 次 decode 空闲用光', '→ 逐出 N_A_out', '③ B 用掉 11、12 后结束', 'C 进来拿 13、14', '④ C 再 decode 3 次', '用掉 15–17 → 空闲 0'], x: 9.5, z: -4.5, w: 6.5, lh: 0.78 } },
+        vd: { t: ['① 轮 11，C 的余额', '7 + 9 − 11 = 5 < 11 → 拒', '② B 第 6 次 decode', '时空闲已是 0 → 逐出 N_A_out', '③ B 用掉 11、12 后结束', 'C 进来拿 13、14', '④ C 再 decode 3 次', '用掉 15–17 → 空闲 0'], x: 9.5, z: -4.5, w: 6.5, lh: 0.78 } },
       notes: [
-        { at: [9.5, PT + 0.1, -6.3], title: '① 为什么 C 被拒', text: 'C 的余额 = 空闲 7 + 可逐出 9 − 已替 B 预留的 11 = 5，要价 11 不够（账怎么算见"准入"零件）。C 留在等待队列，B 结束前的几次再试都不够，B 释放后的下一轮才进。' },
+        { at: [9.5, PT + 0.1, -6.3], title: '① 为什么 C 被拒', text: 'C 的余额 = 空闲 7 + 可逐出 9 − 已替 B 预留的 11 = 5，要价 11 不够（账怎么算见"准入"零件）。C 留在等待队列：下一轮再试一次也不够（余额 8.4），之后运行批立着"已满"的旗，每轮挑 prefill 一开头就返回，B 释放后的下一轮才进。' },
         { at: cardAt('NT'), title: '两片没锁的叶子', text: 'N_A_tail 和 B 的输出 N_B_out。N_B 没锁，但下面挂着 N_B_out，不是叶子；N_shared、N_C 被 C 锁着。' },
         { at: cellAt(22), title: '空闲 0', text: 'evictable 11 + protected 10 + C 手里的 3（槽 15–17）= 24。' },
       ] },
@@ -845,7 +845,7 @@ export function deep(K, opts) {
       notes: [
         { at: popAt(1), title: '父节点在同一趟里进堆', text: '第 211-219 行：lv 的父节点若已是候选，先推进堆，再弹。它之前不在这一趟的堆里，这是第一次进。' },
         { at: freeAt(9), title: '[32, 11..17, 9, 10]', text: '两次还槽都拼到尾部。' },
-        { at: [3.3, PT + 0.1, -1.9], title: '真实里什么时候会这样', text: '一趟要的槽比已弹出的叶子能还的多时会接着取：上一个被逐出节点的父节点若已是没锁的叶子，先补进堆，再和堆里其余叶子比谁更旧。这里堆是空的，所以轮到 N_A_tail。本演示真实时间线里唯一的那次逐出（轮 17）和上一步的 24 槽对照，都是删一片就够了。' },
+        { at: [3.3, PT + 0.1, -1.9], title: '真实里什么时候会这样', text: '逐出一片叶子、槽还回去之后，池子里的空闲还不够这次要的数，才接着取：上一个被逐出节点的父节点若已是没锁的叶子，先补进堆，再和堆里其余叶子比谁更旧。这里堆是空的，所以轮到 N_A_tail。本演示真实时间线里唯一的那次逐出（轮 17）和上一步的 24 槽对照，都是删一片就够了。' },
       ] },
   ];
 

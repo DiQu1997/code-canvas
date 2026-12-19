@@ -349,8 +349,8 @@ export function deep(K, opts) {
   function build(s, W) {
     // 全貌步的大字区名
     if (s.titles) {
-      W('t.led', () => noShadow(K.silk('账本：要价 · 余额 · 比大小', 9.0, 1.0, { ink: DGREY })), [-4.6, FT + 0.01, 0.2]);
-      W('t.cnt', () => noShadow(K.silk('累计预留', 5.0, 1.0, { ink: DGREY })), [CX, FT + 0.01, -0.4]);
+      W('t.led', () => noShadow(K.silk('账本：要价 · 余额 · 比大小', 9.0, 1.0, { ink: INK })), [-4.6, FT + 0.01, 0.2]);
+      W('t.cnt', () => noShadow(K.silk('累计预留', 5.0, 1.0, { ink: INK })), [CX, FT + 0.01, -0.4]);
     }
     // 前排：轮次、函数、小人
     if (s.round) W(`round|${s.round}`, () => plate(s.round, 2.4, 0.7, PAPER, { h: 0.06, dash: INK }), [-9.4, PT, 3.7]);
@@ -378,7 +378,7 @@ export function deep(K, opts) {
     // KV 池
     if (s.pool) {
       const p = s.pool, n = p.n || 32, tree = p.tree || 0, prot = p.prot || 0;
-      W(`ptitle|${n}`, () => plate(`KV 池 · 【假设】${n} 个槽`, 6.6, 0.62, LGREY, { h: 0.06 }), [PTX, PT, PTZ]);
+      W(`ptitle|${n}`, () => plate(`KV 池 · ${n} 个槽【假设】`, 6.6, 0.62, LGREY, { h: 0.06 }), [PTX, PT, PTZ]);
       const kind = (i) => (i > n ? 'none' : i <= prot ? 'prot' : i <= tree ? 'evict' : p.bnew && (i === 18 || i === 19) ? 'b' : 'free');
       for (let i = 1; i <= 32; i++) {
         const k = kind(i);
@@ -434,7 +434,7 @@ export function deep(K, opts) {
       const [to, co] = s.off, c = s.offHot ? HOT : PAPER;
       W('totag', () => plate('total_offset · 总预留', CW, 0.58, NAME, { h: 0.05 }), [CX, PT, -2.2]);
       W(`toval|${to}|${c}`, () => plate(String(to), CW, 0.78, c, { h: 0.12 }), [CX, PT, -1.45]);
-      W('cotag', () => plate('current_offset · 这一轮马上要占', CW, 0.58, NAME, { h: 0.05 }), [CX, PT, -0.55]);
+      W('cotag', () => plate('current_offset · 立即占', CW, 0.58, NAME, { h: 0.05 }), [CX, PT, -0.55]);
       W(`coval|${co}|${c}`, () => plate(String(co), CW, 0.78, c, { h: 0.12 }), [CX, PT, 0.2]);
     }
     if (s.calc) { const d = 0.58 * s.calc.length + 0.16; W(`calc|${s.calc.join('|')}`, () => plate(s.calc, CW + 0.2, d, INK, { h: 0.1 }), [CX, PT, CALC0 + d / 2]); }
@@ -533,12 +533,12 @@ export function deep(K, opts) {
       view: V_ALL,
       state: { ...R1, titles: 1 },
       notes: [
-        { at: cellAt(15), title: 'KV 池', text: '【假设】32 个槽（槽 0 是占位，不算）。轮 1 时前缀树是空的，32 个全空。' },
+        { at: cellAt(15), title: 'KV 池', text: '32 个槽（槽 0 是占位，不算）【假设】。轮 1 时前缀树是空的，32 个全空。' },
         { at: [-4.6, T, 0.2], title: '账本', text: '先空着：一会儿给 A 定价时出现。' },
         { at: qAt(0), title: '等待队列 [A]', text: 'A 的 10 个提示 token 刚到。' },
       ] },
     { title: '名额：最多再收 4 条',
-      text: '先看人数：名额 = min(上限 − 在跑的条数, 空着的行) = min(4 − 0, 4) = 4。上限 max_running_requests 和可用的行（req_to_token 表一行放一条请求）都是【假设】的 4。中间那段注释和两个 beam 项本演示里都是 0。排队用默认的 FCFS（先来先服务）：没设优先级就不重排。',
+      text: '先看人数：名额 = min(上限 − 在跑的条数, 空着的行) = min(4 − 0, 4) = 4。上限 max_running_requests 和可用的行（req_to_token 表一行放一条请求）都是 4【假设】。中间那段注释和两个 beam 项本演示里都是 0。排队用默认的 FCFS（先来先服务）：没设优先级就不重排。',
       code: ['python/sglang/srt/managers/scheduler.py', 5206, 5219],
       view: V_FRONTR,
       state: { ...R1, vars: VARS('hot') },
@@ -547,28 +547,26 @@ export function deep(K, opts) {
         { at: qAt(0), title: 'FCFS 不动顺序', text: '只有设了优先级才按优先级排。' },
       ] },
     { title: '建账本：预留从 0 起',
-      text: '要挑 prefill 时新建一本账（PrefillAdder）：total_offset 是替放行的请求连将来的输出一起预留的总量，current_offset 是这一轮马上要占的量，都从 0 起。新建时先替在跑的请求预留它们将来的输出（右边代码）：轮 1 没人在跑，加 0。',
+      text: '要挑 prefill 时新建一本账（PrefillAdder），账上两个累计数：总预留 total_offset 替放行的请求连将来的输出一起记，立即占 current_offset 只记这次 prefill 要拿的槽，都从 0 起。新建时先替在跑的请求预留它们将来的输出（右边代码）：轮 1 没人在跑，加 0。',
       code: ['python/sglang/srt/managers/scheduler_components/prefill_admission.py', 324, 330],
       view: V_CNTV,
-      state: { ...R1, off: [0, 0], offHot: 1, vars: VARS('', 'hot', 'hot') },
+      state: { ...R1, off: [0, 0], offHot: 1 },
       notes: [
-        { at: toAt, title: '两本账都从 0 起', text: '后面每个候选算余额时，都要先扣掉 total_offset。' },
-        { at: varAt(1), title: 'new_token_ratio = 0.7', text: '默认初值，只给在跑请求的将来输出打折；轮 1 没东西可乘。本时间线里它没影响任何一个数，最后的假设步才用上。' },
-        { at: varAt(2), title: 'rem_chunk_tokens = 8192', text: '一次 prefill 最多算几个 token（H100 上的默认值）。' },
+        { at: toAt, title: '两个累计数都从 0 起', text: '后面每个候选算余额时，都要先扣掉总预留。' },
       ] },
     { title: 'A 的要价：19',
-      text: '给 A 定价，按"把它跑完要多少"算：要新算的 token 10（命中 0）+ 最多还会输出的 8 + 每条一页余量 1 + 槽位预留 0 = 19。牌子和代码逐项对应，见标注 ③。',
+      text: '给 A 定价，按"把它跑完要多少"算：要新算的 token 10（命中 0）+ 最多还会输出的 8 + 一页余量 1（按页分配时一条请求可能多用一页）+ 槽位预留 0（有的分配器要给请求另留槽，本演示用的不要）= 19。牌子和代码的对应见标注 ③。',
       code: ['python/sglang/srt/managers/scheduler_components/prefill_admission.py', 1479, 1488],
       view: V_ASK,
       state: { ...A1, ask: { v: ASK_A, m: 'read', res: 19, rm: 'hot' } },
       notes: [
-        { at: aV(2), title: 'max_new = 8', text: 'min(8 − 已出 0, 4096)，4096 是默认上限。要价算上了将来的输出：A 还会生成最多 8 个 token，每个都可能要一个槽。' },
-        { at: aV(3), title: '+1：一页余量', text: '每条请求留一页的余量；page_size 默认 1，一页就是一个槽。' },
+        { at: aV(2), title: 'max_new = 8', text: 'min(8 − 已出 0, 4096)：4096 是估将来输出时每条请求的封顶（环境变量 SGLANG_CLIP_MAX_NEW_TOKENS_ESTIMATION 的默认值）。A 还会生成最多 8 个 token，每个都可能要一个槽。' },
+        { at: aV(3), title: '+1：一页余量', text: '右边开头的注释：按页分配时一条请求可能多用一页。page_size 默认 1，一页就是一个槽。' },
         { at: aR, title: '牌子 ↔ 代码', text: 'len(fill_ids) = full_untruncated_fill_ids 的长度；prefix_len = 在前缀树里命中的长度；max_new = _swa_new_tokens(req)；page_size = per_req_token_overhead；槽位预留 = _request_slot_reserve_for_req(req)，本演示用的分配器恒给 0。' },
       ] },
     { title: 'A 的余额 32：放行',
       text: '余额 remaining_total = 空槽 + 可逐出 − total_offset（右边代码）= 32 + 0 − 0 = 32。"可逐出"是树里没人锁的 token：槽不够时可以逐出、把槽收回来，所以也算进余额（见"锁与逐出"零件）。再比大小：要价严格小于余额才放行，19 < 32，A 放行。',
-      code: ['python/sglang/srt/mem_cache/prefill_budget.py', 245, 258],
+      code: ['python/sglang/srt/mem_cache/prefill_budget.py', 254, 258],
       view: V_CARD,
       state: { ...A1, ask: { v: ASK_A, m: '', res: 19 }, bal: { v: [32, 0, 0], m: 'read', res: 32, rm: 'hot' }, stamp: 'ok' },
       notes: [
@@ -577,20 +575,20 @@ export function deep(K, opts) {
         { at: vdAt, title: '严格小于', text: '等于也不行（prefill_budget.py 第 352 行）。' },
       ] },
     { title: '记账：19 / 11',
-      text: '放行后提交：A 进本轮名单 can_run_list，然后记账：immediate（马上要占的）= 新算 10 + 一页 1 + 0 = 11；total_offset 加 11 + 将来的输出 8 → 19；current_offset 加 11 → 11。这只是记账，真正拿槽在组批时。队列里没有下一个，轮 1 的准入结束。',
+      text: '放行后 A 进本轮名单 can_run_list，再记账：immediate = 新算 10 + 一页余量 1 + 0 = 11；总预留加 11 + 将来的输出 8 → 19，立即占只加 11。立即占只在"还收不收下一个"时被查；总预留每次都比它加得多、余额总先见底，所以本演示里卡人的从来是总预留。',
       code: ['python/sglang/srt/mem_cache/prefill_budget.py', 429, 436],
       view: V_CNT,
       state: { ...A1, crl: ['A'], ask: { v: ASK_A, m: '', res: 19 }, bal: { v: [32, 0, 0], m: '', res: 32 }, stamp: 'ok',
         off: [19, 11], offHot: 1, calc: ['immediate 10 + 1 + 0 = 11', 'total_offset 0 + 11 + 8 = 19', 'current_offset 0 + 11 = 11'] },
       notes: [
         { at: toAt, title: 'total_offset = 19', text: '替 A 连将来的 8 个输出一起预留。' },
-        { at: coAt, title: 'current_offset = 11', text: '这一轮 prefill 马上要占的。' },
-        { at: crlAt(0), title: 'can_run_list = [A]', text: '放行的请求进这一轮的 prefill 批；分行、分槽见"KV 池与分配器"零件。' },
+        { at: coAt, title: '立即占 = 11', text: 'A 的 prefill 拿走 10 个槽，另 1 个是按页分配留的余量（一页 1 个槽时用不上）。只有定长请求（ignore_eos）的准入才拿它的余额来比，本演示不走。' },
+        { at: crlAt(0), title: 'can_run_list = [A]', text: '这只是记账：放行的请求进这一轮的 prefill 批，真正分行、分槽在组批时（见"KV 池与分配器"零件）。队列里没有下一个，轮 1 的准入结束。' },
       ] },
 
     // ───── 换段：轮 11
     { title: '换段：轮 11 前的池子',
-      text: '时间跳到轮 11（A 在轮 9 结束，轮 10 空转）。A 留在前缀树里 17 个 token，占槽 1–17：提示 10 个 + 输出 7 个——A 的第 8 个输出【假设】从没送进模型算过，没有 K/V。A 的锁已放掉，17 个全算可逐出；空槽是 18–32 共 15 个。账本看池子只读这两个数（右边代码）。',
+      text: '时间跳到轮 11（A 在轮 9 结束，轮 10 空转）。A 留在前缀树里 17 个 token，占槽 1–17：提示 10 个 + 输出 7 个（输出是【假设】的）；A 的第 8 个输出从没送进模型算过，没有 K/V。A 的锁已放掉，17 个全算可逐出；空槽是 18–32 共 15 个。账本看池子只读这两个数（右边代码）。',
       code: ['python/sglang/srt/mem_cache/prefill_budget.py', 245, 254],
       view: V_POOLX,
       state: { ...R11, pool: P17, owners: ['槽 1–10：A 的提示（10 个 token）', '槽 11–17：A 的输出（7 个；第 8 个没有 K/V）'], groups: [[1, 10], [11, 17]], queue: [] },
@@ -620,7 +618,7 @@ export function deep(K, opts) {
         { at: legAt(P17, 'evict'), title: '可逐出仍是 17', text: '劈开只是把一段拆成两段，不动槽，也还没人锁。' },
       ] },
     { title: 'B 的要价：11',
-      text: '给 B 定价（第 1301 行，算法同 A）：10 − 8 + 8 + 1 + 0 = 11。只有 2 个新 token 要算，将来的 8 个输出照样全额算上。注意次序：要价在进临时锁（第 1312 行的 with）之前就算好了，锁只影响余额，不影响要价。中间 if 那几行管带状态的模型，本演示不走。',
+      text: '给 B 定价（第 1301 行，算法同 A）：10 − 8 + 8 + 1 + 0 = 11。只有 2 个新 token 要算，将来的 8 个输出照样全额算上。中间 if 那几行管带状态的模型，本演示不走。',
       code: ['python/sglang/srt/managers/scheduler_components/prefill_admission.py', 1300, 1312],
       view: V_ASK,
       state: { ...B11, pool: P17S, ask: { v: ASK_BC, m: 'read', res: 11, rm: 'hot' } },
@@ -634,13 +632,13 @@ export function deep(K, opts) {
       view: V_LOCKL,
       state: { ...B11, lock: LH('Bt'), pool: { ...P8, hot: 1 }, ask: askB },
       notes: [
-        { at: lockAt, title: '为什么要挪', text: '源码注释：临时钉住，把这段前缀从可逐出的预算里排除。【推断】不排除的话，这 8 个槽会同时被算成"B 要借用的"和"可以逐出来腾地方的"。' },
-        { at: holdAt(0), title: 'B 的临时锁', text: '只活在 with 块里：算余额、比大小、提交都在块内（要价在进块之前已算好），出块就解开。' },
+        { at: lockAt, title: '为什么要挪', text: '源码注释：临时钉住，把这段前缀从可逐出的预算里排除。不排除的话，这 8 个槽会同时被算成"B 要借用的"和"可以逐出来腾地方的"【推断】。' },
+        { at: holdAt(0), title: 'B 的临时锁', text: '只活在 with 块里：算余额、比大小、提交都在块内，出块就解开。要价在进块之前（第 1301 行）就算好了，所以锁只影响余额、不影响要价。' },
         { at: legAt(P8, 'evict'), title: '可逐出 9', text: '剩下 France is 2 个 + A 的输出 7 个，没人锁。' },
       ] },
     { title: 'B 的余额 24：放行',
       text: '余额 = 空槽 15 + 可逐出 9 − total_offset 0 = 24——可逐出读到的是加了临时锁之后的 9，不是 17。再比大小（同 A，严格小于）：11 < 24，B 放行。',
-      code: ['python/sglang/srt/mem_cache/prefill_budget.py', 245, 258],
+      code: ['python/sglang/srt/mem_cache/prefill_budget.py', 254, 258],
       view: V_CARD,
       state: { ...B11, lock: L('Bt'), ask: askB, bal: { v: [15, 9, 0], m: 'read', res: 24, rm: 'hot' }, stamp: 'ok' },
       notes: [
@@ -669,14 +667,14 @@ export function deep(K, opts) {
         { at: crlAt(0), title: 'can_run_list = [B]', text: '提交时（上一步）记进来的。' },
       ] },
     { title: '出 with 2→1；还能收',
-      text: '提交完 with 块结束，临时锁解开：lock_ref 2 → 1，B 持有 1 把（减到 0 才挪账，这次不挪）。然后 add_one_req 返回 budget_state()（右边代码）决定看不看下一个：两个余额都 > 0，两项计算量的额度 rem_input_tokens、rem_chunk_tokens 也都 > 0，返回 CONTINUE，接着看 C。',
+      text: '提交完 with 块结束，临时锁解开：lock_ref 2 → 1，只剩 B 自己那把（减到 0 才挪账，这次不挪）。然后 add_one_req 返回 budget_state()（右边代码）决定还看不看下一个：两个余额都 > 0、两项计算量的额度也没用完，返回 CONTINUE，接着看 C。',
       code: ['python/sglang/srt/managers/scheduler_components/prefill_admission.py', 606, 621],
       view: V_LOCKCNT,
       state: { ...B11, lock: LH('B'), crl: ['B'], ask: askB, bal: { v: [15, 9, 0], m: '', res: 24 }, stamp: 'ok',
         off: [11, 3], calc: ['remaining_total 15 + 9 − 11 = 13', 'remaining_current 15 + 9 − 3 = 21', 'rem_chunk_tokens 8192 − 2 = 8190', '都 > 0 → CONTINUE'] },
       notes: [
         { at: lockAt, title: 'lock_ref = 1', text: 'B 这一段，锁的次序是 0 → 1 → 2 → 1。' },
-        { at: [CX - 1.6, T, 1.1], title: '两个余额', text: '第 607 行的 admits_more() 查的就是 remaining_total、remaining_current 都 > 0；后者 = 空槽 + 可逐出 − current_offset。13、21 和轮 1 那次恰好相同，是巧合。' },
+        { at: [CX - 1.6, T, 1.1], title: '两个余额', text: '第 607 行的 admits_more() 查 remaining_total、remaining_current 都 > 0；后者 = 空槽 + 可逐出 − 立即占。立即占的余额 21 总比总预留的余额 13 大，先见底的总是总预留的余额。' },
         { at: [CX - 1.6, T, 2.3], title: '计算量的额度', text: 'rem_input_tokens：一次 prefill 最多输入的 token（默认 16384），B 用掉 2；rem_chunk_tokens 是前排那块 8192 的牌子，B 用掉 2。' },
       ] },
 
@@ -711,9 +709,9 @@ export function deep(K, opts) {
       text: '11 严格小于 13，C 也放行。差得不多：C 的余额 = 空槽（池子 − 17）+ 可逐出 9 − B 的 11 = 池子 − 19。所以池子至少 31 个槽，C 才能和 B 同一批；30 个槽时 11 < 11 不成立。',
       code: ['python/sglang/srt/mem_cache/prefill_budget.py', 350, 353],
       view: V_CARD,
-      state: { ...C11, lock: L('B', 'Ct'), bal: { v: [15, 9, 11], m: '', res: 13 }, cmp: ['11 < 13', '→ 放行'] },
+      state: { ...C11, lock: L('B', 'Ct'), bal: { v: [15, 9, 11], m: '', res: 13 }, stamp: 'ok' },
       notes: [
-        { at: vdAt, title: '只差 2', text: '池子 ≥ 31 才同批。墨色牌 = 一次比较的结果，用完就收。' },
+        { at: vdAt, title: '只差 2', text: '池子 ≥ 31 才同批。' },
       ] },
     { title: 'C 提交 2→3，记账 22/6',
       text: '照 B 那次：提交 req.lock，lock_ref 2 → 3（C 的临时锁还没解开，所以瞬时是 3），C 进 can_run_list；记账 total_offset = 11 + 3 + 8 = 22，current_offset = 3 + 3 = 6。',
@@ -736,14 +734,14 @@ export function deep(K, opts) {
         { at: crlAt(0), title: 'can_run_list = [B, C]', text: '这两条组成轮 11 的 prefill 批。本演示里全程没有请求被拒。' },
       ] },
     { title: '预留防的是什么',
-      text: '这本账只管"这一轮同时放几个进来"：把每个候选将来最多还要的槽也算上，防的是一轮放进太多、之后一起 decode 时不够用。下一轮要挑 prefill 时账本重建，按在跑请求的实况重算，这一轮记的 22 / 6 不带过去。放进来之后的每轮 decode，靠排 decode 前的检查（右边代码）。',
-      code: ['python/sglang/srt/managers/schedule_batch.py', 1591, 1597],
+      text: '总预留防的是新放进来的和已经在跑的请求，之后 decode 时一起不够用（在跑的那份在新建账本时先估上）；立即占只记这次 prefill 要拿的槽，本演示里从没卡过人。两个数都不带到下一次挑 prefill。放进来之后每轮 decode 够不够，靠排 decode 前的检查（右边代码）。',
+      code: ['python/sglang/srt/mem_cache/allocator/base.py', 322, 336],
       view: V_CNT,
       state: { ...R11, fn: ['get_new_batch_prefill()', '轮 11 · 这本账管什么'], queue: [], crl: ['B', 'C'], pool: P8, off: [22, 6],
-        calc: ['这一轮：替 B、C 各留 11', '下一轮挑 prefill：新建，重算', '每轮 decode 前：不够就逐出', '再不够：退回等待队列'] },
+        calc: ['总预留 22：B、C 以后最多要的', '立即占 6：这次 prefill 要拿的', '轮 12–20 队列空，没再建账本', 'decode 前：不够先逐出，再比'] },
       notes: [
-        { at: toAt, title: '22 只活这一轮', text: '它是准入用的临时账，不是长期占着的额度。' },
-        { at: calcAt(4), title: 'decode 前的检查', text: '空槽不够就向前缀树要（逐出，本演示在轮 17 发生一次）；再不够才把请求退回等待队列（退让，本演示没发生）。' },
+        { at: toAt, title: '22 只活这一次', text: '准入用的临时账，不是长期占着的额度。轮 1、轮 11 建账本时运行批都是空的，没有替在跑请求估的那份；后面 24 槽的对照里会看到它。' },
+        { at: calcAt(4), title: 'decode 前的检查', text: '右边先向前缀树要槽（逐出，本演示在轮 17 发生一次），再比空槽够不够。不够时先等快结束的请求释放，再不然才把请求退回等待队列（退让）；这两支本演示都没发生。' },
       ] },
 
     // ───── 假设：池子只有 24 槽
@@ -759,7 +757,7 @@ export function deep(K, opts) {
         { at: bMini, title: 'B 的余额 16', text: '7 + 9 − 0，B 照样放行（11 < 16）。' },
       ] },
     { title: '假设：C 余额 5，拒绝',
-      text: 'C 的要价还是 11；余额 = 空槽 7 + 可逐出 9 − total_offset 11 = 5；11 < 5 不成立，返回 NO_TOKEN。被拒是因为账本已替 B 预留了 11，不是空槽不够。拒绝后调度器在运行批上立起"满了"的标志 batch_is_full（右边代码：本轮已放行 B，所以为真），不再看后面的候选。',
+      text: 'C 的要价还是 11；余额 = 空槽 7 + 可逐出 9 − total_offset 11 = 5，11 < 5 不成立，被拒：是账本已替 B 预留了 11，不是空槽不够。候选循环就此停下；运行批上立起"满了"的标志（右边代码，本轮放行过 B 所以为真），可它立在空的旧运行批上，下一轮就作废。',
       code: ['python/sglang/srt/managers/scheduler.py', 5667, 5671],
       view: V(-10.7, -2.7, 4.7, 2.9),
       state: { ...H24, fn: FNCH, cand: 'C', crl: ['B'], lock: L('B', 'Ct'), off: [11, 3], who: 'C',
@@ -771,7 +769,7 @@ export function deep(K, opts) {
         { at: [VDX - 0.15, T, FLZ], title: '"满了"的标志', text: '立在此刻的运行批上；它是空的（B 的 prefill 批还没并进来）。' },
       ] },
     { title: '假设：下一轮先替 B 预留',
-      text: '还在 24 槽的假设里：轮 12 C 再试一次（为什么还能再试见标注 ③）。新账本先替在跑的 B 预留将来的输出，这回打折：B 已出 0 个（本演示里先排、后处理上一步的结果，B 的第一个输出还没处理），(8 − 0) × new_token_ratio 0.7 = 5.6（右边代码）。',
+      text: '还在 24 槽的假设里：轮 12 C 再试一次，此时 B 的 prefill 已拿走槽 18、19，空槽剩 5。新账本先替在跑的 B 预留将来的输出，这回打折：B 已出 0 个（第一个输出还没处理），(8 − 0) × new_token_ratio 0.7 = 5.6（右边代码）。',
       code: ['python/sglang/srt/managers/scheduler_components/prefill_admission.py', 406, 416],
       view: V_CNTV,
       state: { ...H24B, vars: VARS('', 'hot'), lock: L('B'), off: [5.6, 0], offHot: 1,
@@ -780,7 +778,7 @@ export function deep(K, opts) {
       notes: [
         { at: calcAt(3), title: '为什么打折', text: 'new_token_ratio 是"在跑请求还会输出多少"的估计（可能提前遇到 EOS 停下）：初值 0.7，每个 decode 轮减约 0.001，空转时重置。定长（ignore_eos）的不打折（第 407 行）。刚准入的请求按 max_new 全额算；为什么在跑的打折、新来的不打折，源码没说。' },
         { at: toAt, title: 'total_offset = 5.6', text: '建账本时就记进去了，C 的余额里扣的就是它。' },
-        { at: [VDX - 0.15, T, FLZ], title: '为什么还能再试', text: '轮 12 的运行批换成了 B 的 prefill 批这个新对象，上一轮的标志立在旧的空对象上，没跟过来。' },
+        { at: [VDX - 0.15, T, FLZ], title: '为什么还能再试', text: '轮 12 的运行批换成了 B 的 prefill 批这个新对象，上一轮立在旧的空对象上的标志没跟过来。' },
       ] },
     { title: '假设：C 余额 8.4，再拒',
       text: 'C 的要价仍是 11；余额 = 空槽 5（槽 20–24，B 拿走了 18、19）+ 可逐出 9 − 5.6 = 8.4，11 < 8.4 不成立 → 再拒。这回标志立在有 B 的运行批上，之后每轮挑 prefill 一开头就返回（右边代码），直到 B 结束、被剔出运行批时标志才清掉。全项目只有这里 new_token_ratio 真起作用。',
@@ -792,14 +790,14 @@ export function deep(K, opts) {
       notes: [
         { at: legAt(H24B.pool, 'free'), title: '空槽 5', text: '槽 20–24。' },
         { at: bR, title: '余额 8.4', text: '5 + 9 − 5.6。' },
-        { at: [VDX - 0.15, T, FLZ], title: 'C 什么时候能进', text: '【推断】B 结束后锁放掉，它占的槽都算可逐出，下一次建账本时余额就够 C 了。' },
+        { at: [VDX - 0.15, T, FLZ], title: 'C 什么时候能进', text: 'B 结束后锁放掉，它占的槽都算可逐出，下一次建账本时余额就够 C 了【推断】。' },
       ] },
   ];
 
   return {
     group, size: [SW, SD], height: 1.0,
     title: '准入：一轮放谁进来的账',
-    intro: '调度器每一轮挑 prefill 批之前，给等待队列里的每个候选算一笔账：把它跑完要多少（要价）、池子还剩多少（余额），严格小于才放行，放行名单交给组批。数据用轮 1 的 A 和轮 11 的 B、C（只给有活的轮编号：A 独自跑轮 1–10，在轮 9 结束、轮 10 空转），KV 池 32 槽、4 行是【假设】的小数字；最后四步换成"池子只有 24 槽"的假设做对照。请求的色块印着字母（A 玫红、B 紫、C 棕）。',
+    intro: '调度器每次要挑 prefill 批时，给等待队列里的每个候选算一笔账：把它跑完要多少（要价）、池子还剩多少（余额），严格小于才放行，放行名单交给组批。数据用轮 1 的 A 和轮 11 的 B、C（A 独自跑轮 1–10，在轮 9 结束，轮 10 是紧接着的那一轮空转；之后的空转不编号），最后四步换成"池子只有 24 槽"做对照，KV 池 32 槽、4 行是小数字【假设】。请求的色块印着字母（A 玫红、B 紫、C 棕）。',
     steps, set,
   };
 }

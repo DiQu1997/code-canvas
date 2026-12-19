@@ -422,7 +422,7 @@ export function deep(K, opts) {
         W('qhead', () => plate('头', 0.56, 0.72, PAPER, { h: 0.05, dash: INK }), [QX0 - 0.74, FT, QZ1]);
         if (q.length > 16) {
           const xr = QX(15) + CHW / 2 + 0.08;
-          W('qturn', () => wire([[xr, FT + 0.14, QZ1], [xr + 0.42, FT + 0.14, QZ1], [xr + 0.42, FT + 0.14, QZ2], [xr + 0.14, FT + 0.14, QZ2]], DGREY, 0.05, 'cone'), [xr, FT + 0.14, QZ1]);
+          W('qturn', () => wire([[xr, FT + 0.14, QZ1], [xr + 0.62, FT + 0.14, QZ1], [xr + 0.62, FT + 0.14, QZ2], [xr + 0.14, FT + 0.14, QZ2]], DGREY, 0.08, 'cone'), [xr, FT + 0.14, QZ1]);
         }
         const L = q.length - 1, dx = L < 16 ? 1 : -1;
         W(`qtail|${dx}`, () => plate('尾', 0.56, 0.72, PAPER, { h: 0.05, dash: INK }), [QX(L) + dx * 0.74, FT, QZ(L)]);
@@ -444,7 +444,7 @@ export function deep(K, opts) {
       sh.forEach((r, j) => W(`srow|${r}`, () => plate(`行 ${r}`, 0.84, CHD, PAPER, { h: 0.12 }), [SX(j), FT + 0.05, TZ], sHot.has(r) ? HOT : PAPER));
       if (sh.length) W('stail', () => plate('尾', 0.56, 0.72, PAPER, { h: 0.05, dash: INK }), [SX(sh.length - 1) + 0.76, FT, TZ]);
     }
-    if (s.rpi) W(`rpi|${s.rpi[0]}`, () => tag(`req_pool_indices = ${s.rpi[0]}`), [0.2, FT, TZ], s.rpi[1] ? HOT : GREY);
+    if (s.rpi) W(`rpi|${s.rpi[0]}`, () => tag(`req_pool_indices = ${s.rpi[0]}`), [0.2, FT, TZ + 0.15], s.rpi[1] ? HOT : GREY);
     // 表
     W('tblname', () => tag('req_to_token'), [-10.6, FT, HZ], GREY);
     W('poslbl', () => plate('位置 →', 1.15, 0.66, PAPER, { h: 0.04 }), [-8.25, FT, HZ]);
@@ -580,7 +580,7 @@ export function deep(K, opts) {
 
   const steps = [
     { title: '开机：三样东西',
-      text: '这一步只认位置。后排是空闲槽队列：槽是显存里存一个 token 的 K/V 的位置，源码里叫 page，所以这个队列叫 free_pages。中间是 req_to_token 表，一条请求占一行。前排是 KV 池本身。【假设】池子 32 个槽，开机时队列是 1、2、…、32。',
+      text: '这一步只认位置。后排是空闲槽队列：槽是显存里存一个 token 的 K/V 的位置，源码里叫 page，所以这个队列叫 free_pages。中间是 req_to_token 表，一条请求占一行。前排是 KV 池本身。池子 32 个槽、开机时队列是 1、2、…、32【假设】。',
       code: ['python/sglang/srt/mem_cache/allocator/token.py', 43, 46],
       view: ALL,
       state: { ...BOOT },
@@ -590,7 +590,7 @@ export function deep(K, opts) {
         { at: kvAt(20), title: 'KV 池', text: '一格一个槽，槽号和队列里的牌一一对应。' },
       ] },
     { title: 'req_to_token 和空闲行',
-      text: 'req_to_token 是 GPU 上的一张整数表，开机全是 0。【假设】可用 4 行，代码另外多建一个占位的行 0。空着的行记在 Python 列表 free_slots 里：[1, 2, 3, 4]，行 0 不在里面。注意源码的叫法和我们相反（右上的对照牌）：slot 是我们说的行，page 是我们说的槽。',
+      text: 'req_to_token 是 GPU 上的一张整数表，开机全是 0。可用的有 4 行【假设】。代码另外多建一个占位的行 0。空着的行记在 Python 列表 free_slots 里：[1, 2, 3, 4]，行 0 不在里面。注意源码的叫法和我们相反（右上的对照牌）：slot 是我们说的行，page 是我们说的槽。',
       code: ['python/sglang/srt/mem_cache/memory_pool.py', 528, 536],
       view: V(-12.2, -5.8, 9.0, 1.1),
       state: { ...BOOT, shelf: SH0, note: { t: ['我们叫 → 源码叫 → 空闲的记在', '行 → slot → free_slots', '槽 → page → free_pages'], x: 5.4, z: -1.15, w: 6.4 } },
@@ -600,7 +600,7 @@ export function deep(K, opts) {
         { at: [5.4, FT + 0.1, -1.15], title: '叫法对照', text: 'page_size = 1 时一页就是一个槽。下面凡是代码里出现 slot / page，都照这张牌换算。' },
       ] },
     { title: 'KV 池：33 个槽 × 28 层',
-      text: '每一层各有一块 k_buffer（存 K）和一块 v_buffer（存 V），第一维是槽（代码里叫 rows，指槽数，不是表的行）：32 + page_size = 33，多出来的是占位的槽 0。page_size 是一页装几个 token，默认 1，所以本演示里一页就是一个槽。Qwen3-0.6B 有 28 层【外部】，画面只画第 l 层的 k_buffer。',
+      text: '每一层各有一块 k_buffer（存 K）和一块 v_buffer（存 V），第一维是槽（代码里叫 rows，指槽数，不是表的行）：32 + page_size = 33，多出来的是占位的槽 0。page_size 是一页装几个 token，默认 1，所以本演示里一页就是一个槽。画面只画第 l 层的 k_buffer；Qwen3-0.6B 一共 28 层【外部】。',
       code: ['python/sglang/srt/mem_cache/memory_pool.py', 2973, 2977],
       view: V(-12.1, 2.2, 7.0, 7.1),
       state: { ...BOOT },
@@ -664,7 +664,7 @@ export function deep(K, opts) {
       view: V(-9.8, -0.4, 6.0, 6.3),
       state: { ...BOOT, ...A1, fn: fnAP, gpu: true, t: { 4: RG(1, 10) }, kv: KV_A10, kvHot: [6], row: [4], pos: [5], slot: [6, 1], trail: [[4, 5]], wires: [[4, 5, 6, HOT]] },
       notes: [
-        { at: kvAt(6), title: 'k_buffer[l][6]', text: 'A 位置 5 的 K。v_buffer[l][6] 里是它的 V，同一个槽号。为什么不给每条请求一段连续显存？源码没直说【推断】：槽可以零散地拿、零散地还；借前缀时只要抄槽号，K/V 不用搬。' },
+        { at: kvAt(6), title: 'k_buffer[l][6]', text: 'A 位置 5 的 K。v_buffer[l][6] 里是它的 V，同一个槽号。为什么不给每条请求一段连续显存？源码没直说：槽可以零散地拿、零散地还；借前缀时只要抄槽号，K/V 不用搬【推断】。' },
         { at: [(CX(5) + KX(6)) / 2 - 0.4, 1.35, (RZ(4) + KZ(6)) / 2], title: '行、位置 → 槽 → K/V', text: '两级：表把"第几条请求的第几个位置"翻译成槽号，槽号再指到每一层的显存。' },
       ] },
     { title: '轮 2：decode 拿 1 个槽',
@@ -678,7 +678,7 @@ export function deep(K, opts) {
         { at: at(FNX, TZ), title: '提示这时进树', text: '同一轮后半段处理 A·P 的结果时，A 的 10 个提示 token 进了前缀树：树接手槽 1–10（见"前缀树"零件）。' },
       ] },
     { title: '写进第 10 格',
-      text: 'decode 写表只写一格：写在这条请求"现在的长度" seq_lens = 10 那一格（新 token 还没算进长度），所以 req_to_token[4, 10] = 11。位置 10 放的是 A 的第 1 个输出 12095（" Paris"）【假设：真实模型没跑过】；轮 2 发射的 A·D1 会把它的 K/V 写进槽 11。',
+      text: 'decode 写表只写一格：写在这条请求"现在的长度" seq_lens = 10 那一格（新 token 还没算进长度），所以 req_to_token[4, 10] = 11。位置 10 放的是 A 的第 1 个输出 12095（" Paris"），轮 2 发射的 A·D1 会把它的 K/V 写进槽 11。输出 token 是【假设】，真实模型没跑过。',
       code: ['python/sglang/srt/mem_cache/allocation.py', 822, 826],
       view: V_W,
       state: { ...BOOT, ...A1, fn: fnA2, q: RG(12, 32), tray: [11], trayMode: 'gold', t: { 4: RG(1, 11) }, hot: [[4, 10]], kv: KV_A10,
@@ -736,7 +736,7 @@ export function deep(K, opts) {
         { at: chipAt(0), title: 'make_room(4)', text: '空闲 15 ≥ 4，前缀树一个都不用逐出。' },
       ] },
     { title: '写两行：前 8 格抄同样的槽号',
-      text: '写表分两段（同一段代码，逐条请求的写法）。前缀段：树把 B、C 命中的那段前缀上的槽号拼出来，都是 [1..8]，抄进行 3、行 4 的前 8 格——两行指向同一批槽。新算段：行 3 的位置 8、9 ← 18、19，行 4 的 ← 20、21。',
+      text: '写表分两段（同一段代码，逐条请求的写法；H100 上由一段内核程序一次做完，同第 6 步）。前缀段：树把 B、C 命中的那段前缀上的槽号拼出来，都是 [1..8]，抄进行 3、行 4 的前 8 格——两行指向同一批槽。新算段：行 3 的位置 8、9 ← 18、19，行 4 的 ← 20、21。',
       code: ['python/sglang/srt/mem_cache/allocation.py', 136, 145],
       view: V(-12.2, -5.8, 9.0, 1.1),
       state: { ...A8, ...B1, q: RG(22, 32), tray: RG(18, 21), trayMode: 'gold', t: BC(10), hot: [...RA(0, 9, 3), ...RA(0, 9, 4)] },
@@ -826,7 +826,7 @@ export function deep(K, opts) {
       ] },
     { title: '轮 19：只还行，不还槽',
       text: 'B、C 在轮 19 同时结束（轮 20 空转），照 A 那次：各把 7 个输出插进树，要还的都是 17 − 17 = 0，一个槽都不还，队列还是 [14..17]；再先 B 后 C 各还一行，free_slots 又是 [1, 2, 3, 4]。树里 28 个槽 + 空闲 4 个 = 32。',
-      code: ['python/sglang/srt/mem_cache/common.py', 498, 510],
+      code: ['python/sglang/srt/mem_cache/common.py', 496, 510],
       view: V_KV,
       state: { ...A8, fn: fnB9, own: {}, q: RG(14, 17), shelf: SH0, shelfHot: [3, 4], t: {}, stale: { 3: ROW_B, 4: ROW_C }, kv: kvAfterEvict(17), br: [[1, 13], [18, 32]],
         brText: ['黑框 = 树里 28 个', '槽 1–13、18–32'],
@@ -834,14 +834,14 @@ export function deep(K, opts) {
       notes: [
         { at: kvAt(11), title: '槽 11 现在是 C 的', text: '装着 C 的位置 15，归树保管，等下一个请求来借或被逐出。' },
         { at: kvAt(15), title: '槽 14–17 空着', text: '空闲槽一个没多。' },
-        { at: at(CARDX, cardZ(3, 4.75)), title: '28 + 4 = 32', text: '行 3、4 的数照旧留在表里，没人读。结束的请求把槽留在树里，空闲槽只会越来越少；之后要槽，不够时就靠逐出收回【推断】。' },
+        { at: at(CARDX, cardZ(3, 4.75)), title: '28 + 4 = 32', text: '行 3、4 的数照旧留在表里，没人读。结束的请求把槽留在树里、不还给空闲队列；之后不够时靠逐出收回【推断】。' },
       ] },
   ];
 
   return {
     group, size: [SW, SD], height: 1.6,
     title: 'KV 池：拿行、拿槽、还',
-    intro: 'Scheduler 主线程每排一批，都要给新 token 找地方放 K/V：在 req_to_token 表里拿一行，从空闲队列拿槽，把槽号写进这一行；读的时候反过来按表查槽。这一层从开机走到 B、C 结束（只给有活的轮编号：A 跑轮 1–10，在轮 9 结束、轮 10 空转；B、C 跑轮 11–20），池子 32 个槽、表 4 行是演示用的【假设】。行首小牌和槽上印着请求字母、涂它的颜色（A 玫红、B 紫、C 棕）。',
+    intro: 'Scheduler 主线程每排一批，都要给新 token 找地方放 K/V：在 req_to_token 表里拿一行，从空闲队列拿槽，把槽号写进这一行；读的时候反过来按表查槽。这一层从开机走到 B、C 结束（A 独自跑轮 1–10，在轮 9 结束、轮 10 空转；B、C 一起跑轮 11–20；两段之间的空转不编号），池子 32 个槽、表 4 行是演示用的【假设】。行首小牌和槽上印着请求字母、涂它的颜色（A 玫红、B 紫、C 棕）。',
     steps, set,
   };
 }

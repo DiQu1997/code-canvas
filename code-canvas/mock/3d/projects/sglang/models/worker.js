@@ -247,7 +247,7 @@ export default function worker(K, opts) {
       text: 'decode 挑不小于批大小的最小一张图回放；【假设】4 行下只录 1、2、4。',
       ref: ['python/sglang/srt/model_executor/runner/decode_cuda_graph_runner.py', 1801, 1801] },
     { at: [segs[1].x, BH + 0.13, zSeg], title: '分段图',
-      text: 'token 数向上凑到档位、补齐不超过 2 倍；各层注意力在断点处现算。',
+      text: 'token 数向上凑到档位；凑到的档位不超过真实 token 数的 2 倍才用图（不到最小档 4 个的不受此限）。各层注意力在断点处现算。',
       ref: ['python/sglang/srt/model_executor/runner/prefill_cuda_graph_runner.py', 1675, 1686] },
     { at: [xObj + 0.85, BH + 0.17, lanes.eager.z], title: '即时执行',
       text: '两种图都用不上时，逐个算子直接跑；本演示的前向都用上了图【推断】。',
@@ -339,8 +339,8 @@ export function deep(K, opts) {
   };
   const LOG = { P: [['B', 5, 26194, 1.3], ['C', 7, 21718, 2.9]], D: [['B', 2, 13, 4.1], ['C', 2, 13, 5.7]] };
   const BUF = {
-    D: [[26194, 10, 22, 3, 11, '行3 前11格'], [21718, 10, 23, 4, 11, '行4 前11格']],
-    H: ['不清零', 0, 0, 0, 1, '行0 前1格'],
+    D: [[26194, 10, 22, 3, 11, '行3 前11位'], [21718, 10, 23, 4, 11, '行4 前11位']],
+    H: ['不清零', 0, 0, 0, 1, '行0 第0位'],
   };
   // token 位那两排：BC·P 的 4 个 / A·P 的 10 个（牌子上写"哪条·位置"，和档位的数分开）
   const TOK = { BC: [['B', 8], ['B', 9], ['C', 8], ['C', 9]], A: [...Array(10).keys()].map((p) => ['A', p]) };
@@ -762,7 +762,7 @@ export function deep(K, opts) {
       state: { route: {}, rec: true },
       notes: [
         { at: rcAt('d'), title: '① decode 图', text: '每种批大小一张。真实配置录 36 种；本演示假设 req_to_token 只有 4 行，只录 1、2、4【假设下推断】。' },
-        { at: rcAt('p'), title: '② 分段图', text: '每个 token 档位一张，默认 58 档：4、8、12、…、8192。开机时先录分段图、再录 decode 图，喂的是一份假批（cuda_graph_setup.py:481-499）。' },
+        { at: rcAt('p'), title: '② 分段图', text: '每个 token 档位一张，默认 58 档：4、8、12、…、8192。开机时先录分段图、再录 decode 图（cuda_graph_setup.py:481-499），录的时候喂的是一份假批（prefill_cuda_graph_runner.py:1793-1794）。' },
         { at: rcAt('e'), title: '③ 即时执行', text: '不录图，逐个算子直接发射。三个 runner 就是代码里的那三行。' },
       ] },
     { title: '选路①：不是 decode 图',
@@ -788,7 +788,7 @@ export function deep(K, opts) {
       view: V_PRE,
       state: { route: { hot: 'p', act: 'p' }, bucket: { rows: ['BC'], pick: 4, mode: 'gold' }, vd: [{ t: ['补齐后 4 ≤ 真 token 4 × 2', '→ 用分段图'], x: 11.0, z: -3.1, w: 5.6 }] },
       notes: [
-        { at: vdAt(11.0, -3.1), title: '为什么限 2 倍', text: '源码注释（base_cuda_graph_runner.py:202-204）：回放会把补出的 token 位也真算一遍，补多了，省下的发射开销抵不上多做的计算。' },
+        { at: vdAt(11.0, -3.1), title: '为什么限 2 倍', text: '源码注释（prefill_cuda_graph_runner.py:202-204）：回放会把补出的 token 位也真算一遍，补多了，省下的发射开销抵不上多做的计算。' },
         { at: [RLX, PT + 0.05, RC.p.z], title: '走上这条路', text: '橙色短轨 = 这一次前向走的路（model_runner.py:2485-2494）。' },
       ] },
     { title: '分段回放：注意力现算',
@@ -867,7 +867,7 @@ export function deep(K, opts) {
         { at: fbAt('ext'), title: 'None', text: 'decode 时不建 extend 字段。' },
       ] },
     { title: '选路①：这次 decode 图能用',
-      text: '照样先判 ①：DECODE 属于能用图的模式；decode 图的 can_run_graph 再看批大小，默认没开补齐，只比"不超过录过的最大批"：2 ≤ max_bs 4【假设下推断】。通过，回放 decode 图。',
+      text: '照样先判 ①：DECODE 属于能用图的模式；can_run_graph 再看批大小：默认允许补齐（框里的 disable_padding 默认 False），只比"不超过录过的最大批"：2 ≤ max_bs 4【假设下推断】。通过，回放 decode 图。',
       code: ['python/sglang/srt/model_executor/runner/decode_cuda_graph_runner.py', 1014, 1018],
       view: V_RT,
       state: { route: { hot: 'd', act: 'd' }, vd: [{ t: ['DECODE：能用图的模式', 'bs 2 ≤ max_bs 4 → 回放 decode 图'], x: 8.6, z: -0.9, w: 5.8 }] },
@@ -893,12 +893,12 @@ export function deep(K, opts) {
         { at: bufAt(3, 2), title: '条 2、3 这张图不读', text: '缓冲按最大批 4 条开，bs = 2 的图只读前 2 条。' },
       ] },
     { title: '图外填 page_table',
-      text: '注意力的元数据在图外另填：FA3（H100 上默认的注意力内核 FlashAttention 3）要一张 page_table，每条一排槽号，就是 req_to_token 行 3、行 4 的前 11 格；cache_seqlens = [11, 11]。这几行交给 GPU 上的一段内核一次填好。',
+      text: '注意力的元数据在图外另填：FA3（H100 上默认的注意力内核 FlashAttention 3）要一张 page_table，每条一排槽号，就是 req_to_token 行 3、行 4 的前 11 个位置；cache_seqlens = [11, 11]。这几行交给 GPU 上的一段内核一次填好。',
       code: ['python/sglang/srt/layers/attention/flashattention_backend.py', 3726, 3734],
       view: V(5.2, -7.6, 15.0, -2.2),
       state: { dbs: { pick: 2, raw: 2, mode: 'gold' }, buf: { m: 'D', hot: [5] } },
       notes: [
-        { at: bufAt(0, 5), title: '行 3 的前 11 格', text: '行 3 = [1..8, 18, 19, 22]，行 4 = [1..8, 20, 21, 23]（槽号）：注意力照它去 KV 池读历史 K/V（见"Qwen3"零件）。' },
+        { at: bufAt(0, 5), title: '行 3 的前 11 个位置', text: '行 3 = [1..8, 18, 19, 22]，行 4 = [1..8, 20, 21, 23]（槽号）：注意力照它去 KV 池读历史 K/V（见"Qwen3"零件）。' },
         { at: bufAt(1, 4), title: 'cache_seqlens = [11, 11]', text: '由 seq_lens 得来：注意力每条只读到第 11 个为止。' },
       ] },
     { title: '一次回放 → [13, 13]',
@@ -921,7 +921,7 @@ export function deep(K, opts) {
         { at: bufAt(3, 2), title: '补的第 4 条', text: '它的缓冲里填什么，下一步看。' },
       ] },
     { title: '假设：补的那条填 0 和 1',
-      text: 'fill_from 给补的那条填值：req_pool_indices、out_cache_loc、positions 填 0，seq_lens 填 1（FA3 的填充值），input_ids 不清零（补的位不读）。于是它读 req_to_token 行 0 的前 1 格，即槽 0；算出的无用 K/V 也写进槽 0【推断，没在 GPU 上跑】。',
+      text: 'fill_from 给补的那条填值：req_pool_indices、out_cache_loc、positions 填 0，seq_lens 填 1（FA3 的填充值），input_ids 不清零（补的位不读）。于是它读 req_to_token 行 0 的第 0 个位置，即槽 0；算出的无用 K/V 也写进槽 0【推断，没在 GPU 上跑】。',
       code: ['python/sglang/srt/model_executor/cuda_graph_buffer_registry.py', 682, 695],
       view: V_HYP,
       state: { hypo: true, dbs: { pick: 4, raw: 3, mode: 'gold' }, buf: { m: 'H', mode: 'hot' }, hpl: 'hot' },

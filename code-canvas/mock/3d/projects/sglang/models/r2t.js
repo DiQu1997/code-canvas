@@ -206,7 +206,7 @@ export default function r2t(K, opts) {
     { at: [cx(12), yTile + tileH, rz(2)],
       title: '一行一条请求',
       text: '第几格就是第几个位置，格里写着那个位置的 K/V 存在几号槽。',
-      ref: ['python/sglang/srt/mem_cache/allocation.py', 118, 127] },
+      ref: ['python/sglang/srt/mem_cache/allocation.py', 136, 145] },
     { at: [cx(3), yTile + tileH, (rz(3) + rz(4)) / 2],
       title: '借来的前缀',
       text: 'B、C 的前 8 格抄的是树里 A 写的槽 1–8；K/V 只有一份，不复制。',

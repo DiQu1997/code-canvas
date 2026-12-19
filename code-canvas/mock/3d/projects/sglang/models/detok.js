@@ -432,7 +432,7 @@ export function deep(K, opts) {
   function build(s, W) {
     // 收到的包
     if (s.pk && s.pk.mode === 'one') {
-      W('pk1|one', () => plate(['整包（默认非流式）：A 的 8 个编号', '12095 · 25521 · 101 · 374 · 279 · 1290 · 4226 · 13', '附 header · finish_reason = length'], 8.6, 2.1, HOT, { h: 0.1 }), [4.2, PT - 0.04, ZP]);
+      W('pk1|one', () => plate(['整包（默认非流式）：A 的 8 个编号', '12095 · 25521 · 101 · 374 · 279 · 1290 · 4226 · 13', '附 header（提示尾）· finish_reason = length'], 8.6, 2.1, HOT, { h: 0.1 }), [4.2, PT - 0.04, ZP]);
     } else if (s.pk) {
       const cur = s.pk.cur || [], done = s.pk.done ?? (cur.length ? Math.min(...cur) - 1 : 0);
       PKT.forEach(([id, extra], i) => {
@@ -591,7 +591,7 @@ export function deep(K, opts) {
     { title: '整包：13 个编号进，29 个字出',
       text: 'header 里是提示的最后 5 个 token，接上 8 个输出，带上共 13 个编号。这包带 finish_reason = length（按长度结束），走"结束分支"：解完之后一次发出 29 个字符。内部怎么一段段解、被拆开的 ✨ 怎么办，下面换成流式一包一包看。',
       code: ['python/sglang/srt/managers/incremental_detokenize.py', 238, 246],
-      view: V(-9.6, -4.8, 10.4, 4.0),
+      view: V(-12.0, -4.8, 10.4, 4.0),
       state: { band: { n: 13 }, vd: { t: ['结束分支：解完整段，一次发出', 'output_str[0:] → 29 个字符'], x: 1.2, z: -0.6, w: 10.4, ld: 1.0 }, tape: { n: 29, hot: [0, 29] } },
       notes: [
         { at: cellAt(2), title: '浅灰 5 格：提示尾', text: 'header 带来的提示最后 5 个 token；后 8 格是 A 的输出。格子下行是这个 token 单独解码的样子，␣ 表示空格。' },
@@ -626,14 +626,13 @@ export function deep(K, opts) {
         { at: readAt(5), title: 'read_offset = 5', text: '针插在 5 号缝上：它右边的都是还没解成文字的 token。' },
       ] },
     { title: '接上 12095',
-      text: 'append_row 先对账：之前收到 0 个，这包新来 1 个，Scheduler 报的累计输出数 completion_tokens = 1，0 + 1 = 1，对得上。然后把 12095 接到带尾，decode_ids 变成 6 个。中间第 175-177 行是 beam search 那一支，本演示不走。',
-      code: ['python/sglang/srt/managers/incremental_detokenize.py', 166, 178],
-      view: V(-4.6, -5.7, 7.8, -1.4),
-      state: { pk: P(1), table: 'A', band: { n: 6, hot: [5], nHot: 1 }, surr: [0], read: [5],
-        vd: { t: ['收到 0 + 新来 1 = 累计 1', '对得上 → 接到带尾'], x: 4.7, z: -2.25, w: 5.4 } },
+      text: 'append_row 把这包的 12095 接到带尾（代码这一行），decode_ids 变成 6 个。',
+      code: ['python/sglang/srt/managers/incremental_detokenize.py', 178, 178],
+      view: V(-4.6, -7.6, 7.8, -1.4),
+      state: { pk: P(1), table: 'A', band: { n: 6, hot: [5], nHot: 1 }, surr: [0], read: [5] },
       notes: [
         { at: cellAt(5), title: '12095', text: '单独解码就是 " Paris"（带空格）。' },
-        { at: vdAt(4.7, -2.25), title: '对账', text: '防丢包、乱序的检查：CI 里对不上直接报错（第 191-192 行），其他时候只打一条警告、照常解码。' },
+        { at: pkAt(1), title: '接之前先对账', text: '之前收到 0 个 + 这包新来 1 个 = Scheduler 报的累计 completion_tokens 1，对得上（第 166-174 行）。防丢包、乱序：CI 里对不上直接报错，其他时候只打警告、照常解码（第 191-192 行）。' },
       ] },
     { title: '切两段：参照段、参照+待读',
       text: 'decode_inputs 切两段：参照段 surr_ids = [0:5]；参照 + 待读 read_ids = [0:6]，多出待读的 12095。带参照段，是让新 token 接着左邻居一起解、再减掉左邻居的字：有的分词器单独解一个 token 会丢前导空格【外部】。源码没写理由；本演示的分词器去掉参照段，8 包结果都一样。',
@@ -641,8 +640,8 @@ export function deep(K, opts) {
       view: V(-11.4, -4.7, 2.6, -0.4),
       state: { pk: P(1), table: 'A', band: { n: 6 }, surr: [0], read: [5], seg: { s: [0, 5], r: [0, 6], hot: 1 } },
       notes: [
-        { at: segAt(0, 5, ZS), title: '被拆开的 ✨ 不靠它', text: '第 3 包里 ✨ 能拼好，靠的是第 14 步"以 � 结尾就不提交、游标不动"：25521 留在待读段里，和 101 一起解。那时的参照段是 [12095]，和 ✨ 无关。' },
-        { at: segAt(0, 6, ZR), title: '多出来的那格', text: '就是这一包新来的 12095。' },
+        { at: segAt(0, 5, ZS), title: '被拆开的字符另有办法', text: '后面的 ✨ 被拆成两个 token，拼回来靠的是另一件事，不是参照段；第 2、3 包再讲。' },
+        { at: segAt(0, 6, ZR), title: '多出来的那格', text: '就是这一包新来的 12095。read_ids 名字叫 read，其实含参照段。' },
       ] },
     { title: '两次 batch_decode',
       text: '先把参照段交给分词器的 batch_decode 解一次（第 333 行），再把"参照 + 待读"解一次（第 334 行），是先后两次调用；batch 指一包里的各条请求，这里只有 A。得到 surr_text = " The capital of France is"，read_text = " The capital of France is Paris"。',
@@ -680,10 +679,10 @@ export function deep(K, opts) {
       state: { pk: P(1), table: 'A', band: { n: 6 }, surr: [5], read: [6], nt: [' Paris'], tape: { n: 6, hot: [0, 6] }, dtl: [6], sent: [6, 1] },
       notes: [
         { at: charAt(3), title: '文字带', text: '主进程累计收到的字符。' },
-        { at: dtlAt(6), title: '两个计数', text: '牌子正对的那条缝就是它的值：decoded_text_len 在缝左，sent_offset 在缝右。' },
+        { at: dtlAt(6), title: '两个计数', text: '牌子正对的那条缝就是它的值：decoded_text_len 在缝左，sent_offset 在缝右。两者什么时候不一样，第 15 步见。' },
       ] },
     { title: '第 2 包：接上 25521',
-      text: '第 2 包到了，不带 header：按 rid 从表里取出 A 的那份状态（第 289 行），对账 1 + 1 = 2，把 25521 接到带尾，decode_ids 变成 7 个。游标还在 surr_offset = 5、read_offset = 6（下文简写成"游标 5 / 6"）：待读段就是这个 25521。',
+      text: '第 2 包到了，不带 header：按 rid 从表里取出 A 的那份状态（第 289 行），把 25521 接到带尾，decode_ids 变成 7 个。游标还在 surr_offset = 5、read_offset = 6（下文简写成"游标 5 / 6"）：待读段就是这个 25521。',
       code: ['python/sglang/srt/managers/detokenizer_manager.py', 297, 304],
       view: V(-4.5, -7.6, 7.8, -2.0),
       state: { pk: P(2), table: 'A', band: { n: 7, hot: [6], nHot: 1 }, surr: [5], read: [6] },
@@ -693,7 +692,7 @@ export function deep(K, opts) {
       ] },
     { title: '解两段：末尾出了 �',
       text: '照第 1 包的做法切两段、先后解两次：参照段 [12095] → " Paris"，参照 + 待读 [12095, 25521] → " Paris �"。参照段只剩一个 token：提示尾已经在 surr_offset 左边，不再参与。',
-      code: ['python/sglang/srt/managers/detokenizer_manager.py', 322, 334],
+      code: ['python/sglang/srt/managers/detokenizer_manager.py', 333, 334],
       view: V(-11.9, -1.9, 3.4, 1.6),
       state: { pk: P(2), table: 'A', band: { n: 7 }, surr: [5], read: [6], seg: { s: [5, 6], r: [5, 7], hot: 1 }, mach: 'dec',
         st: [' Paris', 1], rt: [' Paris �', 1] },
@@ -717,18 +716,18 @@ export function deep(K, opts) {
       state: { pk: P(2), table: 'A', band: { n: 7 }, surr: [5], read: [6], nt: [' �'],
         vd: { t: ['find_printable_text(" �")', '截到最后一个空格 → " "'], x: 3.4, z: ZRT, w: 6.2 }, tape: { n: 7, hot: [6, 7] }, dtl: [6], sent: [7, 1], owe: 1 },
       notes: [
-        { at: charAt(6), title: '只发一个空格', text: '截法见第 57-68 行：以换行结尾全发；最后一个字符是中日韩汉字全发；倒数第二个是汉字就留下最后一个字符不发；否则发到最后一个空格为止。' },
-        { at: [TSEAM(7) + 0.25 + tw('已发、未提交：1 个字符') / 2, PT + 0.12, ZTT], title: '已发、未提交', text: 'sent_offset 比 decoded_text_len 多出来的这 1 个，就是这个空格。为什么抢着先发，源码没说【推断：流式就是要让已经确定的字尽早送到调用方】。' },
+        { at: charAt(6), title: '只发一个空格', text: '本例走"发到最后一个空格为止"这一条（第 65-68 行）。' },
+        { at: [TSEAM(7) + 0.25 + tw('已发、未提交：1 个字符') / 2, PT + 0.12, ZTT], title: '已发、未提交', text: 'sent_offset 比 decoded_text_len 多出来的这 1 个，就是这个空格。为什么抢着先发，源码没说；多半是为了让已经确定的字尽早送到调用方【推断】。' },
       ] },
     { title: '第 3 包：101 接上，再解',
       text: '第 3 包 101 接上，decode_ids 8 个。游标还在 5 / 6，所以待读段是 [25521, 101] 两个，参照 + 待读解出 " Paris ✨"：三个字节凑齐，✨ 完整了。参照段仍是 [12095] → " Paris"，和 ✨ 无关。',
-      code: ['python/sglang/srt/managers/detokenizer_manager.py', 322, 334],
+      code: ['python/sglang/srt/managers/detokenizer_manager.py', 333, 334],
       view: V(-11.9, -4.7, 3.8, 1.6),
       state: { pk: P(3), table: 'A', band: { n: 8, hot: [7], nHot: 1 }, surr: [5], read: [6], seg: { s: [5, 6], r: [5, 8], hot: 1 }, mach: 'dec',
         st: [' Paris', 1], rt: [' Paris ✨', 1] },
       notes: [
         { at: cellAt(7), title: '101 单独解是 "�"', text: '只有 ✨ 的第三个字节；和左边的 25521 一起解才是 " ✨"【外部：分词器】。' },
-        { at: segAt(5, 8, ZR), title: '待读段有 2 个', text: '上一包没提交的 25521 还在待读段里，这回和 101 一起解。' },
+        { at: segAt(5, 8, ZR), title: '待读段有 2 个', text: '上一包没提交的 25521 还在待读段里，这回和 101 一起解。✨ 能拼好靠的就是这个（第 14 步游标不动），不靠参照段。' },
       ] },
     { title: '相减，先算欠账',
       text: 'new_text = " Paris ✨" 去掉前 6 个字符 = " ✨"。接着第 222 行先算欠账 pending = sent_offset 7 − decoded_text_len 6 = 1。这一行在提交之前执行，所以用的还是 6。',
@@ -761,12 +760,12 @@ export function deep(K, opts) {
     { title: '假设：第 2 包就前移游标',
       text: '假设第 2 包遇到 � 时也照常提交、前移游标（源码不这么做）：游标会是 6 / 7，第 3 包的参照段就成了半个字 [25521] → " �"，参照 + 待读 [25521, 101] → " ✨"。两串一样长，相减什么都不剩——✨ 跟着参照段一起被减掉了。所以遇到 � 要停住游标，等字凑齐。',
       code: ['python/sglang/srt/managers/incremental_detokenize.py', 230, 233],
-      view: V(-4.6, -5.7, 12.6, 1.6),
+      view: V(-4.6, -5.7, 12.6, 3.5),
       state: { band: { n: 8 }, surr: [6], read: [7],
-        vd: { t: ['真实（游标 5 / 6）：" Paris ✨" − " Paris" = " ✨"', '假设（游标 6 / 7）：" ✨" − " �" = ""，✨ 被减掉'], x: 3.9, z: 0.35, w: 14.6 },
+        vd: { t: ['真实（游标 5 / 6）：', '" Paris ✨" − " Paris" = " ✨"', '假设（游标 6 / 7）：', '" ✨" − " �" = ""，✨ 被减掉'], x: 3.9, z: 1.4, w: 9.0, ld: 0.9 },
         hyp: { t: '假设：第 2 包时游标照常前移（源码不这么做）', x: 3.9, z: -1.35, w: 10.4 } },
       notes: [
-        { at: [3.9, PT + 0.1, 0.35], title: '两种做法比一比', text: '几串字都用同一个分词器解出【外部：分词器】。空的 new_text 也走"不提交"那一支（第 223 行要求 new_text 非空），什么都不发；下一包得 " is"，✨ 就被跳过了。' },
+        { at: [3.9, PT + 0.1, 1.4], title: '两种做法比一比', text: '几串字都用同一个分词器解出【外部：分词器】。空的 new_text 也走"不提交"那一支（第 223 行要求 new_text 非空），什么都不发；下一包得 " is"，✨ 就被跳过了。' },
         { at: readAt(7), title: '假设的游标', text: '真实流程里此刻是 5 / 6。' },
       ] },
     { title: '第 4 包：参照段是 ✨',
@@ -784,7 +783,7 @@ export function deep(K, opts) {
       code: ['python/sglang/srt/managers/incremental_detokenize.py', 223, 229],
       view: V(-4.2, -5.5, 10.6, 1.6),
       state: { pk: { mode: 'stream', cur: [4, 5, 6, 7] }, table: 'A', band: { n: 12, hot: [8, 9, 10, 11] }, surr: [11, 1], read: [12, 1],
-        vd: { t: ['包 4：374 → " is" · 游标 8 / 9 · 共 11 字', '包 5：279 → " the" · 9 / 10 · 15', '包 6：1290 → " right" · 10 / 11 · 21', '包 7：4226 → " answer" · 11 / 12 · 28'], x: 1.4, z: 0.3, w: 10.0 },
+        vd: { t: ['包 4：374 → " is" · 处理后游标 8 / 9 · 共 11 字', '包 5：279 → " the" · 9 / 10 · 15', '包 6：1290 → " right" · 10 / 11 · 21', '包 7：4226 → " answer" · 11 / 12 · 28'], x: 1.4, z: 0.3, w: 10.0 },
       },
       notes: [
         { at: [1.4, PT + 0.1, 0.3], title: '每包一行', text: '主进程此刻收到 " Paris ✨ is the right answer"，还差最后的句点。' },
@@ -792,12 +791,12 @@ export function deep(K, opts) {
       ] },
     { title: '第 8 包：13，带 length',
       text: '第 8 包 13 到了，带 finish_reason = length：A 按长度结束。照常接到带尾（13 个）、先后解两段：参照段 [4226] → " answer"，参照 + 待读 [4226, 13] → " answer."。',
-      code: ['python/sglang/srt/managers/detokenizer_manager.py', 322, 334],
+      code: ['python/sglang/srt/managers/detokenizer_manager.py', 333, 334],
       view: V(-6.6, -4.7, 12.0, 1.6),
       state: { pk: P(8), table: 'A', band: { n: 13, hot: [12], nHot: 1 }, surr: [11], read: [12], seg: { s: [11, 12], r: [11, 13], hot: 1 }, mach: 'dec',
         st: [' answer', 1], rt: [' answer.', 1] },
       notes: [
-        { at: cellAt(12), title: 'finish_reason', text: '{type: length, length: 8}。切段时"参照 + 待读"要先过一道"剪掉停止 token"（incremental_detokenize.py:199）；length 结束没有 matched 字段，原样不剪（detokenizer_manager.py:177-182）。' },
+        { at: cellAt(12), title: 'finish_reason', text: '{type: length, length: 8}：按长度结束。' },
         { at: segAt(11, 13, ZR), title: '同样两段', text: '解码和前几包一模一样。' },
       ] },
     { title: '解完两段，删 A 的状态',
@@ -806,7 +805,6 @@ export function deep(K, opts) {
       view: V(-12.4, -7.9, -2.4, -4.6),
       state: { pk: P(8), table: 'gone', band: { n: 13 }, surr: [11], read: [12], vd: { t: ['有 finish_reason → 先从表里删 A，再调 step()'], x: -7.0, z: -5.45, w: 9.0 } },
       notes: [
-        { at: tblAt(), title: '另一种删法', text: '请求没经过输出流就结束时，Scheduler 经出 token 管发来 DetokenizeReleaseReq（output_streamer.py:209-211），Detokenizer 收到后照样从表里删（第 475-476 行）。' },
         { at: [-8.1, PT + 0.1, ZTH], title: '表不会越攒越多', text: '结束就删；万一没删掉，满 65536 份后丢最旧的。' },
       ] },
     { title: '结束分支：发出 "."',
@@ -825,8 +823,8 @@ export function deep(K, opts) {
       view: V(-12.0, 2.6, 9.6, 8.0),
       state: { pk: { mode: 'stream', cur: [], done: 8 }, table: 'gone', band: { n: 13 }, tape: { n: 29 }, dtl: [28], sent: [29], out: [q('.'), 1], env: 1, fn: ['sock_send → 主进程', '流式 · 第 8 包'] },
       notes: [
-        { at: [5.6, PT + 0.2, ZF], title: '一包进、一包出', text: '主循环收一包、处理、把结果推回去，再回去等下一包（第 164-171 行）。主进程那边接文字见 tokenizer_manager.py:4129-4132。代码里的 http_worker_ipcs 是有多个分词器进程时用来分路的，本演示只有一个，是 [None]（tokenizer_manager.py:1023-1027）。' },
-        { at: [-6.4, PT + 1.0, ZF - 0.1], title: '为什么单独一个进程', text: '源码没说。【推断】把解码这类 CPU 活从 Scheduler 的循环里挪开，不耽误它给 GPU 排活。' },
+        { at: [5.6, PT + 0.2, ZF], title: '一包进、一包出', text: '主循环收一包、处理、把结果推回去，再回去等下一包（第 164-171 行）。' },
+        { at: [-6.4, PT + 1.0, ZF - 0.1], title: '为什么单独一个进程', text: '源码没说；多半是把解码这类 CPU 活从 Scheduler 的循环里挪开，不耽误它给 GPU 排活【推断】。' },
       ] },
   ];
 

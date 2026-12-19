@@ -622,7 +622,7 @@ export function deep(K, opts) {
       ] },
     { title: '开机后：都还是空的',
       text: 'A 来之前：在途队列 inflight_steps（已发射、结果还没处理的步）空着，last_batch（上一轮发射的批）是 None，运行批是空批。FutureMap 的 output_tokens_buf 是 GPU 上一排格子，一格对应 req_to_token 的一行。',
-      code: ['python/sglang/srt/managers/scheduler.py', 1555, 1571],
+      code: ['python/sglang/srt/managers/scheduler.py', 1565, 1571],
       view: V(-13.6, 0.4, 5.0, 3.3),
       state: { vars: VAR('开机后', '[ ]', '空批', 'None', 0, '—', [3]).slice(0, 4) },
       notes: [
@@ -703,6 +703,7 @@ export function deep(K, opts) {
       notes: [
         { at: varAt(2), title: 'running_batch = [A]', text: 'running_batch = last_batch（第 5087 行）：就是 A·P 那个批对象，从此当 decode 批用；A 也记进 running_reqs 名单。' },
         { at: qAt(0), title: 'A·P 还在途', text: '它的结果下面才处理。' },
+        { at: hdAt('2'), title: '栏头的颜色', text: '橙 = 这一步刚进入这一轮；之后同一轮里变中灰，仍表示小人在这一轮。' },
       ] },
     { title: '轮 2：A 不剔',
       text: '等待队列空，走 decode（每条请求只算 1 个新 token）。之前先查：有没有请求在途那一步一提交就凑满 max_new_tokens（本演示 8）？凑满的就剔，也就是从运行批里拿掉。A 的 output_ids 还是空的、在途 1 步：0 + 1 < 8，不剔。',
@@ -781,14 +782,14 @@ export function deep(K, opts) {
         { at: qAt(1), title: '在途 2 个', text: 'A·D1 还没处理，A·D2 又排上了。' },
       ] },
     { title: '等 A·D1，处理：2 个',
-      text: 'pop A·D1，先在 copy_done(A·D1) 上等（和上一轮同一处，在 process_batch_result_decode 开头），再把结果追加进 output_ids → [12095, 25521]。还没结束，也还不发给 Detokenizer。CPU 依旧比格 4 晚一个。',
+      text: 'pop A·D1，先在 copy_done(A·D1) 上等（和上一轮一样先等；decode 的结果等在 process_batch_result_decode 开头），再把结果追加进 output_ids → [12095, 25521]。还没结束，也还不发给 Detokenizer。CPU 依旧比格 4 晚一个。',
       code: ['python/sglang/srt/managers/scheduler_components/batch_result_processor.py', 1444, 1448],
       view: V(-4.0, ZTOP, 3.0, 5.3),
       state: { ...AB, tl: 'c:3:proc', hot: ['c:3:proc'], r: '3', man: ['c:3:proc'], fm: 101, g: 3, o: 2, oHot: 1, q: ['A·D2'], vars: VAR('3', '[ ]', '[A]', 'A·D2', 1, '[12]', [3, 4]) },
       notes: [
         { at: blk('c:3:wait'), title: '等', text: 'copy_done.synchronize()（batch_result_processor.py:1341-1342）。' },
         { at: oAt(1), title: '第 2 个：25521', text: 'req.output_ids.extend(row_output_ids)。' },
-        { at: gAt(2), title: 'GPU 已到第 3 个', text: '格 4 = 101。' },
+        { at: gAt(2), title: '格 4 轮到第 3 个', text: '格 4 将装 101（A·D2 的结果，GPU 算完才有；它只是排上了，可能还没算完）。' },
       ] },
     { title: '轮 4–7：照此类推',
       text: 'k 是轮号：轮 4–7 每轮排并发射 A·D(k−1)（槽 13–16，seq_lens 13–16），再等、处理 A·D(k−2)。从轮 4 起，CPU 那条每轮只画一块"发射 / 处理"。格 4 依次被写成 374、279、1290、4226；到轮 7 末尾 output_ids 有 6 个。',

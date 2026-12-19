@@ -663,7 +663,7 @@ export function deep(K, opts) {
       state: { tree: 'empty', band: BAND_A, round: '轮 1', fn: fnA1 },
       notes: [
         { at: bandAt(4), title: 'key：A 的 10 个 token', text: 'Answer in one word. The capital of France is。下面一排小数字是位置（从 0 数）；和上方树里的格子按位置对齐：同一列 = 序列里同一个位置。' },
-        { at: bandAt(9), title: '为什么留一个不匹配', text: '源码注释（第 1247 行）说是为了能算 logprob。【推断】另一层：哪怕整条都在树里，也得留最后一个 token 重新算，这一轮才有它的 logits 来采下一个 token。位置 9 画成虚线 = 不参与匹配。' },
+        { at: bandAt(9), title: '为什么留一个不匹配', text: '源码注释（第 1247 行）说是为了能算 logprob。另一层：哪怕整条都在树里，也得留最后一个 token 重新算，这一轮才有它的 logits 来采下一个 token【推断】。位置 9 画成虚线 = 不参与匹配。' },
         { at: [XR, FT + 0.42, zTok(ZT)], title: '空树', text: '开机后树里只有根。根不存 token，是所有节点的起点。' },
       ] },
     { title: '从根出发',
@@ -696,7 +696,7 @@ export function deep(K, opts) {
         { at: bandSlotAt(2), title: 'value', text: 'key 带下面一行：随 key 一起带进来的槽号，取自 A 在 req_to_token 表里那一行。' },
       ] },
     { title: '轮 9：A 结束，整条插回',
-      text: '时间再跳到轮 9：A 生成满 8 个 token【假设：输出是示例，真实模型没跑过】，结束了。release 时把它算过 K/V 的全部 token 插回树里：prompt 10 个 + 前 7 个输出 = 17 个，槽 1–17（up_to = owned_kv_len = 17）。第 8 个输出 13 只被采样出来、没被前向过，没有 K/V，不插。',
+      text: '时间再跳到轮 9：A 生成满 8 个 token，结束了【假设：输出是示例，真实模型没跑过】。release 时把它算过 K/V 的全部 token 插回树里：prompt 10 个 + 前 7 个输出 = 17 个，槽 1–17（up_to = owned_kv_len = 17）。第 8 个输出 13 只被采样出来、没被前向过，没有 K/V，不插。',
       code: ['python/sglang/srt/mem_cache/common.py', 486, 486],
       view: V(X(1) - 0.6, -4.4, X(16) + 0.8, 0.4),
       state: { tree: 'A', band: { who: 'A', len: 17, slots: 1 }, round: '轮 9', fn: ['release_kv_cache(A) → checkpoint', '轮 9 · A 结束'], ptr: [['state.node', 'root']] },
@@ -910,7 +910,7 @@ export function deep(K, opts) {
   return {
     group, size: [SW, SD], height: 1.2,
     title: '前缀树：匹配、劈开、插回',
-    intro: '准入一条请求前，调度器先拿它的 token 到前缀树里找已经算过的那一段、直接借用那些槽；请求算完后再把 token 和槽号插回树里。线上默认用 Rust 写的树核心（逐个 token 比），这里演的是接口相同的 Python 版（倍增窗口 + 二分）：只有第 11–16 步的比法不同，劈在哪、劈开后的树形、插入都与用哪个核无关。顺序：A 在空树上匹配、插回；B 匹配到一半把节点劈开（重头戏）；C 匹配，B、C 插回。',
+    intro: '准入一条请求前，调度器先拿它的 token 到前缀树里找已经算过的那一段、直接借用那些槽；请求算完后再把 token 和槽号插回树里。线上默认用 Rust 写的树核心（逐个 token 比），这里演的是接口相同的 Python 版（倍增窗口 + 二分）：第 11–16 步的比法是 Python 版特有的；本演示里劈在哪、劈开后的树形、插回的结果，预期与用哪个核无关。顺序：A 在空树上匹配、插回；B 匹配到一半把节点劈开（重头戏）；C 匹配，B、C 插回。',
     steps, set,
   };
 }

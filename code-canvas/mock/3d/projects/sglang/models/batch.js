@@ -612,7 +612,7 @@ export function deep(K, opts) {
 
   const steps = [
     { title: '全貌：三块东西',
-      text: '轮 11：准入刚放行 B、C（怎么算的见"准入与预算"零件），ScheduleBatch.init_new 用它们建一个批。画面三块：左边两张 Req 卡是两条请求各自的账；右边的托盘是这个批，一个字段一排；左下是 Scheduler 主线程和它在跑的函数。init_new 只装进 reqs 和几个共享对象的引用，数组都还是 None（虚线格）。',
+      text: '轮 11：准入刚放行 B、C（怎么算的见"准入与预算"零件），ScheduleBatch.init_new 用它们建一个批。画面三块：左边两张 Req 卡是两条请求各自的账；右边的托盘是这个批，一个字段一排；左下是 Scheduler 主线程和它在跑的函数。init_new 只装进 reqs、几个共享对象的引用和几个开关，数组都还是 None（虚线格）。',
       code: ['python/sglang/srt/managers/schedule_batch.py', 757, 761],
       state: { round: '轮 11', fn: fnInit },
       notes: [
@@ -702,10 +702,10 @@ export function deep(K, opts) {
           pre: { c: [[8, 'B'], [8, 'C']], gold: 1, name: '局部 prefix_lens' }, ext: { c: [[2, 'B'], [2, 'C']], gold: 1, name: '局部 extend_lens' } } },
       notes: [
         { at: cellAt('pin', 1.5), title: '一排 4 个', text: '两段之间的空隙合上了：模型那边看到的是一串 4 个 token，第几个属于哪条靠 extend_lens 切。' },
-        { at: [BADGE, PT + 0.1, rz('pin') - 0.08], title: 'pinned', text: '每排最左的小牌写这排数据在哪：列表 / CPU / pinned / GPU。这一排是锁页的 CPU 内存，还没上 GPU。【推断】推迟拷贝，调度这边就不用等它。' },
+        { at: [BADGE, PT + 0.1, rz('pin') - 0.08], title: 'pinned', text: '每排最左的小牌写这排数据在哪：列表 / CPU / pinned / GPU。这一排是锁页的 CPU 内存，还没上 GPU。推迟拷贝，调度这边就不用等它【推断】。' },
       ] },
     { title: 'seq_lens 上 GPU，CPU 留一份',
-      text: 'seq_lens 列表变成张量，异步拷上 GPU（non_blocking：把拷贝排上去就往下走【外部】），局部名字叫 seq_lens_tensor；第 988 行再用同样的数另建一个 seq_lens_cpu，留在 CPU。【推断】调度这边要读长度时读 CPU 那份，不用等 GPU。',
+      text: 'seq_lens 列表变成张量，异步拷上 GPU（non_blocking：把拷贝排上去就往下走【外部】），局部名字叫 seq_lens_tensor；第 988 行再用同样的数另建一个 seq_lens_cpu，留在 CPU。调度这边要读长度时读 CPU 那份，不用等 GPU【推断】。',
       code: ['python/sglang/srt/managers/schedule_batch.py', 985, 988],
       view: V(-2.6, rz('pin') - 0.6, 8.2, rz('seq') + 0.9),
       state: { ...R0, el: 1, mode: ['EXTEND', 'gold'], sc: { ent: [4, 'gold'] },
@@ -825,7 +825,7 @@ export function deep(K, opts) {
         { at: holdAt('rpi'), title: 'req_pool_indices 没换', text: '行号不变，两边仍指着同一个 [3, 4]：没人改它，就不用换。' },
       ] },
     { title: 'seq_lens 换新数组',
-      text: 'self.seq_lens = self.seq_lens + 1 算出一个新张量 [11, 11]，批的 seq_lens 改指它；旧的 [10, 10] 原样滑进右边。为什么不原地 += 1：注释说是为了不和"排给 overlap 前向的引用"抢。BC·P 借用的正是旧张量，GPU 不保证已算完；【推断】原地加 1，它就可能读到 11。',
+      text: 'self.seq_lens = self.seq_lens + 1 算出一个新张量 [11, 11]，批的 seq_lens 改指它；旧的 [10, 10] 原样滑进右边。为什么不原地 += 1：注释说是为了不和"排给 overlap 前向的引用"抢。BC·P 借用的正是旧张量，GPU 不保证已算完；原地加 1，它就可能读到 11【推断】。',
       code: ['python/sglang/srt/managers/schedule_batch.py', 1771, 1773],
       view: V(-2.6, -3.7, 13.9, rz('seq') + 0.9),
       state: { ...B2, rows: { ...ROWS_D, ocl: OCL_NEW, seq: { ...SEQ_NEW, hot: 'all', gold: 0, nameHot: 1, holdHot: 1 } },
@@ -833,10 +833,10 @@ export function deep(K, opts) {
       notes: [
         { at: cellAt('seq', 0.5), title: '批：新的 [11, 11]', text: '批的 seq_lens 指向它。' },
         { at: oldAt('seq', 0.5), title: '旧的 [10, 10]', text: '这一批上一步 BC·P 的前向还拿着。' },
-        { at: holdAt('seq'), title: '谁保它不被回收', text: '每次发射时批的全部字段还会在 batch_record_buf 里存两轮（scheduler.py:6094-6106，FIXME 注释自称权宜之计）；【推断】旧张量因此活得到前向用完。' },
+        { at: holdAt('seq'), title: '谁保它不被回收', text: '每次发射时批的全部字段还会在 batch_record_buf 里存两轮（scheduler.py:6094-6106，FIXME 注释自称权宜之计）；旧张量因此活得到前向用完【推断】。' },
       ] },
     { title: 'CPU 那份也换新',
-      text: '照此，seq_lens_cpu 也换一个新张量 [11, 11]；seq_lens_sum（各条长度之和）置 None，建 ForwardBatch 时再现算。在途快照拿着的旧 [10, 10] 不受影响——不过【推断】本演示里没看到谁读快照里这一份，所以这一行换新对本演示没有实际影响，只是和上一行同一个写法。',
+      text: '照此，seq_lens_cpu 也换一个新张量 [11, 11]；seq_lens_sum（各条长度之和）置 None，建 ForwardBatch 时再现算。在途快照拿着的旧 [10, 10] 不受影响。不过本演示里没看到谁读快照里这一份，所以这一行换新对本演示没有实际影响，只是和上一行同一个写法【推断】。',
       code: ['python/sglang/srt/managers/schedule_batch.py', 1774, 1777],
       view: V(-2.6, rz('pre') - 0.6, 13.9, rz('seq') + 0.9),
       state: { ...B2, sc: { ent: [4, 'gold'], sum: ['None', 'hot'] },
@@ -882,7 +882,7 @@ export function deep(K, opts) {
   return {
     group, size: [SW, SD], height: 1.2,
     title: '把请求拼成一组张量',
-    intro: '准入放行几条请求以后，调度器把它们拼成交给模型的一组数组：每个字段一排，第 i 格属于批里第 i 条。数据用轮 11 的 B、C 同批 prefill（各借 8 个、各新算 2 个）和轮 12 的第一次 decode（只给有活的轮编号：B、C 一起跑轮 11–20，在轮 19 结束、轮 20 空转）；后半段的重点是已发射的前向还借着旧数组，所以批换新数组、不原地改。格子下的色条和字母是请求身份（B 紫、C 棕）。',
+    intro: '准入放行几条请求以后，调度器把它们拼成交给模型的一组数组：每个字段一排，第 i 格属于批里第 i 条。数据用轮 11 的 B、C 同批 prefill（各借 8 个、各新算 2 个）和轮 12 的第一次 decode（B、C 一起跑轮 11–20，在轮 19 结束、轮 20 空转；它前面 A 独自跑轮 1–10，两段之间的空转不编号）；后半段的重点是已发射的前向还借着旧数组，所以批换新数组、不原地改。格子下的色条和字母是请求身份（B 紫、C 棕）。',
     steps, set,
   };
 }
