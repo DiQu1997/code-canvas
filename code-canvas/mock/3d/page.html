@@ -57,7 +57,8 @@
   .steps li.cur { background: #f6efe0; cursor: default; }
   .steps p { margin: 4px 0 8px; font-size: 14px; }
   .code { border: 1.5px solid var(--line); border-radius: 8px; background: #fff; overflow: hidden; }
-  .code .ref { padding: 4px 9px; font: 12px/1.5 ui-monospace, Menlo, monospace; color: var(--mute); border-bottom: 1.5px solid var(--line); background: #faf5ea; }
+  .code .ref { padding: 4px 9px; font: 12px/1.5 ui-monospace, Menlo, monospace; color: var(--mute); border-bottom: 1.5px solid var(--line); background: #faf5ea; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .code .ref b { color: var(--ink, #1b1f27); font-weight: 600; } .code .ref span { margin-left: 8px; opacity: .7; }
   .code pre { margin: 0; padding: 8px 9px; max-height: 340px; overflow: auto; font: 11.5px/1.55 ui-monospace, Menlo, Consolas, monospace; tab-size: 2; white-space: pre-wrap; overflow-wrap: anywhere; }
   .code pre i { display: inline-block; width: 34px; margin-right: 8px; text-align: right; color: #b5aa95; font-style: normal; user-select: none; }
   .lg { display: none; list-style: none; margin: 10px 0 2px; padding: 0; font-size: 13.5px; line-height: 1.55; }
