@@ -597,7 +597,7 @@ export function deep(K, opts) {
       notes: [
         { at: rlAt(0), title: '行 0：占位', text: '源码注释（第 528-529 行）：decode 回放开机时录好的 CUDA graph，批里条数凑不到录过的大小时，补几条假请求凑数；它们默认用行 0，读写落在这里不伤人。' },
         { at: shelfAt(1), title: 'free_slots = [1, 2, 3, 4]', text: '空闲行号。拿行、还行都在右端（"尾"）。' },
-        { at: [5.4, FT + 0.1, -1.15], title: '叫法对照', text: 'page_size = 1 时一页就是一个槽。下面凡是代码里出现 slot / page，都照这张牌换算。' },
+        { at: [5.4, FT + 0.1, -1.15], title: '叫法对照', text: 'page_size = 1 时一页就是一个槽。这张牌只管 free_slots、free_pages 这两个名字；别处的 slot 不一定是行（第 10 步的 alloc_token_slots 拿的就是槽）。' },
       ] },
     { title: 'KV 池：33 个槽 × 28 层',
       text: '每一层各有一块 k_buffer（存 K）和一块 v_buffer（存 V），第一维是槽（代码里叫 rows，指槽数，不是表的行）：32 + page_size = 33，多出来的是占位的槽 0。page_size 是一页装几个 token，默认 1，所以本演示里一页就是一个槽。画面只画第 l 层的 k_buffer；Qwen3-0.6B 一共 28 层【外部】。',

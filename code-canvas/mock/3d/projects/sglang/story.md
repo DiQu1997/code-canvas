@@ -896,7 +896,7 @@ B、C 的 `text` 见 7.3，`cached_tokens` 各为 8【推断：`cached_tokens +=
 
 ### worker · 模型执行
 - **回放图时 CPU 还要做什么？** 把这一批的输入抄进静态缓冲，并在图外把 page_table / cache_seqlens 填进 FA3 的静态元数据，然后一次 `replay`（`model_executor/runner/decode_cuda_graph_runner.py:1814-1866, 2151`）。图只认固定地址，所以必须"抄进去"。
-- **prefill 为什么也能用图？长度每次都不一样。** 按 token 数分桶（4, 8, 12, …），补到最近的桶；补得超过 2 倍就不用图（`model_executor/runner/prefill_cuda_graph_runner.py:205, 1671-1686`）。而且是"分段"的：注意力在断点处即时执行、只算真 token（`layers/radix_attention.py:260-310`）——【推断】注意力的形状随每条序列的长度变，录不进固定的图。
+- **prefill 为什么也能用图？长度每次都不一样。** 按 token 数分桶（4, 8, 12, …），补到最近的桶；补得超过 2 倍就不用图（`model_executor/runner/prefill_cuda_graph_runner.py:205, 1671-1686`）。而且是"分段"的：注意力在断点处即时执行、只算真 token（`layers/radix_attention.py:260-310`）——理由见 10.7 第 8 条（每个档位的图只按一条请求录，多条请求靠把注意力的元数据放在图外支持；这里原来写的【推断】"注意力的形状随长度变、录不进图"是错的）。
 - **4 行的小池子下录了哪些图？** 【假设下推断，没有脚本跑过】批大小表会被截到 `req_to_token_pool.size`，只录 [1, 2, 4]（`model_executor/runner/base_cuda_graph_runner.py:88-125`）；第 1 课讲的 36 个是真实配置。本时间线只用到 1 和 2，一次补齐都不发生。
 - 【推断，R4 发现，未在 GPU 上核】`ForwardBatch.init_new` 文档要求不改 ScheduleBatch，但 `seq_lens_sum` 为 None 时会回填（`model_executor/forward_batch_info.py:1099-1104`，注释承认是容忍的例外）；`ForwardBatch` 仍是 `@dataclass`（`:509`），与仓库规则 `.claude/rules/no-dataclasses.md` 不一致，属于旧代码豁免。
 
@@ -951,7 +951,7 @@ B、C 的 `text` 见 7.3，`cached_tokens` 各为 8【推断：`cached_tokens +=
 - **槽、行与源码里的名字相反，第一次出现时必须提醒**：正文的"槽"（KV 池里一个 token 的位置）在源码里叫 page，空闲槽队列叫 `free_pages`；
   正文的"行"（req_to_token 的一行）在源码里叫 slot，空闲行叫 `free_slots`。凡代码框里出现 `free_slots` / `free_pages` 的步，正文或标注里带一句
   "代码里的 slot 是我们说的行，page 是我们说的槽"。
-  （这句只对分配器那几处成立——`ReqToTokenPool.free_slots`、`free_pages`。仓库别处的注释也有把槽叫 "token slots" 的，所以只在代码框里真的出现 `free_slots` / `free_pages` 时才提，别处不提。）
+  （这句只对分配器那几处成立——`ReqToTokenPool.free_slots`、`free_pages`。仓库别处的注释也有把槽叫 "token slots" 的，所以只在代码框里真的出现 `free_slots` / `free_pages` 时才提，别处不提；函数名 `alloc_token_slots` 拿的也是槽。对照牌只许说这两个名字，不许写"凡是 slot 都是行"。）
 - **位置从 0 数，槽从 1 数**（槽 0 是占位）。同一步里两种编号都出现时写明哪个是哪个；格子上印的数是槽号就标"槽"。
 - **条 / 行**：批里的一条请求叫"条"；"行"只指 req_to_token 的一行。
 - **剔**：只指"从运行批里拿掉"（请求还在 `running_reqs` 名单上，在途的那一步照常处理）。请求结束后离开叫"释放"，显存不够被请回等待队列叫"退让"，被取消叫"中止"，不用"剔"统称。
@@ -1057,15 +1057,22 @@ B、C 的 `text` 见 7.3，`cached_tokens` 各为 8【推断：`cached_tokens +=
    一本账、两个累计数。**总预留**（`total_offset`）= 立即占 + 将来最多还要出的 token，候选的要价就是和"扣掉总预留之后的余额"比；**立即占**（`current_offset`）只累计每次 prefill 一发射就要占的槽
    （要新算的 token 数按页凑整，再加一页余量——默认一页 = 1 个槽，所以 B 记 3、实际拿 2）。本演示的路径上，立即占只在"**还收不收下一个候选**"那一查里被读
    （`mem_cache/prefill_budget.py:268-272`：两个余额都得大于 0）。总预留每次都比立即占加得多，它的余额总是先见底，所以**卡住人的永远是总预留**——对这种账本是结构上必然的，不只是本演示碰巧。
-   立即占单独起作用只在本演示不走的路上（定长请求 `ignore_eos` 的估法 `:352-357`、dllm）。准入场景在第一次记立即占的那一步就用一句话说清这一点；外层第 4 课同样一句话。
+   立即占单独起作用只在本演示不走的路上（定长请求 `ignore_eos` 的估法 `:354-357`、dllm）。准入场景在第一次记立即占的那一步就用一句话说清这一点；外层第 4 课同样一句话。
    不许再把立即占说成"这一轮 prefill 马上要拿的槽"而不提那 1 个余量。
    （这一条的上一版写"立即占查的是这次 prefill 现在装不装得下，`can_allocate_prefill`"，是总负责人读错的：本演示建的是 `PrefillBudget`，`requires_final_shape_check = False`（`:189`），
    那个函数在这条路径上根本不被调用。准入场景的返工 agent 对源码时纠正。）
 2. **标注的写法**：【假设】【推断】放在句末或单独一条标注里，不夹在句子中间。"【推断：没在 GPU 上跑】"会被读成"这件事没在 GPU 上跑"，一律改成"【读代码得出，没有实测】"。
 3. **已发射 ≠ 已算完，格子里的值同理**：FutureMap 的格子在发射时就指定给这一步了，但值要等 GPU 算完才真的在里面。说"格 4 里是 13"的地方，若那一步还在途，写"格 4 将装 A 的下一个 token（GPU 算完才有）"。
-4. **"格"只指 FutureMap 的格子**；req_to_token 一行里的位置叫"第 N 个位置"或"前 11 个位置"，不叫"前 11 格"。
-5. **decode 图默认允许按批大小补条**（`disable_cuda_graph_padding` 默认 False，`model_executor/runner/decode_cuda_graph_runner.py:335`；批里的条数凑到录过的批大小，补的那条读写占位的行 0 / 槽 0）；
-   说"默认没开补齐"是错的（第三轮核查，模型执行场景）。这个开关只管 decode 图；prefill 的分段图凑档位是另一套规则，照 10.6 第 12 条讲。
+   **画面的取法全页统一**：格子里画的是"已发射的那一步将写入的值"（所有场景、所有课都这样画）；正文第一次指着这样一格说话时带半句"画面上的数是它将写入的值，GPU 算完才真的在里面"。
+   同理，讲 GPU 上的活（"28 层算完""挑出 12095"）的步，句首带"排上去的活是……"，免得读者以为这一轮里 CPU 已经拿到结果。
+4. **FutureMap 的"格"和 req_to_token 的位置别在同一处都叫"格"**：一步或相邻几步里两样都出现时（外层课程、模型执行、Qwen3 一层），req_to_token 一行里的位置叫"第 N 个位置 / 前 11 个位置"。
+   只讲表本身、不出现 FutureMap 的场景（KV 池、批）把表里的一格叫"格"可以，不必为统一去改。
+5. **decode 图默认允许按批大小补条**（`disable_cuda_graph_padding` 默认 False，`arg_groups/fields/exec_.py:810-813`；读它的是 `model_executor/runner/decode_cuda_graph_runner.py:335`；批里的条数凑到录过的批大小，补的那条读写占位的行 0 / 槽 0）；
+   说"默认没开补齐"是错的（第三轮核查，模型执行场景）。本演示的路径上这个开关只管 decode 图（投机解码、beam、CPU 图也读它，都不走）；prefill 的分段图凑档位是另一套规则，照 10.6 第 12 条讲。
    （这一条的上一版把开关挂在 prefill 上，是总负责人写错的，返工的 agent 对源码时纠正。）
 6. **24 槽对照里 C 再试几次**：C 被拒后下一轮再试**一次**也不够（余额 8.4），之后运行批立着"已满"的旗，每轮挑 prefill 一开头就返回，直到 B 释放后的下一轮 C 才进。不写"几次再试都不够"。
 7. 这一轮的返工**只改点名的那几处**。前两轮的毛病是补过头和删过头来回摆；没被点名的步一个字不动。
+8. **分段图为什么在注意力处断开**（第五轮返工时模型执行场景的 agent 对源码纠正）：不是"注意力的形状随已有长度变、录不进固定形状的图"——那是我们推的，错了（非默认的 full 后端就把注意力录进了图）。
+   源码的说法（`model_executor/runner/prefill_cuda_graph_runner.py:17-21`，CUDA 上默认的 breakable 后端）：每个档位的图**只按一条请求录**，回放时用真实批的元数据；
+   一批有多条请求，靠把注意力要的元数据和最后的 LM head 放在图外跑来支持。档位只定 token 数，不定一批有几条。
+   decode 图则是按批大小录的，每条正好 1 个新 token，历史多长只是填进固定大小缓冲里的数，所以注意力可以整个录进去。给理由就照这个给；不展开就只说"注意力在断点处现算"。

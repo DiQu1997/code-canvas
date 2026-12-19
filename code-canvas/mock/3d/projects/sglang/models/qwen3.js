@@ -577,7 +577,7 @@ export function deep(K, opts) {
       view: V_IN,
       state: { ...POOL, layer: { v: 0, hot: true }, ids: IDS, rows: [{ k: 'hid', m: 'hot', name: 'hidden（归一化后）' }], res: 'hot', fn: ['attn_boundary.prepare', '归一化 + 残差 · 不展开'], round: RD },
       notes: [
-        { at: A(RES_X, ROWZ.hid), title: '残差', text: '归一化前的那份留着，注意力的输出要加回到它上面（第 699 行）。' },
+        { at: A(RES_X, ROWZ.hid), title: '残差', text: '归一化前的那份留着，注意力的输出要加回到它上面（在第 700 行起的 ffn_boundary.prepare 里加）。' },
         { at: segAt('hid'), title: '橙 = 这一步算出', text: '前几步算定的张量是金色（比如上面的 input_ids）。' },
       ] },
     { title: 'qkv_proj：1024 → 4096',
@@ -723,7 +723,7 @@ export function deep(K, opts) {
         { at: segAt('o'), title: '(2, 1024)', text: '和进层时一样宽，才能加回残差。' },
       ] },
     { title: '加回残差，再归一化',
-      text: 'attn_boundary.finish 把注意力的输出加回残差，ffn_boundary.prepare 再做一次归一化，交给 MLP。这两个和进层时一样，是把归一化和残差包在一起的函数，内部不展开。形状一直是 (2, 1024)。',
+      text: 'attn_boundary.finish 把注意力的输出交回去（只登记，还没加），ffn_boundary.prepare 把它加回残差、再做一次归一化，交给 MLP。这两个和进层时一样，是把归一化和残差包在一起的函数，内部不展开。形状一直是 (2, 1024)。',
       code: ['python/sglang/srt/models/qwen3.py', 699, 703],
       view: V(-15.3, -6.2, -3.8, 0.5),
       state: { ...RB, res: 'hot', rows: [...R_PRE, ATT, { k: 'o', m: 'hot', name: '+ 残差 · 归一化' }], fn: ['attn_boundary.finish 等', '归一化 + 残差 · 不展开'] },

@@ -621,7 +621,7 @@ export function deep(K, opts) {
         { at: hdAt('2'), title: '轮 1–3 细演', text: '轮 1–3 每个动作都演；轮 4–8 画窄一些，照此类推。' },
       ] },
     { title: '开机后：都还是空的',
-      text: 'A 来之前：在途队列 inflight_steps（已发射、结果还没处理的步）空着，last_batch（上一轮发射的批）是 None，运行批是空批。FutureMap 的 output_tokens_buf 是 GPU 上一排格子，一格对应 req_to_token 的一行。',
+      text: 'A 来之前：在途队列 inflight_steps（已发射、结果还没处理的步）空着，last_batch（上一轮发射的批）是 None（右边代码）；运行批是空批（框上面第 1555 行）。FutureMap 的 output_tokens_buf 是 GPU 上一排格子，一格对应 req_to_token 的一行。',
       code: ['python/sglang/srt/managers/scheduler.py', 1565, 1571],
       view: V(-13.6, 0.4, 5.0, 3.3),
       state: { vars: VAR('开机后', '[ ]', '空批', 'None', 0, '—', [3]).slice(0, 4) },
