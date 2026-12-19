@@ -1,5 +1,5 @@
 // 走一遍整个页面：外层每一课每一步、每个有内部场景的零件的每一小步，都截一张图，并报告缺代码的步和页面报错。
-//   node tools/walk.cjs <页面.html> <输出目录> [--only-deep a,b] [--no-shots]
+//   node tools/walk.cjs <页面.html> <输出目录> [--only-deep a,b] [--no-deep] [--no-shots]
 //   截图：<输出目录>/outer/so-<课号>-<步>.png（课号从 0 数，0 = 全景导览；步从 1 数），<输出目录>/deep/<零件>-<步号>.png（1440×860，读者看到的就是这些）
 // 用 tools/env.sh 里的 CANVAS_TEST_CHROMIUM 和 NODE_PATH（playwright）。
 const { chromium } = require('playwright');
@@ -8,6 +8,7 @@ const path = require('path'), fs = require('fs');
   const [html, out, ...rest] = process.argv.slice(2);
   const only = rest.includes('--only-deep') ? rest[rest.indexOf('--only-deep') + 1].split(',') : null;
   const shots = !rest.includes('--no-shots');
+  const noDeep = rest.includes('--no-deep'); // 只走外层（改外层课程时用）
   for (const d of ['outer', 'deep']) fs.mkdirSync(path.join(out, d), { recursive: true });
   const browser = await chromium.launch({ executablePath: process.env.CANVAS_TEST_CHROMIUM, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const page = await browser.newPage({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 1 });
@@ -37,7 +38,7 @@ const path = require('path'), fs = require('fs');
   await page.goto(url + '#1-1'); await page.reload(); await page.waitForFunction(() => window.__stage && window.__stage.ready);
   const seen = new Set(); let total = 0;
   for (const p of D.parts) {
-    if (!p.model || seen.has(p.model) || (only && !only.includes(p.id))) continue;
+    if (noDeep || !p.model || seen.has(p.model) || (only && !only.includes(p.id))) continue;
     seen.add(p.model);
     await page.evaluate((i) => window.__stage.enter(i), p.id); await page.waitForTimeout(700);
     if (!(await page.evaluate(() => location.hash)).startsWith('#in-' + p.id)) continue; // 没有内部场景

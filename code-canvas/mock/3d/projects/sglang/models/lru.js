@@ -245,7 +245,8 @@ export default function lru(K, { w, d, color, label, sub, threads }) {
 //      三条车道：后道 = 根 / 共享段 / A 的两段，中道 = B，前道 = C。卡外一圈框 = 这个节点在"可逐出叶子"集合里。
 //      右侧一列 = 逐出时临时建的小顶堆（最旧在顶），下面是"弹出"的位置。
 //   ② 中间一排小牌：一个节点 lock_ref 的逐次变化（哪一下挪了账）。
-//   ③ 32 格的条【假设：池子 32 个槽】：从左起深绿 = protected，浅绿 = evictable，其余 = 不在树里（空闲，或在跑的请求手里还没进树）。
+//   ③ 32 格的条【假设：池子 32 个槽】：从左起浅绿 = evictable，深绿 = protected，白 = 请求手里（已分给在跑的请求、还没进树），
+//      橙 = 待还（刚逐出、还没交给分配器），虚线 = 空闲。
 //   ④ free_pages 一排（只在逐出那段出现）。
 //   ⑤ 左前方：局部变量；右前方：函数牌 + Scheduler 主线程的小人。
 //
@@ -255,14 +256,16 @@ export default function lru(K, { w, d, color, label, sub, threads }) {
 //   名次"最旧 / 第 n 旧"     last_access_time：进程级计数器，只看先后                    unified_tree_core.py:134, 186-187；srt/mem_cache/evict_policy.py:17-19
 //   32 格的条两段           component_protected_size_ / component_evictable_size_       unified_tree_core.py:592-593；full.py:314-318, 363-366, 173
 //   卡外一圈框              evictable_device_leaves（无锁、没有带 K/V 的孩子、不是根）  unified_tree_core.py:1806-1811, 2699-2715
-//   右侧一列                _evict_device_heap：heapify / heappop / 父节点推回         full.py:192-232
+//   右侧一列                _evict_device_heap：heapify / heappop / 父节点推进堆        full.py:192-232
 //   free_pages 一排         TokenToKVPoolAllocator：从头拿、还到尾                     srt/mem_cache/allocator/token.py:54-75
 //   request_cnt / walk_quota / tracker  一趟逐出的缺口、上限、已逐出                    srt/mem_cache/unified_radix_cache.py:1035-1056, 1439-1470, 1592-1593
 //   蓝色小人                Scheduler 进程的主线程：准入、分配、checkpoint / release 都在它的循环里
 //
 // 颜色按 model-spec 第十一节。本场景另有约定：节点名条用请求的身份色（A 洋红、B 紫、C 棕，共享段灰）；条的深绿 / 浅绿是两本账。
 // 数据：story.md 第 7.4、7.5 节；锁和账的逐次变化照 .review/check/r3_out_lru.txt、r3_out_same32.txt（重跑 r3_lru_scene.py 输出逐字相同），
-// 两步【假设】照 r3_out_seq24.txt 和 r3_out_lru.txt 第二部分。
+// 24 槽的两步【假设】照 r3_out_seq24.txt（C 第 4 次 decode 那一趟）。最后一步【假设】（轮 17 要 9 个而不是 2 个）用同一套装置
+// （r3_tree_timeline / r3_common）走到轮 17 开头，再调 tree_cache.evict_for_alloc(KVDemand(full_tokens=9)) 实跑：堆 [N_A_out] → 弹出、
+// 还 11–17 → 空闲 8 < 9 → N_A_tail 推进堆 → 弹出、还 9、10 → 空闲 10 ≥ 9 停；free_pages = [32, 11..17, 9, 10]，evictable 0 / protected 12。
 export function deep(K, opts) {
   const THREE = K.THREE, group = new THREE.Group();
   const color = opts.color, HOT = opts.threads.caller, MAN = opts.threads.sched, INK = K.INK;
@@ -359,6 +362,8 @@ export function deep(K, opts) {
     return noShadow(g);
   }
   const rankText = (r) => (r === 1 ? '最旧' : `第 ${r} 旧`);
+  const BAR_ORDER = ['e', 'p', 'h', 'x', 'f'];
+  const BAR_NAME = { e: 'evictable', p: 'protected', h: '请求手里', x: '待还', f: '空闲' };
 
   // ── 常驻：地板、根（根的锁恒为 1）
   group.add(K.box(SW, FT, SD, K.shade(color, 1.85), 0.2));
@@ -399,9 +404,9 @@ export function deep(K, opts) {
         W(`edge|${id}|${p}`, () => line([[q.x1, pz], [xm, pz], [xm, z], [n.x0, z]]), [q.x1, FT + 0.005, pz]);
       }
     }
-    for (const id of s.ghost || []) {
-      const n = ND[id], w = n.x1 - n.x0;
-      W(`${id}.ghost`, () => ghost([`${SHORT[id]} · 已逐出`, n.slots + ' 已还'], w, CD), [(n.x0 + n.x1) / 2, FT, LANE[n.lane]]);
+    for (const g of s.ghost || []) {
+      const [id, st] = [].concat(g), n = ND[id], w = n.x1 - n.x0, t2 = `${n.slots} ${st || '已还'}`;
+      W(`${id}.ghost|${t2}`, () => ghost([`${SHORT[id]} · 已逐出`, t2], w, CD), [(n.x0 + n.x1) / 2, FT, LANE[n.lane]]);
     }
     // 指针名牌：贴在节点卡后沿
     for (const [name, id, mv] of s.ptr || []) {
@@ -418,33 +423,41 @@ export function deep(K, opts) {
         x += w + 0.22;
       });
     }
-    // 32 格的条
+    // 32 格的条：从左到右 evictable | protected | 请求手里（已分给在跑的请求、还没进树）| 待还 | 空闲
     if (s.bar) {
       const b = s.bar, pool = b.pool || 32, [hs, hside, hn] = b.hot || [];
       W(`barN|${pool}`, () => plate([`${pool} 个槽`, '【假设】'], 2.1, 1.2, PAPER, { h: 0.06, dash: pool === 32 ? null : INK }), [XB0 - 1.35, PT, ZBAR]);
-      const seg = (i) => (i < b.p ? 'p' : i < b.p + b.e ? 'e' : 'o');
-      const st = { p: 0, e: b.p, o: b.p + b.e }, en = { p: b.p, e: b.p + b.e, o: pool };
+      const n = { e: b.e, p: b.p, h: b.h || 0, x: b.x || 0 };
+      n.f = pool - n.e - n.p - n.h - n.x;
+      const st = {}, en = {};
+      let acc = 0;
+      for (const k of BAR_ORDER) { st[k] = acc; acc += n[k]; en[k] = acc; }
+      const seg = (i) => BAR_ORDER.find((k) => i < en[k]);
       for (let i = 0; i < 32; i++) {
         const x = XB0 + i * BP + BP / 2;
-        if (i >= pool) { W(`cell${i}|x`, () => ghost('', BP - 0.06, 0.8), [x, FT, ZBAR]); continue; }
+        if (i >= pool) { W(`cell${i}|none`, () => noShadow(new THREE.Group()), [x, FT, ZBAR]); continue; }
         const k = seg(i), hot = k === hs && (hside === 'end' ? i >= en[k] - hn : i < st[k] + hn);
-        const c = hot ? HOT : k === 'p' ? PROT : k === 'e' ? EVIC : PAPER, h = k === 'p' ? 0.34 : k === 'e' ? 0.22 : 0.06;
-        W(`cell${i}|${c}|${h}`, () => noShadow(K.box(BP - 0.06, h, 0.8, c, 0.03, k === 'o' && !hot ? { opacity: 0.55 } : undefined)), [x, FT, ZBAR]);
+        if (k === 'f' && !hot) { W(`cell${i}|f`, () => ghost('', BP - 0.06, 0.8), [x, FT, ZBAR]); continue; }
+        const c = hot || k === 'x' ? HOT : k === 'p' ? PROT : k === 'e' ? EVIC : PAPER, h = k === 'p' ? 0.34 : k === 'e' ? 0.22 : 0.12;
+        W(`cell${i}|${c}|${h}`, () => noShadow(K.box(BP - 0.06, h, 0.8, c, 0.03)), [x, FT, ZBAR]);
       }
-      // 三段的标签：放在各段中点上方，从左到右不重叠
+      // 各段的标签：放在各段中点上方，从左到右不重叠；个数为 0 的段不标
       const lbl = new Set(b.lbl || []);
       let xr = XB0 - 0.4;
-      for (const [k, nm, v] of [['p', 'protected', b.p], ['e', 'evictable', b.e], ['o', '不在树里', pool - b.p - b.e]]) {
+      for (const k of BAR_ORDER) {
+        const v = n[k];
+        if (!v && (k === 'h' || k === 'x')) continue;
         const mid = XB0 + (st[k] + en[k]) / 2 * BP;
-        if (k === 'o') {
-          const t = `不在树里 ${v}`, w = tw(t) * 1.2;
+        if (k !== 'e' && k !== 'p') {
+          const t = `${BAR_NAME[k]} ${v}`, w = tw(t) * 1.2;
           const x = Math.max(mid, xr + w / 2 + 0.2);
-          W(`lbl.o|${t}`, () => plate(t, w, 0.7, PAPER, { h: 0.06 }), [x, PT, ZL]);
+          W(`lbl.${k}|${t}`, () => plate(t, w, 0.7, k === 'x' ? HOT : PAPER, { h: 0.06 }), [x, PT, ZL]);
+          xr = x + w / 2;
           continue;
         }
-        const wn = tw(nm) * 1.2, wv = 1.0, wt = wn + wv + 0.08;
+        const wn = tw(BAR_NAME[k]) * 1.2, wv = 1.0, wt = wn + wv + 0.08;
         const x = Math.max(mid, xr + wt / 2 + 0.2);
-        W(`lbl.${k}n`, () => plate(nm, wn, 0.7, NAME, { h: 0.06 }), [x - wt / 2 + wn / 2, PT, ZL]);
+        W(`lbl.${k}n`, () => plate(BAR_NAME[k], wn, 0.7, NAME, { h: 0.06 }), [x - wt / 2 + wn / 2, PT, ZL]);
         const c = lbl.has(k) ? HOT : PAPER;
         W(`lbl.${k}v|${v}|${c}`, () => plate(String(v), wv, 0.7, c, { h: 0.1 }), [x + wt / 2 - wv / 2, PT, ZL]);
         xr = x + wt / 2;
@@ -480,8 +493,8 @@ export function deep(K, opts) {
     // 局部变量：放在右侧第三列 B、C 两道的空位上（逐出那段这里没有节点）
     (s.vars || []).forEach(([name, val, mode], i) => {
       const z = VZ0 + i * VDZ, c = mode === 'hot' ? HOT : mode === 'gold' ? GOLD : PAPER;
-      W(`vn${i}|${name}`, () => plate(name, 2.9, 0.76, NAME, { h: 0.06 }), [2.25, PT, z]);
-      W(`vv${i}|${val}|${c}`, () => plate(val, 2.6, 0.76, c, { h: 0.1 }), [5.1, PT, z]);
+      W(`vn${i}|${name}`, () => plate(name, 3.4, 0.76, NAME, { h: 0.06 }), [2.0, PT, z]);
+      W(`vv${i}|${val}|${c}`, () => plate(val, 3.2, 0.76, c, { h: 0.1 }), [5.4, PT, z]);
     });
     if (s.fn) {
       W(`fn|${s.fn.join('|')}`, () => plate(s.fn, 5.0, 1.5, FNC, { h: 0.1 }), [-7.9, PT, -1.9]);
@@ -526,7 +539,7 @@ export function deep(K, opts) {
   const cellAt = (i) => [XB0 + i * BP + BP / 2, FT + 0.3, ZBAR];
   const freeAt = (i) => [XF0 + i * FP + FP / 2, PT + 0.1, ZF];
   const seqAt = (x) => [x, PT + 0.1, ZQ];
-  const varAt = (i) => [5.1, PT + 0.1, VZ0 + i * VDZ];
+  const varAt = (i) => [5.4, PT + 0.1, VZ0 + i * VDZ];
   const heapAt = (i) => [HX, PT + 0.12, HZ[i]];
   const popAt = (i) => [HX, PT + 0.12, PZ[i]];
   const V = (x0, z0, x1, z1) => [x0, z0, x1, z1, 1.0];
@@ -541,160 +554,160 @@ export function deep(K, opts) {
   const L_B1 = (ns) => ({ NS: ns, NT: 0, NAO: 0 });
   const L_B2 = { NS: 2, NT: 0, NAO: 0, NB: 1, NC: 1 };
   const R_B2 = { NAO: 1, NT: 2, NB: 3, NS: 4, NC: 5 };
-  const fnB1 = (f) => [f, '轮 B1 · 准入时定价'];
-  const fnB7 = (f) => [f, '轮 B7 · 给 decode 拿槽'];
-  const qB = (k) => {   // B 定价 / 提交 / 退出临时锁，前 k 下
+  const R_S24 = { NT: 1, NBO: 2, NB: 3, NS: 4, NC: 5 };
+  const fnB1 = (f) => [f, '轮 11 · 准入'];
+  const fnB7 = (f) => [f, '轮 17 · 给 decode 拿槽'];
+  const qB = (k) => {   // B 进临时锁 / 提交 / 退出临时锁，前 k 下
     const c = [['B 临时锁 0→1 · 挪 8'], ['B 提交 1→2 · 不挪'], ['B 退出临时锁 2→1 · 不挪']].slice(0, k);
     return c.map(([t], i) => [t, i === k - 1 ? 'hot' : 'trail']);
   };
   const SEQ = (chips) => ({ name: 'N_shared.lock_ref', chips });
   const FREE_B7 = [32, 11, 12, 13, 14, 15, 16, 17];
   const RG = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+  const LV = 'lv · 上一个被逐出的';
+  const TRK = 'tracker · 已逐出';
+  const S24 = ['NS', 'NT', 'NB', 'NC', 'NBO'], L_S24 = { NS: 1, NT: 0, NB: 0, NC: 1, NBO: 0 };
+  const SLOT24 = { NC: '槽 13、14', NBO: '槽 20 … 24, 11, 12' };
+  const HYPO24 = '假设：池子只有 24 个槽（其余照全局示例）';
+  const HYPO9 = '假设：轮 17 一次要 9 个槽（其余照真实的轮 17）';
 
   const steps = [
     { title: 'A 结束后：树和两本账',
-      text: '轮 A9，请求 A 生成完 8 个 token、放掉了锁。前缀树里此刻两个节点：N_A（A 的 10 个 prompt token，槽 1–10）和挂在它下面的 N_A_out（A 的前 7 个输出，槽 11–17）。树里的 token 记在两本账上：被锁住、此刻不能删的记 protected；没锁、显存不够时可以删的记 evictable。现在两个节点都没锁：evictable 17、protected 0。',
+      text: '轮 9，请求 A 生成完 8 个 token（输出的内容是【假设】）、放掉了锁。前缀树里此刻两个节点：N_A（A 的 10 个提示 token，槽 1–10）和挂在它下面的 N_A_out（A 的前 7 个输出，槽 11–17；第 8 个输出没被前向过、没有 K/V，不进树）。树里的 token 记在两本账上：没锁、显存不够时可以删的记 evictable；被锁住、此刻不能删的记 protected。现在两个节点都没锁：evictable 17 / protected 0（下文都按"evictable / protected"这个顺序写）。',
       code: ['python/sglang/srt/mem_cache/unified_cache/unified_tree_core.py', 592, 593],
       view: V_TREE,
-      state: { tree: T_A9, lk: { NA: 0, NAO: 0 }, rank: { NAO: 1, NA: 2 }, rootTag: 1, bar: { p: 0, e: 17 }, fn: ['release_kv_cache(A)', '轮 A9 · A 结束'] },
+      state: { tree: T_A9, lk: { NA: 0, NAO: 0 }, rank: { NAO: 1, NA: 2 }, rootTag: 1, bar: { e: 17, p: 0 }, fn: ['release_kv_cache(A)', '轮 9 · A 结束'] },
       notes: [
         { at: lockAt('NAO'), title: '挂锁上的数 = lock_ref', text: '锁不是开关，是计数：每条在跑的请求把自己那条路径上的节点各 +1。0 = 没人锁（锁梁抬起）。' },
-        { at: cellAt(8), title: '32 格的条', text: '【假设：池子 32 个槽】。深绿 = protected，浅绿 = evictable，其余 = 不在树里（空闲，或在跑的请求手里还没进树）。新节点一建好，它的 token 先记进 evictable（unified_tree_core.py:1767-1769）。' },
+        { at: cellAt(8), title: '32 格的条', text: '【假设：池子 32 个槽，真实 H100 上是几十万个】。从左起：浅绿 = evictable，深绿 = protected，白 = 已分给在跑的请求、还没进树，虚线 = 空闲。新节点一建好，它的 token 先记进 evictable（unified_tree_core.py:1767-1769）。' },
         { at: [XR, PT + 0.42, ZA], title: '根', text: '根不存 token，是所有节点的起点；它的锁开机就设成 1（第 590 行）。' },
       ] },
-    { title: '为什么 A 的输出更旧',
-      text: '每个节点记着访问先后（last_access_time：一个进程级的计数器，数值随实现和调用次数变，只有先后有意义）。A 结束时，release 先把 17 个 token 整条插回树，接着又在 prompt 边界把 prompt 的 10 个再插一次——这一下又走了一遍 N_A，刷新了它的访问先后。所以 N_A_out 比 N_A 旧，逐出时它先走。',
+    { title: '为什么 A 的输出会先走',
+      text: '后面逐出时，A 的输出比提示先被删。直接原因是逐出只从没锁的叶子下手：N_A_out 是叶子，N_A 下面挂着它、不是叶子（判据见"谁是可逐出的叶子"那一步）。另外，A 结束时 release 先把 17 个 token 整条插回树，接着在提示边界把提示的 10 个再插一次。源码注释写的目的是在提示边界把节点切开，好让逐出能只丢输出、留住提示；本演示里这条边界在轮 2 就有了，这一下的效果是又走了一遍 N_A、刷新了它的访问先后，所以 N_A_out 也比 N_A 旧。',
       code: ['python/sglang/srt/mem_cache/unified_radix_cache.py', 2018, 2031],
       view: V(-12.7, -7.9, 6.0, -4.2),
-      state: { tree: T_A9, lk: { NA: 0, NAO: 0 }, rank: { NAO: 1, NA: 2 }, rankHot: 1, hotNode: ['NA'], bar: { p: 0, e: 17 }, fn: ['insert(A 的 prompt)', '轮 A9 · 在 prompt 边界再插一次'] },
+      state: { tree: T_A9, lk: { NA: 0, NAO: 0 }, rank: { NAO: 1, NA: 2 }, rankHot: 1, hotNode: ['NA'], bar: { e: 17, p: 0 }, fn: ['insert(A 的提示)', '轮 9 · 在提示边界再插一次'] },
       notes: [
-        { at: rankAt('NAO'), title: '最旧', text: '名次按访问先后排，1 = 最久没被访问。逐出时最旧的先走。' },
-        { at: cardAt('NA'), title: '再插一次 prompt', text: '源码注释：在 prompt 边界劈开，好让逐出能只丢输出的 K/V、留住 prompt。本演示里这条边界 A2 时就有了，这一下只是走一遍 N_A、刷新它的先后。' },
+        { at: rankAt('NAO'), title: '名次 = 访问先后', text: '每个节点记着 last_access_time：一个进程级的计数器，数值随实现和调用次数变，只有先后有意义，所以这里只印名次。"最旧" = 最久没被访问。' },
+        { at: cardAt('NA'), title: '再插一次提示', text: '第 2018-2019 行注释：在提示边界把叶子切开，让逐出能只丢输出的 K/V。本演示里切口早就有，这一下只刷新了 N_A 的先后。' },
       ] },
-    { title: '轮 B1：B 定价前先上临时锁',
-      text: '轮 B1，B、C 同一轮到达。B 的匹配在第 8 个 token 处把 N_A 劈成 N_shared（共享的 8 个）和 N_A_tail（A 自己的 2 个）——怎么劈见"前缀树"零件；劈开不改两本账，仍是 17 / 0。B 命中到 N_shared，记作 B.last_node。准入给 B 定价时，先用 with 把这条路径临时锁上：源码注释说，这是为了让这段前缀不算进"可逐出"的余额。',
+    { title: '轮 11：B 要价算完，进临时锁',
+      text: '轮 11，B、C 同一轮到达。B 匹配时在位置 8（从 0 数）把 N_A 劈成 N_shared（三条请求共享的前 8 个 token，槽 1–8）和 N_A_tail（A 独有的 France is，槽 9、10）——怎么劈见"前缀树"零件；劈开不改账，仍是 17 / 0。B 命中到 N_shared，记作 B.last_node。准入的次序是：先在锁外算好 B 的要价，再用 with 把 B 命中的这条路径临时锁上，余额在锁里面算。第 1310 行注释：临时锁让这段前缀不算进"可逐出"的余额。',
       code: ['python/sglang/srt/managers/scheduler_components/prefill_admission.py', 1310, 1312],
       view: V_LOCK,
-      state: { tree: T_B1, lk: L_B1(0), bar: { p: 0, e: 17 }, ptr: [['B.last_node', 'NS', 1]], fn: fnB1('_lock_node(B.last_node)') },
+      state: { tree: T_B1, lk: L_B1(0), bar: { e: 17, p: 0 }, ptr: [['B.last_node', 'NS', 1]], fn: fnB1('with _lock_node(B.last_node)') },
       notes: [
         { at: cardAt('NS'), title: 'N_shared：槽 1–8', text: 'A、B、C 三条共有的 8 个 token（Answer in one word. The capital of）。' },
         { at: cellAt(12), title: '还是 17 / 0', text: '劈开只把一个节点的槽号切成两段，三个节点都没锁，17 个 token 仍全在 evictable。' },
       ] },
-    { title: 'N_shared：0 → 1，挪账',
-      text: 'lock 从 last_node 出发往根走，cur 指着当前节点。cur = N_shared：它的 lock_ref 原来是 0，于是先把它的 8 个 token 从 evictable 挪到 protected（17 → 9、0 → 8），再把 lock_ref 加到 1。只有"原来是 0"的节点才挪账。',
-      code: ['python/sglang/srt/mem_cache/unified_cache/components/full.py', 314, 319],
+    { title: 'N_shared 0 → 1 挪账，到根停',
+      text: 'lock 从 B.last_node 出发往根走，cur 指着当前节点。cur = N_shared：它的 lock_ref 原来是 0，于是先把它的 8 个 token 从 evictable 挪到 protected（17 / 0 → 9 / 8），再加到 1。然后 cur 上到根，循环条件"cur 不是根"不成立，停：根从不加减锁。只有"原来是 0"的节点才挪账；路径更长时，路径上每个节点各 +1，其中原来是 0 的各挪自己的 token 数。',
+      code: ['python/sglang/srt/mem_cache/unified_cache/components/full.py', 309, 321],
       view: V_LOCK,
-      state: { tree: T_B1, lk: L_B1(1), lkHot: ['NS'], bar: { p: 8, e: 9, hot: ['p', 'end', 8], lbl: ['p', 'e'] }, ptr: [['cur', 'NS', 1]], seq: SEQ(qB(1)), fn: fnB1('acquire_component_lock') },
+      state: { tree: T_B1, lk: L_B1(1), lkHot: ['NS'], bar: { e: 9, p: 8, hot: ['p', 'start', 8], lbl: ['e', 'p'] }, ptr: [['cur', 'root', 1]], rootTag: 1, seq: SEQ(qB(1)), fn: fnB1('acquire_component_lock') },
       notes: [
         { at: lockAt('NS'), title: 'lock_ref 0 → 1', text: '橙 = 这一步写的。' },
-        { at: cellAt(4), title: '8 格挪进 protected', text: '条上橙色的 8 格：N_shared 的 8 个 token 换了账本。账只记个数，槽和 K/V 都没动。' },
-        { at: seqAt(XQ0 + 1.8), title: '逐次记下来', text: '这一排记 N_shared 的 lock_ref 每一下怎么变、挪没挪账。' },
-      ] },
-    { title: '走到根：停',
-      text: 'cur = cur.parent，上到根。循环条件是"cur 不是根"，到根就停：根从不加减锁，它的 lock_ref 开机设成 1 之后一直是 1。这条路径上除了根只有 N_shared 一个节点，所以 B 这一把锁只加了它一个。',
-      code: ['python/sglang/srt/mem_cache/unified_cache/components/full.py', 320, 322],
-      view: V_LOCK,
-      state: { tree: T_B1, lk: L_B1(1), bar: { p: 8, e: 9 }, ptr: [['cur', 'root', 1]], rootHot: 1, rootTag: 1, seq: SEQ([['B 临时锁 0→1 · 挪 8', 'trail']]), fn: fnB1('acquire_component_lock') },
-      notes: [
-        { at: rootLock, title: '根恒为 1', text: '加锁、解锁的循环都在根前停下（full.py:309、358），根的 1 是开机时设的（unified_tree_core.py:590）。' },
-        { at: lockAt('NS'), title: '换成路径更长时', text: '若 last_node 下面还有一层，路径上每个节点各 +1；其中原来是 0 的各自挪自己的 token 数。' },
+        { at: cellAt(12), title: '8 格挪进 protected', text: '条上橙色的 8 格：N_shared 的 8 个 token 换了账本。账只记个数，槽和 K/V 都没动。' },
+        { at: rootLock, title: '到根停', text: '加锁、解锁的循环都在根前停下（full.py:309、358）；根的 1 是开机时设的（unified_tree_core.py:590）。' },
       ] },
     { title: 'B 提交：1 → 2，不挪',
-      text: '定价通过，就在 with 里面提交：req.lock = lock(B.last_node)，同一条路径再加一次。N_shared 1 → 2。这回 lock_ref 原来是 1、不是 0，账不动，仍是 9 / 8。req.lock 记下这把锁，之后靠它解。',
+      text: '余额够、放行，就在 with 里面提交：req.lock = lock(B.last_node)，同一条路径再加一次。N_shared 1 → 2。这回 lock_ref 原来是 1、不是 0，账不动，仍是 9 / 8。req.lock 记下这把锁，之后靠它解。',
       code: ['python/sglang/srt/managers/scheduler_components/prefill_admission.py', 1666, 1667],
       view: V_LOCK,
-      state: { tree: T_B1, lk: L_B1(2), lkHot: ['NS'], bar: { p: 8, e: 9 }, seq: SEQ(qB(2)), fn: fnB1('_commit_prefill_admission(B)'),
+      state: { tree: T_B1, lk: L_B1(2), lkHot: ['NS'], bar: { e: 9, p: 8 }, seq: SEQ(qB(2)), fn: fnB1('_commit_prefill_admission(B)'),
         vd: { t: ['lock_ref 原来是 1', '不是 0 → 只 +1，不挪账'], x: -2.3, z: -3.4, w: 4.6 } },
       notes: [
         { at: lockAt('NS'), title: '1 → 2', text: '提交在临时锁的 with 里面做（prefill_admission.py:1312、1472），所以这时临时锁还在。' },
         { at: [-2.3, PT + 0.1, -3.4], title: '比较', text: '墨色牌 = 一次比较的结果，用完就收。' },
       ] },
     { title: '退出临时锁：2 → 1，不挪',
-      text: 'with 块结束，finally 里解掉临时锁：从 N_shared 往根走，每个节点 −1。只有"减之前是 1"、也就是这一下要降到 0 的节点才把 token 挪回 evictable；N_shared 是 2 → 1，不挪。B 的定价走完：N_shared 留着 B 的那一把，lock_ref 1，账 9 / 8。',
+      text: 'with 块结束，finally 里解掉临时锁：从 N_shared 往根走，每个节点 −1。只有"减之前是 1"、也就是这一下要降到 0 的节点才把 token 挪回 evictable；N_shared 是 2 → 1，不挪。B 的准入走完：N_shared 留着 B 提交的那一把，lock_ref 1，账 9 / 8。',
       code: ['python/sglang/srt/mem_cache/unified_cache/components/full.py', 358, 367],
       view: V_LOCK,
-      state: { tree: T_B1, lk: L_B1(1), lkHot: ['NS'], bar: { p: 8, e: 9 }, seq: SEQ(qB(3)), fn: fnB1('退出 with → unlock'),
+      state: { tree: T_B1, lk: L_B1(1), lkHot: ['NS'], bar: { e: 9, p: 8 }, seq: SEQ(qB(3)), fn: fnB1('退出 with → unlock'),
         vd: { t: ['lock_ref 原来是 2', '不是 1 → 只 −1，不挪账'], x: -2.3, z: -3.4, w: 4.6 } },
       notes: [
         { at: seqAt(XQ0 + 9.5), title: 'B 的三下', text: '0→1（挪 8）、1→2、2→1：只有第一下挪了账。' },
-        { at: lockAt('NS'), title: '为什么先加后减', text: '临时锁只为定价时别把自己要借的前缀算进余额；提交那把记在 req.lock 上，一直留到 B 的 prefill 算完、插回树时换锁。' },
+        { at: lockAt('NS'), title: '要是没放行', text: '解临时锁写在 finally 里（prefill_admission.py:1137-1142），放不放行都会解。B 若被拒，就没有提交那一下，N_shared 会 1 → 0，8 个挪回 evictable，账回到 17 / 0。' },
       ] },
     { title: 'C 照此三下：1→2→3→2',
-      text: '接着给 C 定价，C 也命中到 N_shared，照 B 的做法走同样三下：临时锁 1 → 2、提交 2 → 3、退出临时锁 3 → 2。三下都不是 0 ↔ 1，账一下都没动。轮 B1 结束：N_shared 的 lock_ref 是 2（B、C 各一把），账 9 / 8；中间出现过一个瞬时的 3。',
+      text: '接着轮到 C，C 也命中到 N_shared，照 B 的做法走同样三下：临时锁 1 → 2、提交 2 → 3、退出临时锁 3 → 2。三下都不是 0 ↔ 1，账一下都没动。轮 11 结束：N_shared 的 lock_ref 是 2（B、C 各一把），账 9 / 8；中间出现过一个瞬时的 3。',
       code: ['python/sglang/srt/managers/scheduler_components/prefill_admission.py', 1131, 1142],
       view: V(-12.7, -7.9, 10.4, 3.6),
-      state: { tree: T_B1, lk: L_B1(2), lkHot: ['NS'], bar: { p: 8, e: 9 }, fn: ['_lock_node(C.last_node)', '轮 B1 · 紧接着给 C 定价'],
+      state: { tree: T_B1, lk: L_B1(2), lkHot: ['NS'], bar: { e: 9, p: 8 }, fn: ['with _lock_node(C.last_node)', '轮 11 · 紧接着给 C 准入'],
         seq: SEQ([...qB(3).map(([t]) => [t, 'trail']), ['C 临时锁 1→2', 'hot'], ['C 提交 2→3', 'hot'], ['C 退出 3→2', 'hot']]) },
       notes: [
         { at: seqAt(XQ0 + 17.0), title: 'C 的三下都不挪', text: '中间那个 3 只存在于 C 提交到退出临时锁之间。' },
         { at: lockAt('NS'), title: 'lock_ref = 2', text: 'B、C 各持有一把：计数，不是开关。' },
       ] },
-    { title: '轮 B2：B 插回，新叶先记 evictable',
-      text: '轮 B2，B、C 的 prefill 算完，各自 checkpoint：把刚算好 K/V 的 token 插回树（怎么插见"前缀树"零件）。先看 B：长出新叶 N_B（槽 18、19）。新节点一建好，它的 2 个 token 先记进 evictable：9 → 11。此刻 N_B 还没被锁，B 的锁还挂在 N_shared 上。【推断：照代码推出这一瞬的 11 / 8；脚本只打印了换锁后的 9 / 10】',
+    { title: '轮 12：B 插回，新叶先记 evictable',
+      text: '轮 12，B、C 的 prefill 算完，各自 checkpoint：把刚算好 K/V 的 token 插回树（怎么插见"前缀树"零件）。先看 B：长出新叶 N_B（槽 18、19，B 的 Japan is）。新节点一建好，它的 2 个 token 先记进 evictable：9 / 8 → 11 / 8。此刻 N_B 还没被锁，B 的锁还挂在 N_shared 上。',
       code: ['python/sglang/srt/mem_cache/unified_cache/unified_tree_core.py', 1765, 1769],
       view: V_LOCK,
-      state: { tree: ['NS', 'NT', 'NAO', 'NB'], lk: { NS: 2, NT: 0, NAO: 0, NB: 0 }, hotNode: ['NB'], bar: { p: 8, e: 11, hot: ['e', 'end', 2], lbl: ['e'] }, fn: ['checkpoint(B) → insert', '轮 B2 · prefill 算完'] },
+      state: { tree: ['NS', 'NT', 'NAO', 'NB'], lk: { NS: 2, NT: 0, NAO: 0, NB: 0 }, hotNode: ['NB'], bar: { e: 11, p: 8, h: 4, hot: ['e', 'end', 2], lbl: ['e'] }, fn: ['checkpoint(B) → insert', '轮 12 · prefill 算完'] },
       notes: [
-        { at: cardAt('NB'), title: 'N_B：槽 18、19', text: 'B 在这次 prefill 里新算的位置 8、9（Japan is）。' },
-        { at: cellAt(18), title: 'evictable +2', text: '条上橙色的 2 格：它们本来"不在树里"（在 B 手里），现在进了树、记 evictable。' },
+        { at: cardAt('NB'), title: 'N_B：槽 18、19', text: 'B 在这次 prefill 里新算的位置 8、9（从 0 数）。' },
+        { at: cellAt(10), title: 'evictable +2', text: '条上橙色的 2 格：原来在 B 手里、还没进树，现在进了树、记 evictable。' },
+        { at: cellAt(21), title: '请求手里 4', text: 'C 的槽 20、21（还没插回），加上这一轮先给 B、C 拿好的下一步的槽 22、23。' },
       ] },
     { title: '换锁①：先解旧锁',
       text: '插完要把 B 的锁从 N_shared 换到新叶 N_B，次序是先解、后锁。先 unlock(req.lock)：解的是 B 准入时锁的那条路径，N_shared 2 → 1。减之前是 2、不是 1，账不动，仍是 11 / 8。',
       code: ['python/sglang/srt/mem_cache/unified_radix_cache.py', 2060, 2060],
       view: V_LOCK,
-      state: { tree: ['NS', 'NT', 'NAO', 'NB'], lk: { NS: 1, NT: 0, NAO: 0, NB: 0 }, lkHot: ['NS'], bar: { p: 8, e: 11 }, ptr: [['cur', 'NS', 1]], fn: ['unlock(req.lock)', '轮 B2 · checkpoint(B) 换锁'],
+      state: { tree: ['NS', 'NT', 'NAO', 'NB'], lk: { NS: 1, NT: 0, NAO: 0, NB: 0 }, lkHot: ['NS'], bar: { e: 11, p: 8, h: 4 }, ptr: [['cur', 'NS', 1]], fn: ['unlock(req.lock)', '轮 12 · checkpoint(B) 换锁'],
         seq: { name: 'B 换锁', chips: [['解旧锁：N_shared 2→1 · 不挪', 'hot']] } },
       notes: [
         { at: lockAt('NS'), title: '2 → 1', text: '剩下的 1 是 C 的那把。' },
-        { at: lockAt('NB'), title: 'N_B 还是 0', text: '这一瞬 B 一个锁都没有；同一个函数里几行之后就锁上。【推断】中间插不进逐出：两件事都在调度器的同一个线程里依次做。' },
+        { at: lockAt('NB'), title: '为什么先解后锁', text: '源码没写为什么选这个次序。这一瞬 B 一个锁都没有，但第 2060 行到第 2067 行之间只有注释，同一个线程里接着就锁，中间没有会逐出的调用。反过来先锁后解，最后的数也一样（N_shared 会短暂到 3）【推断】。' },
       ] },
     { title: '换锁②：再锁新叶',
-      text: '再 lock(N_B)，从新叶往根走：N_B 原来是 0 → 它的 2 个 token 挪进 protected（11 → 9、8 → 10），再 +1；cur 上到 N_shared：1 → 2，不挪；到根停。B 的锁现在挂在 N_B 上，路径 N_B:1 ← N_shared:2。',
+      text: '再 lock(N_B)，从新叶往根走：N_B 原来是 0 → 它的 2 个 token 挪进 protected（11 / 8 → 9 / 10），再 +1；cur 上到 N_shared：1 → 2，不挪；到根停。B 的锁现在挂在 N_B 上，路径 N_B:1 ← N_shared:2。',
       code: ['python/sglang/srt/mem_cache/unified_radix_cache.py', 2067, 2068],
       view: V_LOCK,
-      state: { tree: ['NS', 'NT', 'NAO', 'NB'], lk: { NS: 2, NT: 0, NAO: 0, NB: 1 }, lkHot: ['NB', 'NS'], bar: { p: 10, e: 9, hot: ['p', 'end', 2], lbl: ['p', 'e'] }, ptr: [['cur', 'NB', 1]], fn: ['lock(N_B)', '轮 B2 · checkpoint(B) 换锁'],
+      state: { tree: ['NS', 'NT', 'NAO', 'NB'], lk: { NS: 2, NT: 0, NAO: 0, NB: 1 }, lkHot: ['NB', 'NS'], bar: { e: 9, p: 10, h: 4, hot: ['p', 'end', 2], lbl: ['e', 'p'] }, ptr: [['cur', 'NB', 1]], fn: ['lock(N_B)', '轮 12 · checkpoint(B) 换锁'],
         seq: { name: 'B 换锁', chips: [['解旧锁：N_shared 2→1 · 不挪', 'trail'], ['锁 N_B 0→1 · 挪 2', 'hot'], ['N_shared 1→2 · 不挪', 'hot']] } },
       notes: [
         { at: lockAt('NB'), title: 'N_B 0 → 1，挪 2', text: '路径上原来是 0 的只有它。' },
-        { at: cellAt(9), title: '9 / 10', text: '【本机验证：r3_out_lru.txt 第一部分】' },
+        { at: cellAt(17), title: '9 / 10', text: '条上橙色的 2 格：N_B 的 2 个 token 从 evictable 换到 protected。' },
       ] },
     { title: 'C 照此：N_C 1，N_shared 2',
-      text: '照此类推，C 插回长出 N_C（槽 20、21，evictable +2 → 11 / 10），先解旧锁（N_shared 2 → 1），再锁新叶（N_C 0 → 1 挪 2，N_shared 1 → 2）。轮 B2 结束：N_shared 2、N_B 1、N_C 1；账 9 / 12。还可逐出的 9 个是 N_A_tail 的 2 个加 N_A_out 的 7 个。',
+      text: '照此类推，C 插回长出 N_C（槽 20、21，evictable +2 → 11 / 10），先解旧锁（N_shared 2 → 1），再锁新叶（N_C 0 → 1 挪 2，N_shared 1 → 2）。轮 12 结束：N_shared 2、N_B 1、N_C 1；账 9 / 12。还可逐出的 9 个是 N_A_tail 的 2 个加 N_A_out 的 7 个。',
       code: ['python/sglang/srt/mem_cache/unified_radix_cache.py', 2060, 2068],
       view: V_TREE,
-      state: { tree: T_B2, lk: L_B2, lkHot: ['NC', 'NS'], bar: { p: 12, e: 9, hot: ['p', 'end', 2], lbl: ['p'] }, fn: ['checkpoint(C)', '轮 B2 · 照 B 那样换锁'],
+      state: { tree: T_B2, lk: L_B2, lkHot: ['NC', 'NS'], bar: { e: 9, p: 12, h: 2, hot: ['p', 'end', 2], lbl: ['p'] }, fn: ['checkpoint(C)', '轮 12 · 照 B 那样换锁'],
         seq: { name: 'C 换锁', chips: [['插 N_C · evictable +2', 'hot'], ['解旧锁：N_shared 2→1', 'hot'], ['锁 N_C 0→1 · 挪 2', 'hot'], ['N_shared 1→2', 'hot']] } },
       notes: [
-        { at: lockAt('NC'), title: 'N_C：1', text: '【本机验证：r3_out_lru.txt，9 / 12】' },
+        { at: lockAt('NC'), title: 'N_C：1', text: 'C 的锁挂到了自己的新叶上。' },
         { at: cardAt('NT'), title: '没锁的两段', text: 'N_A_tail、N_A_out 只属于已经结束的 A，没人锁：账上的 9 个 evictable 就是它们。' },
       ] },
-    { title: '轮 B7：要 2 个槽，只剩 1 个',
-      text: '时间跳到轮 B7。B2 到 B6 每轮给 B、C 各拿 1 个槽写下一个 token 的 K/V（槽 22–31），这些槽在 B、C 结束前不进树，算"不在树里"，树和账都没动。空闲从 11 减到 1，只剩槽 32。这一轮又要 2 个：1 < 2，于是先叫树逐出（evict_for_alloc），再分配。',
+    { title: '轮 17：要 2 个槽，只剩 1 个',
+      text: '时间跳到轮 17。轮 12 到 16 每轮给 B、C 各拿 1 个槽写下一个 token 的 K/V（槽 22–31），这些槽在 B、C 结束前不进树，画在"请求手里"，树和账都没动。空闲从 11 减到 1，只剩槽 32。这一轮又要 2 个：1 < 2，于是先叫树逐出（evict_for_alloc），再分配。本演示里全程只有这一次逐出。',
       code: ['python/sglang/srt/mem_cache/allocator/base.py', 316, 320],
       view: V(-12.8, -4.3, 6.6, 4.9),
-      state: { tree: T_B2, lk: L_B2, bar: { p: 12, e: 9 }, free: { tiles: [32] }, fn: fnB7('evict_to_free_tokens(2)'),
+      state: { tree: T_B2, lk: L_B2, bar: { e: 9, p: 12, h: 10 }, free: { tiles: [32] }, fn: fnB7('evict_to_free_tokens(2)'),
         vars: [['num_tokens', '2', 'hot'], ['available_size()', '1', 'hot']],
-        vd: { t: ['空闲 1 对 要 2', '不够 → evict_for_alloc(2)'], x: 2.4, z: 4.35, w: 5.0 } },
+        vd: { t: ['空闲 1 对 要 2', '不够 → evict_for_alloc(2)'], x: 2.6, z: 4.9, w: 5.0 } },
       notes: [
-        { at: freeAt(0), title: '只剩槽 32', text: '槽从 free_pages 头部拿（token.py:61-62）。' },
-        { at: cellAt(28), title: '不在树里 11', text: '= 空闲 1 + B、C 手里还没进树的 10 个（槽 22–31）。' },
-        { at: [2.4, PT + 0.1, 4.35], title: '为什么会不够', text: '只因为我们假设的池子只有 32 个槽；真实 H100 上有几十万个槽【推断】，这条时间线一次逐出都不会有。' },
+        { at: freeAt(0), title: '只剩槽 32', text: '槽从 free_pages 头部拿（token.py:61-62）。代码里的 page 就是我们说的槽。' },
+        { at: cellAt(26), title: '请求手里 10 / 空闲 1', text: '白格 = B、C 手里还没进树的槽 22–31；最右的虚线格 = 唯一空着的槽 32。' },
+        { at: [2.6, PT + 0.1, 4.9], title: '为什么会不够', text: '只因为我们假设的池子只有 32 个槽；真实 H100 上有几十万个槽【推断】，这条时间线一次逐出都不会有。' },
       ] },
     { title: '缺口 1，上限 9',
-      text: '先算缺口：要 2、空闲 1，缺 1——这是 request_cnt。给分配请求的逐出把这一趟的上限放宽成 walk_quota = max(缺口 1, 已逐出 0 + 全部可逐出 9) = 9；但真正决定停手的是另一条："空闲 ≥ 要的 2"。',
+      text: '先算缺口：要 2、空闲 1，缺 1——这是 request_cnt。这一趟的上限 walk_quota = max(缺口 1, 已逐出 0 + 全部可逐出 9) = 9。说成人话：这一趟最多可以把能逐的都逐光，但每逐出一个就看一眼池子，空闲够 2 个就停。为什么不按"逐够缺口"停：第 1441-1442 行注释说，逐出后腾出的槽有时不能马上复用，所以分配请求要逐到池子真有空为止。',
       code: ['python/sglang/srt/mem_cache/unified_radix_cache.py', 1456, 1461],
-      view: V(-2.0, -5.6, 7.6, 0.4),
-      state: { tree: T_B2, lk: L_B2, bar: { p: 12, e: 9 }, free: { tiles: [32] }, fn: fnB7('evict_for_alloc(2)'),
+      view: V(-12.8, -5.0, 7.6, 4.9),
+      state: { tree: T_B2, lk: L_B2, bar: { e: 9, p: 12, h: 10 }, free: { tiles: [32] }, fn: fnB7('evict_for_alloc(2)'),
         vars: [['request_cnt', '2 − 1 = 1', 'hot'], ['walk_quota', 'max(1, 0+9) = 9', 'hot'], ['停手：空闲 ≥', '2', 'hot']] },
       notes: [
-        { at: varAt(0), title: '缺口', text: 'evict_pool_shortfalls：需求减去池子里已有的（unified_radix_cache.py:1039-1047）。' },
-        { at: varAt(2), title: '停手条件', text: 'target_reached：池子可用 ≥ 需求（第 1437 行）。源码注释（第 1441-1442 行）：分配请求，池子一有空就停。' },
+        { at: varAt(1), title: '上限 = 能逐的全部', text: '已逐出 0 + evictable 9。上限只是兜底：可逐出的都逐光了也就停了。' },
+        { at: varAt(2), title: '停手条件', text: 'target_reached：池子可用 ≥ 需求（第 1437 行）。' },
+        { at: freeAt(0), title: '空闲 1', text: '缺口 = 需求 2 − 池子已有 1（unified_radix_cache.py:1039-1042）。' },
       ] },
     { title: '谁是可逐出的叶子',
-      text: '能被逐出的节点要同时满足：不是根、没被锁、下面没有还带着 K/V 的孩子。树平时就维护着满足条件的集合 evictable_device_leaves（锁数归 0、增删孩子时更新），这里逐个节点对一遍：只有 N_A_out 符合。',
+      text: '能被逐出的节点要同时满足：不是根、没被锁、下面没有还带着 K/V 的孩子。树平时就维护着满足条件的集合 evictable_device_leaves（锁数归 0、增删孩子时更新），逐出时直接读它、不现查。这里我们替它逐个节点对一遍判据：只有 N_A_out 符合。',
       code: ['python/sglang/srt/mem_cache/unified_cache/unified_tree_core.py', 2706, 2715],
       view: V(-12.7, -7.9, 6.0, 0.6),
-      state: { tree: T_B2, lk: L_B2, bar: { p: 12, e: 9 }, leaf: { NAO: 'hot' }, fn: fnB7('_is_device_leaf(…)'),
+      state: { tree: T_B2, lk: L_B2, bar: { e: 9, p: 12, h: 10 }, leaf: { NAO: 'hot' }, fn: ['判据（平时增量维护）', '轮 17 · 这里替它对一遍'],
         chk: { NS: '锁 2 → 不是', NT: '孩子带 K/V → 不是', NAO: '没锁、没孩子 → 是', NB: '锁 1 → 不是', NC: '锁 1 → 不是' } },
       notes: [
         { at: chkAt('NT'), title: '为什么非叶子不能删', text: '【推断】N_A_out 的 K/V 是接在 France is 后面算的；删了中间的 N_A_tail，N_A_out 就从根走不到、再也借不出去。源码只写了规则：孩子还带 K/V 就不算叶子（第 2710-2714 行）。' },
@@ -702,132 +715,143 @@ export function deep(K, opts) {
         { at: rootLock, title: '根不算', text: '第 2706 行第一条就排除根；根的锁又恒为 1。' },
       ] },
     { title: '建堆：只有 N_A_out',
-      text: '这一趟逐出开始：把集合里的叶子按访问先后建成小顶堆（heapq.heapify），最旧的在堆顶。LRU 策略的排序键就是 last_access_time（evict_policy.py:17-19）。本演示里集合只有一个元素，堆就是 [N_A_out]。',
-      code: ['python/sglang/srt/mem_cache/unified_cache/components/full.py', 194, 200],
+      text: '这一趟逐出开始：把集合里的叶子按访问先后建成小顶堆（heapq.heapify），最旧的在堆顶；LRU 策略的排序键就是 last_access_time（evict_policy.py:17-19）。名次牌是此刻的先后：N_A_out 自轮 9 后没人碰过，最旧；N_A_tail 最后一次被碰是轮 11 B 匹配、把 N_A 劈开的时候；轮 12 C 插回时又走过 N_shared，这时 N_B 已经长出来了，所以 N_shared 比 N_B 新、比 C 新长的 N_C 旧。本演示里集合只有一个元素，堆就是 [N_A_out]——"最旧的先走"在这里看不出来，后面的【假设】步里堆里会有两个。',
+      code: ['python/sglang/srt/mem_cache/unified_cache/components/full.py', 192, 200],
       view: V(-5.2, -7.9, 10.9, -0.2),
-      state: { tree: T_B2, lk: L_B2, rank: R_B2, bar: { p: 12, e: 9 }, leaf: { NAO: 'on' }, free: { tiles: [32] }, fn: fnB7('_evict_device_start(9)'),
+      state: { tree: T_B2, lk: L_B2, rank: R_B2, bar: { e: 9, p: 12, h: 10 }, leaf: { NAO: 'on' }, free: { tiles: [32] }, fn: fnB7('_evict_device_start(9)'),
         heap: { rows: [['NAO', 'hot']], rk: R_B2 } },
       notes: [
-        { at: heapAt(0), title: '堆顶 = 最旧', text: '名次照访问先后：N_A_out 最旧，其次 N_A_tail……只有在集合里的叶子才进堆。' },
+        { at: heapAt(0), title: '堆顶 = 最旧', text: '只有在集合里的叶子才进堆；request_cnt 这里收到的是上限 9（第 194 行）。' },
         { at: rankAt('NT'), title: 'N_A_tail 第 2 旧', text: '它比 N_A_out 新，而且此刻不是叶子，不进堆。' },
       ] },
     { title: '弹出堆顶 N_A_out',
-      text: '取下一个要逐出的节点：先看"上一个被逐出的节点"lv——这一趟刚开始，lv 是空的，不往堆里补。然后已逐出 tracker 0 < 上限 9、堆不空 → heappop 弹出 N_A_out，再核一次它仍是候选，记成 lv。',
+      text: '取下一个要逐出的节点：先看"上一个被逐出的节点"lv——这一趟刚开始，lv 是空的，不往堆里补。然后看 tracker（这一趟已逐出的 token 数）：0 < 上限 9、堆不空 → heappop 弹出 N_A_out，再核一次它仍是候选，记成 lv。',
       code: ['python/sglang/srt/mem_cache/unified_cache/components/full.py', 220, 226],
       view: V(-0.4, -8.0, 10.9, 2.2),
-      state: { tree: T_B2, lk: L_B2, rank: R_B2, hotNode: ['NAO'], bar: { p: 12, e: 9 }, free: { tiles: [32] }, fn: fnB7('_evict_device_next_node'), ptr: [['lv', 'NAO', 1]],
+      state: { tree: T_B2, lk: L_B2, rank: R_B2, hotNode: ['NAO'], bar: { e: 9, p: 12, h: 10 }, free: { tiles: [32] }, fn: fnB7('_evict_device_next_node'), ptr: [[LV, 'NAO', 1]],
         heap: { rows: [], pop: [['NAO', 'hot']], rk: R_B2 },
-        vd: { t: ['tracker 0 对 上限 9', '没到、堆不空 → 弹出'], x: 8.8, z: 0.9, w: 4.2 } },
+        vd: { t: ['已逐出 0 对 上限 9', '没到、堆不空 → 弹出'], x: 8.8, z: 0.9, w: 4.2 } },
       notes: [
         { at: popAt(0), title: '弹出', text: '_, x = heappop(…)（第 222 行）。' },
-        { at: [ND.NAO.x0 + 0.5, PT + 0.1, ZA - CD / 2 - 0.46], title: 'lv = N_A_out', text: '下一次取节点时，先看 lv 的父节点能不能补进堆。' },
+        { at: [ND.NAO.x0 + 1.6, PT + 0.1, ZA - CD / 2 - 0.46], title: 'lv = N_A_out', text: '下一次取节点时，先看 lv 的父节点能不能补进堆（第 211-219 行）。' },
       ] },
-    { title: '删叶子：evictable 9 → 2',
-      text: 'N_A_out 没有备份到主机内存（本演示没开这一层），整个删掉。它的 7 个槽号 [11..17] 放进待释放列表；evictable 减去 7：9 → 2；tracker 记已逐出 7。',
-      code: ['python/sglang/srt/mem_cache/unified_cache/components/full.py', 166, 173],
-      view: V(-4.0, -7.3, 6.6, 3.8),
-      state: { tree: T_B7, ghost: ['NAO'], lk: L_B2, bar: { p: 12, e: 2, hot: ['o', 'start', 7], lbl: ['e'] }, free: { tiles: [32] }, fn: fnB7('evict_device_leaf(N_A_out)'),
-        heap: { rows: [], pop: [['NAO', '']], rk: R_B2 }, vars: [['tracker', '7', 'hot']] },
+    { title: '删掉 N_A_out，N_A_tail 成叶子',
+      text: 'N_A_out 整个删掉（第 2242 行）：它的 7 个槽号 [11..17] 先放进待还列表，evictable 减 7（9 / 12 → 2 / 12），tracker 记已逐出 7。接着从父节点 N_A_tail 的孩子表里摘掉它（第 2251 行），再给父节点重判（第 2252 行）：N_A_tail 没锁、下面不再有带 K/V 的孩子 → 进可逐出叶子集合。但它不在堆里——堆是这一趟开始时用当时的集合建的。',
+      code: ['python/sglang/srt/mem_cache/unified_cache/unified_tree_core.py', 2241, 2252],
+      view: V(-7.6, -7.9, 10.9, 3.8),
+      state: { tree: T_B7, ghost: [['NAO', '待还']], lk: L_B2, rank: { NT: 1, NB: 2, NS: 3, NC: 4 }, leaf: { NT: 'hot' }, bar: { e: 2, p: 12, h: 10, x: 7, lbl: ['e'] }, free: { tiles: [32] }, fn: fnB7('_delete_unbacked_device_leaf'),
+        heap: { rows: [], pop: [['NAO', '']], rk: R_B2 }, vars: [[TRK, '7', 'hot']] },
       notes: [
-        { at: cellAt(16), title: '7 格离开树', text: '账上少了 7 个可逐出的 token；这 7 个槽下一步才回到 free_pages。' },
-        { at: cardAt('NAO'), title: '整个删掉', text: '没有主机备份时走删除（unified_tree_core.py:2134-2136、2233-2251）。' },
-      ] },
-    { title: 'N_A_tail 变成叶子',
-      text: '从父节点 N_A_tail 的孩子表里摘掉 N_A_out，再给父节点重判一次：N_A_tail 没锁、下面不再有带 K/V 的孩子 → 进 evictable_device_leaves。但它不在堆里——堆是这一趟开始时用当时的集合建的。',
-      code: ['python/sglang/srt/mem_cache/unified_cache/unified_tree_core.py', 2250, 2252],
-      view: V(-5.2, -7.9, 10.9, -0.2),
-      state: { tree: T_B7, ghost: ['NAO'], lk: L_B2, rank: { NT: 1, NB: 2, NS: 3, NC: 4 }, leaf: { NT: 'hot' }, bar: { p: 12, e: 2 }, free: { tiles: [32] }, fn: fnB7('_remove_leaf_from_parent'),
-        heap: { rows: [], pop: [['NAO', '']], rk: R_B2 }, vars: [['tracker', '7', '']] },
-      notes: [
+        { at: cellAt(27), title: '7 格待还', text: '账上少了 7 个可逐出的 token（full.py:166-173）；这 7 个槽下一步才回到 free_pages。' },
         { at: cardAt('NT'), title: '新的叶子', text: '现在它是树里最旧的节点。' },
-        { at: heapAt(0), title: '堆里没有它', text: '要进这一趟的堆，得等下一次取节点时"补父节点"那一步（下一步之后就知道它等不到）。' },
+        { at: heapAt(0), title: '堆里没有它', text: '要进这一趟的堆，得等下一次取节点时"补父节点"那一下；够了就不会有下一次。' },
       ] },
     { title: '槽 11–17 还给分配器',
-      text: '待释放列表立刻交给分配器 free：默认配置下（不做 PD 分离时 need_sort 为假，kv_cache_configurator.py:1401）直接拼到 free_pages 尾部 → [32, 11, 12, …, 17]。空闲从 1 变成 8。',
+      text: '待还列表立刻交给分配器 free：默认配置下 need_sort 为假（kv_cache_configurator.py:3496），走第 73 行，直接拼到 free_pages 尾部 → [32, 11, 12, …, 17]。空闲从 1 变成 8。代码里的 page 就是我们说的槽。',
       code: ['python/sglang/srt/mem_cache/allocator/token.py', 65, 73],
       view: V(-12.8, -4.3, 6.6, 4.9),
-      state: { tree: T_B7, lk: L_B2, leaf: { NT: 'on' }, bar: { p: 12, e: 2 }, free: { tiles: FREE_B7, hot: RG(11, 17) }, fn: fnB7('allocator.free([11..17])'),
-        vars: [['tracker', '7', ''], ['available_size()', '8', 'hot']] },
+      state: { tree: T_B7, lk: L_B2, leaf: { NT: 'on' }, bar: { e: 2, p: 12, h: 10, hot: ['f', 'end', 7] }, free: { tiles: FREE_B7, hot: RG(11, 17) }, fn: fnB7('allocator.free([11..17])'),
+        vars: [[TRK, '7', ''], ['available_size()', '8', 'hot']] },
       notes: [
-        { at: freeAt(4), title: '拼到尾部', text: '还回的槽排在原有空闲槽后面（token.py:73）；所以下一次先拿的是 32。' },
-        { at: varAt(1), title: '空闲 8', text: '逐出的结果马上兑现：交给分配器发生在每弹一个节点之后（unified_radix_cache.py:1313-1318）。' },
+        { at: freeAt(4), title: '拼到尾部', text: '还回的槽排在原有空闲槽后面；所以下一次先拿的是 32。' },
+        { at: varAt(1), title: '空闲 8', text: '逐出的结果马上兑现：每弹一个节点，就把它的槽交给分配器（unified_radix_cache.py:1313-1318）。' },
       ] },
     { title: '空闲 8 ≥ 2：这一趟停',
-      text: '每逐出一个就检查一次停手条件：空闲 8 ≥ 要的 2，够了，跳出；收尾时把堆清空。N_A_tail 虽然已是没锁的叶子，没进过这一趟的堆，这一趟就不碰它——它在 32 槽的时间线里一直留到最后。',
+      text: '每逐出一个就检查一次停手条件：空闲 8 ≥ 要的 2，够了，跳出；收尾时把堆清空。N_A_tail 虽然已是没锁的叶子，没进过这一趟的堆，这一趟就不碰它——本演示里它一直留到最后。',
       code: ['python/sglang/srt/mem_cache/unified_radix_cache.py', 1592, 1598],
       view: V(-5.2, -7.9, 10.9, 2.2),
-      state: { tree: T_B7, lk: L_B2, rank: { NT: 1, NB: 2, NS: 3, NC: 4 }, leaf: { NT: 'on' }, bar: { p: 12, e: 2 }, free: { tiles: FREE_B7 }, fn: fnB7('target_reached → break'),
-        heap: { rows: [], rk: R_B2 }, vars: [['tracker', '7', ''], ['available_size()', '8', '']],
+      state: { tree: T_B7, lk: L_B2, rank: { NT: 1, NB: 2, NS: 3, NC: 4 }, leaf: { NT: 'on' }, bar: { e: 2, p: 12, h: 10 }, free: { tiles: FREE_B7 }, fn: fnB7('target_reached → break'),
+        heap: { rows: [], rk: R_B2 }, vars: [[TRK, '7', ''], ['available_size()', '8', '']],
         vd: { t: ['空闲 8 对 要 2', '够了 → 停，堆清空'], x: 8.8, z: -1.6, w: 4.4 } },
       notes: [
         { at: [8.8, PT + 0.1, -1.6], title: '为什么不多删一点', text: '源码注释只说分配请求"池子有空就停"（第 1441-1442 行）。【推断】树里的 K/V 是留给后来的请求借的，多删一个就少一段能复用的前缀。' },
         { at: heapAt(0), title: '堆清空', text: '_evict_device_end 把堆和 lv 都清掉（full.py:229-232）；下一趟会重新建。' },
       ] },
     { title: 'B 拿 32、C 拿 11',
-      text: '回到分配：alloc(2) 从 free_pages 头部取 2 个 → [32, 11]，按批里的顺序 B 拿 32、C 拿 11。槽 11 之前装的是 A 位置 10 的 K/V，现在要装 C 位置 15 的；C 并没有继承 A 的任何东西，只是用了空出来的槽。空闲剩 [12..17]。',
+      text: '回到分配：alloc(2) 从 free_pages 头部取 2 个 → [32, 11]，按批里的顺序 B 拿 32、C 拿 11。槽 11 之前装的是 A 位置 10 的 K/V，现在要装 C 位置 15 的；C 并没有继承 A 的任何东西，只是用了空出来的槽。空闲剩 [12..17]。（代码里的 page 就是我们说的槽。）',
       code: ['python/sglang/srt/mem_cache/allocator/token.py', 61, 63],
       view: V(-12.8, -4.3, 6.6, 4.9),
-      state: { tree: T_B7, lk: L_B2, leaf: { NT: 'on' }, bar: { p: 12, e: 2 }, free: { tiles: RG(12, 17) }, fn: fnB7('alloc(2)'),
+      state: { tree: T_B7, lk: L_B2, leaf: { NT: 'on' }, bar: { e: 2, p: 12, h: 12, hot: ['h', 'end', 2] }, free: { tiles: RG(12, 17) }, fn: fnB7('alloc(2)'),
         vars: [['available_size()', '6', 'hot']],
         vd: { t: ['取头部 2 个 → [32, 11]', 'B ← 32，C ← 11'], x: 2.4, z: 4.35, w: 5.0 } },
       notes: [
-        { at: freeAt(0), title: '[12..17]', text: '轮 B8 再拿 12、13；B9 两条都结束，剩 [14..17]。' },
+        { at: freeAt(0), title: '[12..17]', text: '轮 18 再拿 12、13；轮 19 两条都结束，剩 [14..17]。' },
         { at: [2.4, PT + 0.1, 4.35], title: '槽 11 换了主人', text: '槽怎么分配、两级寻址见"KV 池与分配器"零件。' },
       ] },
-    { title: '轮 B9：B 结束，换锁再解锁',
-      text: '轮 B9，B、C 同时生成满 8 个，先 release B。release 先 checkpoint：输出插回树、长出新叶 N_B_out（7 个，evictable +7）；照轮 B2 那样换锁——解旧锁（N_B 1 → 0，挪回 2；N_shared 2 → 1），锁新叶（N_B_out、N_B 0 → 1，挪 9；N_shared 1 → 2）；然后 release 再整条解锁（common.py:501），N_B_out、N_B 回到 0、挪回 9，N_shared 2 → 1。B 放完：11 / 10。',
-      code: ['python/sglang/srt/mem_cache/unified_radix_cache.py', 2060, 2068],
+    { title: '轮 19：B 结束，先插回、换锁',
+      text: '轮 19，B、C 同时生成满 8 个，先 release B。release 的第一件事是 checkpoint（第 486 行）——和轮 12 prefill 算完时调的是同一个函数：B 的 7 个输出插回树、长出新叶 N_B_out（evictable +7 → 9 / 12）；然后照轮 12 那样换锁：解旧锁（N_B 1 → 0，2 个挪回 evictable；N_shared 2 → 1）→ 锁新叶（N_B_out、N_B 0 → 1，挪 9 个进 protected；N_shared 1 → 2）。这时账是 2 / 19。',
+      code: ['python/sglang/srt/mem_cache/common.py', 484, 486],
       view: V_TREE,
-      state: { tree: [...T_B7, 'NBO'], lk: { NS: 1, NT: 0, NB: 0, NC: 1, NBO: 0 }, lkHot: ['NS', 'NB', 'NBO'], hotNode: ['NBO'], bar: { p: 10, e: 11, lbl: ['p', 'e'] }, fn: ['release_kv_cache(B)', '轮 B9 · B、C 结束'],
-        seq: { name: 'B 的账', chips: [['插 N_B_out → 9 / 12', 'hot'], ['解旧锁 → 11 / 10', 'hot'], ['锁新叶 → 2 / 19', 'hot'], ['整条解锁 → 11 / 10', 'hot']] } },
+      state: { tree: [...T_B7, 'NBO'], lk: { NS: 2, NT: 0, NB: 1, NC: 1, NBO: 1 }, lkHot: ['NB', 'NBO'], hotNode: ['NBO'], bar: { e: 2, p: 19, h: 7, hot: ['p', 'end', 9], lbl: ['e', 'p'] }, fn: ['release_kv_cache(B) → checkpoint', '轮 19 · B、C 结束'],
+        seq: { name: 'B 的账', chips: [['插 N_B_out → 9 / 12', 'trail'], ['解旧锁 → 11 / 10', 'trail'], ['锁新叶 → 2 / 19', 'hot']] } },
       notes: [
         { at: seqAt(XQ0 + 1.6), title: '账的逐次', text: '每块写的是这一下之后的 evictable / protected。挪账的都是 0 ↔ 1 的那几个节点。' },
+        { at: cardAt('NBO'), title: 'N_B_out：7 个', text: 'B 的前 7 个输出（输出内容是【假设】）；第 8 个没有 K/V，不进树。' },
+      ] },
+    { title: '再整条解锁：B 放完',
+      text: '换锁刚把 B 的锁挂到新叶上，release 紧接着整条解掉（第 501 行）：N_B_out、N_B 1 → 0，9 个挪回 evictable；N_shared 2 → 1，不挪。B 放完：11 / 10。刚锁上就解，是因为 release 复用了给还在跑的请求用的 checkpoint——那个函数最后总把锁挂到新叶上，结束的请求再在这里解掉；源码没写为什么这样组合【推断】。第 496-500 行还掉这一行里没进树的槽，本演示里此刻没有。',
+      code: ['python/sglang/srt/mem_cache/common.py', 495, 502],
+      view: V_TREE,
+      state: { tree: [...T_B7, 'NBO'], lk: { NS: 1, NT: 0, NB: 0, NC: 1, NBO: 0 }, lkHot: ['NS', 'NB', 'NBO'], leaf: { NT: 'on', NBO: 'on' }, bar: { e: 11, p: 10, h: 7, hot: ['e', 'end', 9], lbl: ['e', 'p'] }, fn: ['release_kv_cache(B) → unlock', '轮 19 · B、C 结束'],
+        seq: { name: 'B 的账', chips: [['插 N_B_out → 9 / 12', 'trail'], ['解旧锁 → 11 / 10', 'trail'], ['锁新叶 → 2 / 19', 'trail'], ['整条解锁 → 11 / 10', 'hot']] } },
+      notes: [
         { at: lockAt('NS'), title: 'N_shared 2→1→2→1', text: '一直没碰到 0，它的 8 个一直在 protected：C 还锁着它。' },
+        { at: lockAt('NBO'), title: '回到 0', text: 'N_B_out、N_B 都回到 0。N_B_out 没锁、没孩子，进了可逐出叶子集合；N_B 下面挂着它，不算。' },
       ] },
     { title: 'C 照此：账回到 28 / 0',
-      text: '再 release C，同样几下。不同的是 N_shared：解旧锁时它 1 → 0，8 个挪回 evictable；锁新叶时又 0 → 1，挪回 protected；整条解锁时再 1 → 0。最终树里 28 个 token 全没锁：evictable 28、protected 0，空闲 4（槽 14–17）。下一次逐出会先挑最旧的 N_A_tail。',
+      text: '再 release C，同样四下。不同的是 N_shared：解旧锁时它 1 → 0，8 个挪回 evictable；锁新叶时又 0 → 1，挪回 protected；整条解锁时再 1 → 0。最终树里 28 个 token 全没锁：evictable 28 / protected 0，空闲 4（槽 14–17）。照此刻的访问先后，最旧的是 N_A_tail：树要是没再被碰过，下一次逐出先挑它。',
       code: ['python/sglang/srt/mem_cache/common.py', 501, 502],
       view: V_TREE,
       state: { tree: [...T_B7, 'NBO', 'NCO'], lk: { NS: 0, NT: 0, NB: 0, NC: 0, NBO: 0, NCO: 0 }, lkHot: ['NS', 'NC', 'NCO'], rank: { NT: 1, NBO: 2, NB: 3, NCO: 4, NS: 5, NC: 6 }, leaf: { NT: 'on', NBO: 'on', NCO: 'on' },
-        bar: { p: 0, e: 28, lbl: ['p', 'e'] }, fn: ['release_kv_cache(C)', '轮 B9 · B、C 结束'],
+        bar: { e: 28, p: 0, lbl: ['p', 'e'] }, fn: ['release_kv_cache(C)', '轮 19 · B、C 结束'],
         seq: { name: 'C 的账', chips: [['插 N_C_out → 18 / 10', 'hot'], ['解旧锁 → 28 / 0', 'hot'], ['锁新叶 → 11 / 17', 'hot'], ['整条解锁 → 28 / 0', 'hot']] } },
       notes: [
-        { at: cellAt(14), title: '28 / 0', text: '【本机验证：r3_out_same32.txt】树里 28 + 空闲 4 = 32。' },
-        { at: rankAt('NT'), title: '最旧的是 N_A_tail', text: '从旧到新：N_A_tail、N_B_out、N_B、N_C_out、N_shared、N_C。B、C 结束时也在 prompt 边界再插了一次，所以 N_B 比 N_B_out 新。' },
+        { at: cellAt(14), title: '28 / 0', text: '树里 28 + 空闲 4 = 32。' },
+        { at: rankAt('NT'), title: '最旧的是 N_A_tail', text: '从旧到新：N_A_tail、N_B_out、N_B、N_C_out、N_shared、N_C。B、C 结束时也在提示边界再插了一次，所以 N_B 比 N_B_out 新。' },
         { at: cardAt('NT'), title: '三片叶子', text: 'N_A_tail、N_B_out、N_C_out：没锁、下面没孩子，都在可逐出叶子集合里。' },
       ] },
-    { title: '假设：24 槽，堆里有两个',
-      text: '换一个对照，不是时间线：【假设：池子只有 24 个槽】，B、C 不能同批，C 等 B 结束才进。C 第 4 次 decode 时空闲 0、要 1。没锁的叶子有两个：N_A_tail 和 N_B_out（N_B 没锁，但下面挂着 N_B_out，不算叶子）。堆顶是更旧的 N_A_tail → 弹出、还槽 9、10；空闲 2 ≥ 1，停。N_B_out 留在树里，到 C 第 6 次 decode 时才被下一趟逐出。',
-      code: ['python/sglang/srt/mem_cache/evict_policy.py', 17, 19],
-      view: V(-8.4, -8.4, 11.2, 3.7),
-      state: { hypo: '假设：池子只有 24 个槽，C 等 B 结束才进', tree: ['NS', 'NB', 'NC', 'NBO'], ghost: ['NT'], lk: { NS: 1, NB: 0, NC: 1, NBO: 0 },
-        slotsAlt: { NC: '槽 13、14', NBO: '槽 20 … 24, 11, 12' }, rank: { NBO: 2, NB: 3, NS: 4, NC: 5 }, leaf: { NBO: 'on' },
-        bar: { p: 10, e: 9, pool: 24, hot: ['o', 'start', 2], lbl: ['e'] }, fn: ['C 第 4 次 decode → 逐出', '【假设】24 槽'],
-        heap: { rows: [['NBO', '']], pop: [['NT', 'hot']], rk: { NT: 1, NBO: 2 } } },
+    { title: '假设：24 槽时的起点',
+      text: '换一个对照，不是时间线：【假设：池子只有 24 个槽】，其余照全局示例。和真实时间线差在三处：① 轮 11 准入时 C 的余额只有 5、要价 11，被拒，要等 B 结束才进（账怎么算见"准入"零件）；② B 独自 decode 到第 6 次时槽就用光，那一趟逐出了 N_A_out，所以 N_A_tail 已是叶子；③ B 结束后留下没锁的 N_B 和 N_B_out，C 进来后新算的 2 个 token 拿到槽 13、14（N_C）。画面停在 C 第 4 次 decode：要 1 个槽，空闲 0。',
+      code: ['python/sglang/srt/mem_cache/allocator/base.py', 316, 320],
+      view: V(-12.6, -8.3, 6.6, 3.7),
+      state: { hypo: HYPO24, tree: S24, ghost: ['NAO'], lk: L_S24, slotsAlt: SLOT24, leaf: { NT: 'on', NBO: 'on' },
+        bar: { e: 11, p: 10, h: 3, pool: 24 }, fn: ['C 第 4 次 decode：要 1 个槽', '【假设】24 槽'] },
       notes: [
-        { at: popAt(0), title: '更旧的先走', text: 'N_A_tail 比 N_B_out 旧：堆按 last_access_time 排，最小的在顶。【本机验证：r3_out_seq24.txt】' },
-        { at: heapAt(0), title: 'N_B_out 还在堆里', text: '够了就停；这一趟结束时堆清空，它要等下一趟。' },
-        { at: cardAt('NB'), title: 'N_B 不是叶子', text: '没锁，但孩子 N_B_out 还带着 K/V。' },
+        { at: cardAt('NT'), title: '两片没锁的叶子', text: 'N_A_tail 和 B 的输出 N_B_out。N_B 没锁，但下面挂着 N_B_out，不是叶子；N_shared、N_C 被 C 锁着。' },
+        { at: cardAt('NC'), title: 'N_C：槽 13、14', text: 'B 结束后空出来的槽，被 C 的 prefill 拿走。' },
+        { at: cellAt(22), title: '空闲 0', text: 'evictable 11 + protected 10 + C 手里的 3（槽 15–17）= 24。' },
       ] },
-    { title: '假设：直接向树要 9 个槽',
-      text: '再一个对照：起点是"B、C checkpoint 之后、还没给第一次 decode 拿槽"（空闲 11，free_pages = [22..32]）——真实的一轮里先拿槽 22、23 才 checkpoint，所以这个状态在时间线里不存在。直接调 evict(9)（不带需求，逐出到释放够 9 个为止）：弹 N_A_out（7 个）；下一次取节点时先看上一个被逐出节点的父节点 N_A_tail——它刚成了叶子 → 推回堆 → 弹出（2 个）；7 + 2 = 9，停。',
-      code: ['python/sglang/srt/mem_cache/unified_cache/components/full.py', 210, 219],
-      view: V(-10.6, -8.4, 10.8, 4.8),
-      state: { hypo: '假设：直接向树要 9 个槽（不是时间线上的状态）', tree: ['NS', 'NB', 'NC'], ghost: ['NT', 'NAO'], lk: { NS: 2, NB: 1, NC: 1 },
-        bar: { p: 12, e: 0, hot: ['o', 'start', 9], lbl: ['e'] }, free: { tiles: [...RG(22, 32), ...RG(11, 17), 9, 10], hot: [...RG(11, 17), 9, 10] }, fn: ['evict(num_tokens=9)', '【假设】一趟逐出 9 个'],
-        heap: { rows: [], pop: [['NAO', ''], ['NT', 'hot']], rk: {} },
-        vd: { t: ['N_A_out 删掉，N_A_tail 成了叶子', '→ 推回堆 → 同一趟里弹出'], x: 3.3, z: -2.1, w: 5.2 } },
+    { title: '假设：堆里两个，先走更旧的',
+      text: '这一趟和轮 17 那趟一样开始，只是集合里有两片叶子，堆里就有两个：N_A_tail（最旧）在顶，N_B_out（第 2 旧）在下。heappop 弹出更旧的 N_A_tail，还槽 9、10：evictable 11 → 9，空闲 0 → 2；空闲 2 ≥ 要的 1，这一趟停，堆清空。N_B_out 留在树里，到 C 第 6 次 decode 时才被下一趟逐出。',
+      code: ['python/sglang/srt/mem_cache/evict_policy.py', 17, 19],
+      view: V(-8.0, -8.4, 10.9, 3.6),
+      state: { hypo: HYPO24, tree: ['NS', 'NB', 'NC', 'NBO'], ghost: ['NAO', 'NT'], lk: L_S24, slotsAlt: SLOT24, rank: R_S24, leaf: { NBO: 'on' },
+        bar: { e: 9, p: 10, h: 3, pool: 24, hot: ['f', 'start', 2], lbl: ['e'] }, free: { tiles: [9, 10], hot: [9, 10] }, fn: ['C 第 4 次 decode → 逐出', '【假设】24 槽'],
+        heap: { rows: [['NBO', '']], pop: [['NT', 'hot']], rk: R_S24 },
+        vd: { t: ['最旧 对 第 2 旧', '→ 先弹 N_A_tail'], x: 8.8, z: 0.6, w: 4.4 } },
       notes: [
-        { at: popAt(1), title: '父节点在同一趟里入堆', text: '第 211-219 行：lv 的父节点若已是候选，先推回堆，再弹。【本机验证：r3_out_lru.txt 第二部分】' },
-        { at: freeAt(15), title: '[22..32, 11..17, 9, 10]', text: '两次还槽都拼到尾部。' },
-        { at: [3.3, PT + 0.1, -2.1], title: '真走分配路径不会这样', text: '带需求 9 时空闲 11 已经够，一个都不会逐出。' },
+        { at: popAt(0), title: '更旧的先走', text: '堆按 last_access_time 排，最小的在顶：N_A_tail 上一次被碰是 B 匹配时，N_B_out 是 B 结束时插进来的。' },
+        { at: heapAt(0), title: 'N_B_out 还在堆里', text: '够了就停；这一趟结束时堆清空，它要等下一趟。' },
+      ] },
+    { title: '假设：轮 17 一次要 9 个槽',
+      text: '最后一个对照，演真实时间线里没走到的一段代码：一趟要的比一片叶子能还的多时，刚变成叶子的父节点会在同一趟里进堆。起点就是真实的轮 17（空闲 [32]，evictable 9 / protected 12），只把"要 2 个"改成"要 9 个"：上限 max(缺口 8, 9) = 9。弹出 N_A_out、还 7 个，空闲 8 < 9，接着取；这一次先看上一个被逐出节点的父节点 N_A_tail——它刚成了叶子 → 推进堆 → 弹出、还 9、10；空闲 10 ≥ 9，停。',
+      code: ['python/sglang/srt/mem_cache/unified_cache/components/full.py', 210, 219],
+      view: V(-10.8, -8.4, 10.9, 4.9),
+      state: { hypo: HYPO9, tree: ['NS', 'NB', 'NC'], ghost: ['NAO', 'NT'], lk: L_B2,
+        bar: { e: 0, p: 12, h: 10, hot: ['f', 'end', 9], lbl: ['e'] }, free: { tiles: [...FREE_B7, 9, 10], hot: [...RG(11, 17), 9, 10] }, fn: ['evict_for_alloc(9)', '【假设】轮 17 要 9 个'],
+        heap: { rows: [], pop: [['NAO', ''], ['NT', 'hot']], rk: {} },
+        vd: { t: ['空闲 8 对 要 9 → 还不够', 'N_A_tail 推进堆 → 同一趟弹出'], x: 3.3, z: -1.9, w: 6.4 } },
+      notes: [
+        { at: popAt(1), title: '父节点在同一趟里进堆', text: '第 211-219 行：lv 的父节点若已是候选，先推进堆，再弹。它之前不在这一趟的堆里，这是第一次进。' },
+        { at: freeAt(9), title: '[32, 11..17, 9, 10]', text: '两次还槽都拼到尾部。' },
+        { at: [3.3, PT + 0.1, -1.9], title: '真实里什么时候会这样', text: '只要一趟要的槽比最旧那片叶子能还的多，就会连着删到它的父节点。本演示的两次真实逐出各只删一片就够了。' },
       ] },
   ];
 
   return {
     group, size: [SW, SD], height: 1.0,
     title: '锁与逐出：路径计数和 LRU',
-    intro: '前缀树里的 token 什么时候不能删、什么时候可以删、显存不够时删谁。锁是沿路径的计数；evictable / protected 两本账只在一个节点的锁数 0 ↔ 1 时挪；逐出时从"没锁的叶子"里按访问先后挑最旧的，一趟够用就停。用全局示例：A 结束后（轮 A9），B、C 同一轮进来（轮 B1、B2 上锁、换锁），轮 B7 槽不够、逐出 A 的输出，轮 B9 两条结束、全部解锁；最后两步是对照用的【假设】。本场景另有约定：节点名条是请求的身份色（共享段灰），条上深绿 = protected、浅绿 = evictable。',
+    intro: '前缀树里的 token 什么时候不能删、什么时候可以删、显存不够时删谁。锁是沿路径的计数；evictable / protected 两本账只在一个节点的锁数 0 ↔ 1 时挪；逐出时从"没锁的叶子"里按访问先后挑最旧的，一趟够用就停。用全局示例（轮号只数有活的轮：A 独自跑的是轮 1–10，B、C 一起跑的是轮 11–20）：A 结束后（轮 9），B、C 同一轮进来（轮 11 上锁、轮 12 换锁），轮 17 槽不够、逐出 A 的输出，轮 19 两条结束、全部解锁；最后三步是对照用的【假设】。本场景另有约定：节点名条是请求的身份色、名字里带请求字母（共享段灰），条上浅绿 = evictable、深绿 = protected。',
     steps, set,
   };
 }
