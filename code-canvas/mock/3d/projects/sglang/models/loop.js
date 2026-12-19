@@ -281,3 +281,553 @@ export default function loop(K, { w, d, color, label, sub, threads }) {
 
   return { group, top, stand: [STAND[0] * w / 5.8, STAND[1] * d / 4.6], set, legend };
 }
+
+// ───────────────────────── 进入内部：overlap 调度到底怎么重叠（请求 A 的轮 A1–A10） ─────────────────────────
+//
+// 画面从后到前：
+//   ① 最后一排：每一栏的轮号（一栏 = 一轮，时间从左往右）
+//   ② 三条泳道：Scheduler 主线程（CPU，蓝色小人在这条道上走）/ forward 流（GPU）/ copy 流（GPU）
+//      CPU 道上一轮分几格：排 · 发射 · 等 · 处理；forward 道上是一次次前向（A·P、A·D1…），copy 道上是"拷回"
+//   ③ 下方左：循环里的变量（名牌 + 值）；下方右：在途队列 2 格、FutureMap 的 output_tokens_buf 5 格、
+//      "buf[4] 依次被写成" 与 "A.output_ids" 两条按输出序号对齐的带子（CPU 那条比 GPU 那条短一格）
+//
+// 部件 → 源码（路径从仓库根写起；srt/ = python/sglang/srt/）
+//   一栏 = 一轮                 event_loop_overlap 的 while 转一次                          srt/managers/scheduler.py:2502-2556
+//   CPU 道「排」                 get_next_batch_to_run                                      scheduler.py:2528-2534, 5079-5160
+//   CPU 道「发射」               run_batch：只往 GPU 的流里排活就返回                         scheduler.py:2537-2541, 6260-6326
+//   CPU 道「等」「处理」          pop_and_process → copy_done.synchronize → 追加 output_ids   scheduler.py:2497-2500, 2546-2548；
+//                                                                                          scheduler_components/batch_result_processor.py:445-446, 1341-1342
+//   forward 道的方块             一次前向 + 采样 + 写 FutureMap                             scheduler.py:6290-6314；overlap_utils.py:176-177, 874-876
+//   copy 道的小块                copy 流等 forward 流后 D2H，记 copy_done                     scheduler.py:6664-6669；managers/utils.py:287, 318
+//   在途队列 2 格                inflight_steps：队尾 push、队首 popleft                      scheduler.py:2541, 2499
+//   FutureMap 5 格               output_tokens_buf，按 req_to_token 的行号存                 overlap_utils.py:338-339, 358-364
+//   蓝色小人                     Scheduler 进程的主线程；躺下 = 在 copy_done 上等
+//
+// 颜色按 model-spec 第十一节：橙 = 这一步读 / 写的；金 = 已提交、不再变的输出；墨色牌 = 一次判断的结果；深灰白字 = 变量名牌；
+// 半透明 + 虚线边 = 没有 / 已被覆盖。本场景另有约定：forward 道方块左端的玫红条 = 请求 A。
+// 数据：story.md 7.3、7.5、7.6（A 在行 4，所以用 FutureMap 格 4）；FutureMap 逐轮值照 .review/check/dc1_tokens_futuremap.py 的输出。
+export function deep(K, opts) {
+  const THREE = K.THREE, group = new THREE.Group();
+  const color = opts.color, HOT = opts.threads.caller, MAN = opts.threads.sched, INK = K.INK;
+  const LGREY = '#e9ecef', DGREY = '#868e96', NAME = '#495057', GOLD = '#e0b34a';
+  const LANE = '#dee2e6', AC = RID.A;
+
+  // ── 尺寸
+  const SW = 26.2, SD = 10.8, FT = 0.12, LT = FT + 0.06;            // 地板；泳道顶
+  const ZMAN = -4.85, ZCPU = -3.85, ZF = -2.45, ZCP = -1.2, ZH = -0.25;   // 小人走的那一条、三条泳道的中线、轮号行（时间轴）
+  const DCPU = 1.3, DF = 1.3, DCP = 1.0;
+  const ZQ = 0.95, ZFM = 2.2, ZFML = 2.9, ZG = 3.7, ZC = 4.55, ZBL = 5.1;   // 在途、FutureMap、两条带子
+  const XS = -3.2;                                                    // 下方格子的起点
+  const XT = -5.2, TW_ = 3.3;                                         // 下方结构名牌
+  const VZ0 = 0.95, VDZ = 0.74;                                       // 左下变量
+  const FMX = (i) => XS + 0.75 + i * 1.6, BX = (i) => XS + 0.65 + i * 1.4, QX = (i) => XS + 1.0 + i * 2.1;
+
+  // ── 数据（story.md 7.3 / 7.6）
+  const AOUT = [12095, 25521, 101, 374, 279, 1290, 4226, 13];
+
+  // ── 栏：[轮, 类型, 宽]
+  const COLS = [['A1', 'A1', 4.0], ['A2', 'full', 3.4], ['A3', 'full', 3.1], ['A4', 'mini', 1.5], ['A5', 'mini', 1.5], ['A6', 'mini', 1.5],
+    ['A7', 'mini', 1.5], ['A8', 'mini', 1.5], ['A9', 'full', 3.7], ['A10', 'idle', 1.4]];
+  const SLOTS = {
+    A1: { recv: [0.02, 0.19], plan: [0.21, 0.40], launch: [0.42, 0.61], none: [0.63, 0.98] },
+    full: { plan: [0.03, 0.26], launch: [0.29, 0.52], wait: [0.55, 0.72], proc: [0.74, 0.97] },
+    mini: { launch: [0.04, 0.96], wait: [0.45, 0.6] },          // 窄栏：CPU 道只画一块"发射 / 处理"；wait 只用来定 GPU 道方块的边界
+    idle: { idle: [0.06, 0.94] },
+  };
+  const col = {};
+  { let x = -10.2; for (const [r, t, w] of COLS) { col[r] = { x0: x, x1: x + w, t, w }; x += w; } }
+  const slot = (r, s) => { const c = col[r], f = SLOTS[c.t][s]; return [c.x0 + f[0] * c.w, c.x0 + f[1] * c.w]; };
+  const RN = (k) => 'A' + k;
+
+  // ── 时间线上的东西，按出现先后排；state.tl = 最后一个可见的 id
+  //   { id, lane: 'c'|'f'|'k', x0, x1, lines, ghost }
+  const TL = [];
+  const cpu = (r, s, lines, ghost) => { const [x0, x1] = slot(r, s); TL.push({ id: `c:${r}:${s}`, lane: 'c', x0, x1, lines, ghost }); };
+  const fwdName = (k) => (k === 0 ? 'A·P' : 'A·D' + k);
+  const fwd = (k) => {                       // 第 k 次前向（0 = A·P），在轮 A(k+1) 发射
+    const x0 = k === 0 ? slot('A1', 'launch')[0] : slot(RN(k + 1), 'wait')[0], x1 = slot(RN(k + 2), 'wait')[0];
+    TL.push({ id: 'f:' + k, lane: 'f', x0, x1, k });
+    const [c0, c1] = slot(RN(k + 2), 'wait');
+    TL.push({ id: 'k:' + k, lane: 'k', x0: c0, x1: c1, k });
+  };
+  cpu('A1', 'recv', ['收', 'A']); cpu('A1', 'plan', ['排', 'A·P']); cpu('A1', 'launch', ['发射', 'A·P']);
+  fwd(0); cpu('A1', 'none', ['没有', '上一步'], true);
+  for (let j = 2; j <= 8; j++) {
+    const r = RN(j), mini = col[r].t === 'mini';
+    if (mini) { cpu(r, 'launch', ['发射 ' + fwdName(j - 1), '处理 ' + fwdName(j - 2)]); fwd(j - 1); continue; }
+    cpu(r, 'plan', ['排', fwdName(j - 1)]);
+    cpu(r, 'launch', ['发射', fwdName(j - 1)]);
+    fwd(j - 1);
+    cpu(r, 'wait', ['等']);
+    cpu(r, 'proc', ['处理', fwdName(j - 2)]);
+  }
+  cpu('A9', 'plan', ['剔除', 'A']); cpu('A9', 'launch', ['不', '发射'], true);
+  TL.push({ id: 'f:gap', lane: 'f', x0: slot('A9', 'wait')[0], x1: col.A10.x1 - 0.1, ghost: true, lines: ['空闲：没有新的前向'] });
+  cpu('A9', 'wait', ['等']); cpu('A9', 'proc', ['处理', 'A·D7']);
+  cpu('A10', 'idle', ['on_idle', '空转']);
+  const TLI = Object.fromEntries(TL.map((t, i) => [t.id, i]));
+  const tlOf = (id) => TL[TLI[id]];
+
+  const vis = (o, s) => { o.visible = s > 0.02; o.scale.setScalar(Math.max(s, 0.001)); };
+  const noShadow = (g) => { g.traverse((o) => { o.castShadow = false; }); return g; };
+  const tw = (t) => { let a = 0, c = 0; for (const ch of String(t)) (ch.charCodeAt(0) > 255 ? c++ : a++); return 0.2 * a + 0.34 * c + 0.3; };
+  function dashRect(w, d, colr, t = 0.05) {
+    const g = new THREE.Group(), DL = 0.2, GAP = 0.12;
+    const side = (len, horiz, off) => {
+      const n = Math.max(1, Math.round((len + GAP) / (DL + GAP))), step = len / n;
+      for (let i = 0; i < n; i++) {
+        const c = -len / 2 + (i + 0.5) * step, l = step - GAP;
+        const m = K.box(horiz ? l : t, 0.03, horiz ? t : l, colr, 0.01, { edges: false });
+        g.add(horiz ? K.at(m, c, 0, off) : K.at(m, off, 0, c));
+      }
+    };
+    side(w, true, -d / 2); side(w, true, d / 2); side(d, false, -w / 2); side(d, false, w / 2);
+    return noShadow(g);
+  }
+  // 一块印着字的平板，原点在底面中心
+  function plate(lines, w, d, c, o = {}) {
+    const g = new THREE.Group(), h = o.h ?? 0.08, ink = o.ink || K.inkOn(c);
+    lines = [].concat(lines);
+    const n = lines.length;
+    g.add(K.box(w, h, d, c, o.r ?? 0.05, o.opacity ? { opacity: o.opacity } : undefined));
+    if (o.opacity) g.children[0].material.depthWrite = false;
+    if (o.dash) g.add(K.at(dashRect(w - 0.06, d - 0.06, o.dash), 0, h + 0.005, 0));
+    lines.forEach((t, i) => g.add(K.at(K.silk(t, w - 0.1, (d - 0.04) / n, { ink }), 0, h + 0.012, (i - (n - 1) / 2) * (d - 0.04) / n)));
+    g.userData.tint = g.children[0];
+    return noShadow(g);
+  }
+  const ghost = (t, w, d) => plate(t, w, d, LGREY, { h: 0.05, opacity: 0.45, dash: DGREY, ink: DGREY });
+  function frame(w, d, c, t = 0.09) {
+    const g = new THREE.Group();
+    for (const [bw, bd, x, z] of [[w + t, t, 0, -d / 2], [w + t, t, 0, d / 2], [t, d, -w / 2, 0], [t, d, w / 2, 0]]) g.add(K.at(K.box(bw, 0.05, bd, c, 0.02, { edges: false }), x, 0, z));
+    return noShadow(g);
+  }
+  // 变量名牌：套环（平时浅灰，这一步动了就是橙）+ 深灰白字的牌
+  function tag(text, w = tw(text), d = 0.56) {
+    const g = new THREE.Group(), ring = K.box(w + 0.14, 0.05, d + 0.14, GREY, 0.06);
+    g.add(ring, K.at(plate(text, w, d, NAME, { h: 0.06 }), 0, 0.05, 0));
+    g.userData.tint = ring;
+    return noShadow(g);
+  }
+  function person(c, lie) {
+    const g = new THREE.Group(), b = new THREE.Group();
+    b.add(K.cyl(0.3, 0.66, c, { rTop: 0.14, seg: 20, edges: false }));
+    b.add(K.at(K.solid(new THREE.SphereGeometry(0.22, 20, 14), c, { edges: false }), 0, 0.85, 0));
+    if (lie) { b.rotation.z = -Math.PI / 2; b.position.y = 0.3; }
+    g.add(b);
+    return g;
+  }
+  const GREY = '#ced4da';
+
+  // ── 常驻：地板、三条泳道和道名、各栏的轮号
+  group.add(K.box(SW, FT, SD, K.shade(color, 1.88), 0.2));
+  const LX0 = col.A1.x0 - 0.1, LX1 = col.A10.x1 + 0.1;
+  for (const [z, dd, lines] of [[ZCPU, DCPU, ['Scheduler 主线程', 'CPU']], [ZF, DF, ['forward 流', 'GPU']], [ZCP, DCP, ['copy 流', 'GPU']]]) {
+    group.add(K.at(noShadow(K.box(LX1 - LX0, 0.06, dd, LANE, 0.06)), (LX0 + LX1) / 2, FT, z));
+    group.add(K.at(plate(lines, 2.3, dd - 0.1, LANE, { h: 0.06 }), -11.6, FT, z));
+  }
+  const colName = (r) => (col[r].t === 'mini' ? r : '轮 ' + r);
+
+  // ── 状态 → 画面
+  //   tl      时间线上最后一个可见的 id          hot  [id]  这一步动的方块（橙）
+  //   r       当前轮（轮号牌深灰）  rHot 轮号牌橙   man  [CPU 方块 id, 'lie'?]  蓝色小人站 / 躺在哪
+  //   src     [前向号 k, 文字]  这一步 forward 方块上的 input_ids 来源牌（橙）   gate  A·P 左端的"先等 schedule 流"牌
+  //   q       在途队列 [名字…]  qHot [下标]   pop 正在处理的那一个（队列右边）
+  //   fm      格 4 的值（null = 未初始化）  fmHot  格 4 这一步被读 / 写
+  //   g       buf[4] 写过几个值   gHot    最新那个是这一步写的
+  //   o       A.output_ids 有几个   oHot  最后一个是这一步追加的
+  //   vars    [[名字, 值, 'hot'|'']]  左下变量     fn  [函数, 小字]   vd  { t, x, z, w } 墨色结果牌   copyDone  copy_done 灯（'hot'）
+  function build(s, W) {
+    const hot = new Set(s.hot || []), lastI = s.tl ? TLI[s.tl] : -1;
+    // 轮号
+    for (const [r] of COLS) {
+      const c = col[r], cur = s.r === r, cc = cur ? (s.rHot ? HOT : NAME) : PAPER;
+      W(`hd|${r}|${cc}`, () => plate(colName(r), c.w - 0.12, 0.5, cc, { h: 0.06 }), [(c.x0 + c.x1) / 2, FT, ZH]);
+    }
+    // 时间线
+    for (let i = 0; i <= lastI; i++) {
+      const t = TL[i], h = hot.has(t.id), xm = (t.x0 + t.x1) / 2, w = t.x1 - t.x0 - 0.06;
+      if (t.lane === 'c') {
+        const d = DCPU - 0.2, c = h ? HOT : PAPER;
+        if (t.ghost) W(`${t.id}|g`, () => ghost(t.lines, w, d), [xm, LT, ZCPU]);
+        else W(`${t.id}|${c}`, () => plate(t.lines, w, d, c, { h: 0.12 }), [xm, LT, ZCPU]);
+      } else if (t.lane === 'f') {
+        const d = DF - 0.2;
+        if (t.ghost) { W(`${t.id}|g`, () => ghost(t.lines, w, d), [xm, LT, ZF]); continue; }
+        const c = h ? HOT : PAPER, k = t.k, name = fwdName(k);
+        const io = k === 0 ? '10 个 id → 12095' : `${AOUT[k - 1]} → ${AOUT[k]}`;
+        const src = s.src && s.src[0] === k;
+        W(`${t.id}|${c}|${src}`, () => {
+          const g = new THREE.Group();
+          g.add(K.box(w, 0.12, d, c, 0.05));
+          g.add(K.at(K.box(0.2, 0.04, d - 0.1, AC, 0.03, { edges: false }), -w / 2 + 0.16, 0.12, 0));
+          const ink = K.inkOn(c), tx0 = -w / 2 + 0.32, tw_ = w - 0.38;
+          g.add(K.at(K.silk(name, tw_, d * 0.48, { ink }), tx0 + tw_ / 2, 0.132, -d * 0.24));
+          if (!src) g.add(K.at(K.silk(io, tw_, d * 0.42, { ink }), tx0 + tw_ / 2, 0.132, d * 0.24));
+          return noShadow(g);
+        }, [xm, LT, ZF]);
+        if (src) W(`src|${k}|${s.src[1]}`, () => tag(s.src[1], Math.min(tw(s.src[1]), w - 0.5), 0.46), [xm + 0.12, LT + 0.12, ZF + d * 0.22], HOT);
+      } else {
+        const d = DCP - 0.2, c = h ? HOT : PAPER, big = w > 0.35;
+        W(`${t.id}|${c}`, () => plate(big ? ['拷', '回'] : [], w, d, c, { h: 0.1 }), [xm, LT, ZCP]);
+      }
+    }
+    if (s.gate) {
+      const t = tlOf('f:0'), gx0 = col.A1.x0 + 0.05, gx1 = t.x0 - 0.06;
+      W('gate', () => plate(['先等', 'schedule 流'], gx1 - gx0, DF - 0.2, HOT, { h: 0.1 }), [(gx0 + gx1) / 2, LT, ZF]);
+    }
+    if (s.copyDone) {
+      const t = tlOf(s.copyDone[0]);
+      W(`cd|${s.copyDone[0]}`, () => tag('copy_done', tw('copy_done'), 0.5), [t.x1 + tw('copy_done') / 2 + 0.2, LT, ZCP], s.copyDone[1] ? HOT : GREY);
+    }
+    // 小人
+    if (s.man) {
+      const t = tlOf(s.man[0]), lie = s.man[1] === 'lie';
+      W(`man|${lie}`, () => person(MAN, lie), lie ? [(t.x0 + t.x1) / 2 - 0.5, FT, ZMAN] : [(t.x0 + t.x1) / 2, FT, ZMAN]);
+    }
+    // ── 下方：结构名牌
+    W('t.q', () => tag('inflight_steps（在途）', TW_), [XT, LT - 0.06, ZQ]);
+    W('t.fm', () => tag('output_tokens_buf', TW_), [XT, LT - 0.06, ZFM]);
+    W('t.fm2', () => plate(['FutureMap · 在 GPU 上', '一格 = req_to_token 的一行'], TW_, 0.72, LGREY, { h: 0.04 }), [XT, LT - 0.06, ZFML + 0.05]);
+    W('t.g', () => tag('buf[4] 依次写成（GPU）', TW_), [XT, LT - 0.06, ZG]);
+    W('t.o', () => tag('A.output_ids（CPU）', TW_), [XT, LT - 0.06, ZC]);
+    // 在途队列 2 格
+    const q = s.q || [], qHot = new Set(s.qHot || []);
+    for (let i = 0; i < 2; i++) {
+      const x = QX(i);
+      W(`q.box${i}`, () => frame(2.0, 0.72, DGREY, 0.06), [x, LT - 0.05, ZQ]);
+      W(`q.lab${i}`, () => K.at(K.silk(i ? '队尾' : '队首', 1.0, 0.42, { ink: NAME }), 0, 0, 0), [x, LT - 0.04, ZQ + 0.58]);
+      if (q[i]) { const c = qHot.has(i) ? HOT : PAPER; W(`q${i}|${q[i]}|${c}`, () => plate(q[i], 1.8, 0.58, c, { h: 0.12 }), [x, LT - 0.05, ZQ]); }
+    }
+    if (s.pop) W(`pop|${s.pop}`, () => plate(['popleft →', '正在处理 ' + s.pop], 2.2, 0.8, HOT, { h: 0.08 }), [QX(1) + 2.45, LT - 0.05, ZQ]);
+    // FutureMap 5 格
+    for (let i = 0; i < 5; i++) {
+      const x = FMX(i), v = i === 4 ? s.fm : null;
+      if (v == null) W(`fm${i}|u`, () => plate('未初始化', 1.5, 0.85, LGREY, { h: 0.05, opacity: 0.5, dash: DGREY, ink: DGREY }), [x, LT - 0.05, ZFM]);
+      else { const c = s.fmHot ? HOT : PAPER; W(`fm${i}|${v}|${c}`, () => plate(String(v), 1.5, 0.85, c, { h: 0.12 }), [x, LT - 0.05, ZFM]); }
+      W(`fml${i}`, () => plate(i === 0 ? '格 0 占位' : i === 4 ? '格 4 · A' : '格 ' + i, 1.5, 0.42, i === 4 ? AC : LGREY, { h: 0.03 }), [x, LT - 0.05, ZFML]);
+    }
+    // 两条带子：同一列 = 第几个输出
+    const g = s.g || 0, o = s.o || 0;
+    for (let i = 0; i < 8; i++) {
+      const x = BX(i);
+      if (i < g) {
+        const latest = i === g - 1;
+        if (!latest) W(`g${i}|old`, () => ghost(String(AOUT[i]), 1.3, 0.68), [x, LT - 0.05, ZG]);
+        else { const c = s.gHot ? HOT : PAPER; W(`g${i}|${c}`, () => plate(String(AOUT[i]), 1.3, 0.68, c, { h: 0.12 }), [x, LT - 0.05, ZG]); }
+      } else W(`g${i}|e`, () => frame(1.26, 0.64, GREY, 0.04), [x, LT - 0.05, ZG]);
+      if (i < o) { const c = s.oHot && i === o - 1 ? HOT : GOLD; W(`o${i}|${c}`, () => plate(String(AOUT[i]), 1.3, 0.68, c, { h: 0.12 }), [x, LT - 0.05, ZC]); }
+      else W(`o${i}|e`, () => frame(1.26, 0.64, GREY, 0.04), [x, LT - 0.05, ZC]);
+      W(`bl${i}`, () => K.at(K.silk(`第 ${i + 1} 个`, 1.2, 0.36, { ink: NAME }), 0, 0, 0), [x, LT - 0.04, ZBL]);
+    }
+    // 结果牌
+    if (s.vd) W(`vd|${s.vd.t.join('|')}`, () => plate(s.vd.t, s.vd.w, 0.5 * s.vd.t.length + 0.14, INK, { h: 0.1 }), [s.vd.x, LT + 0.02, s.vd.z]);
+    // 左下：变量
+    (s.vars || []).forEach(([name, val, mode], i) => {
+      const z = VZ0 + i * VDZ, c = mode === 'hot' ? HOT : PAPER;
+      W(`vn${i}|${name}`, () => plate(name, 2.8, 0.6, NAME, { h: 0.06 }), [-11.2, LT - 0.06, z]);
+      W(`vv${i}|${val}|${c}`, () => plate(val, 2.3, 0.6, c, { h: 0.1 }), [-8.5, LT - 0.06, z]);
+    });
+    if (s.fn) W(`fn|${s.fn.join('|')}`, () => plate(s.fn, 5.6, 1.0, LGREY, { h: 0.08 }), [6.6, LT - 0.06, ZQ + 0.1]);
+  }
+
+  const items = new Map();
+  function place(it) { it.obj.position.set(it.p[0], it.p[1], it.p[2]); vis(it.obj, it.s); }
+  let gen = 0;
+  function set(state, animate) {
+    const wanted = new Map();
+    build(state || {}, (key, make, p, c) => wanted.set(key, { make, p, c }));
+    for (const [key, w] of wanted) if (!items.has(key)) {
+      const it = { obj: w.make(), s: 0, p: w.p.slice(), c: null };
+      group.add(it.obj);
+      items.set(key, it);
+      place(it);
+    }
+    const plan = [];
+    for (const [key, it] of items) {
+      const w = wanted.get(key);
+      if (w && w.c && it.c !== w.c && it.obj.userData.tint) { it.c = w.c; K.paint(it.obj.userData.tint, w.c); }
+      const s1 = w ? 1 : 0, p1 = w ? w.p : it.p;
+      plan.push({ it, s0: it.s, s1, p0: it.s < 0.02 ? p1 : it.p.slice(), p1 });
+    }
+    const step = (k) => { for (const q of plan) { q.it.s = q.s0 + (q.s1 - q.s0) * k; q.it.p = q.p0.map((v, j) => v + (q.p1[j] - v) * k); place(q.it); } };
+    const me = ++gen;
+    if (!animate) return step(1);
+    K.tween(480, (k) => { if (me === gen) step(k); });
+  }
+
+  // ── 锚点与镜头
+  const blk = (id) => { const t = tlOf(id), z = t.lane === 'c' ? ZCPU : t.lane === 'f' ? ZF : ZCP; return [(t.x0 + t.x1) / 2, LT + 0.14, z]; };
+  const fmAt = (i) => [FMX(i), LT + 0.08, ZFM];
+  const gAt = (i) => [BX(i), LT + 0.08, ZG];
+  const oAt = (i) => [BX(i), LT + 0.08, ZC];
+  const qAt = (i) => [QX(i), LT + 0.08, ZQ];
+  const varAt = (i) => [-8.5, LT + 0.06, VZ0 + i * VDZ];
+  const hdAt = (r) => [(col[r].x0 + col[r].x1) / 2, LT, ZH];
+  const V = (x0, z0, x1, z1) => [x0, z0, x1, z1, 1.0];
+  const ZTOP = ZMAN - 0.5;
+
+  // 变量的几种取值
+  const VAR = (round, wq, rb, lb, inf, sl, hotIdx = []) => [['轮', round], ['waiting_queue', wq], ['running_batch', rb], ['last_batch', lb], ['A.inflight_steps', String(inf)], ['seq_lens', sl]]
+    .map(([n, v], i) => [n, v, hotIdx.includes(i) ? 'hot' : '']);
+  const fnLaunch = (k, r) => [`run_batch(${fwdName(k)})`, `轮 ${r} · 发射`];
+
+  const steps = [
+    { title: '三条泳道，一栏一轮',
+      text: '这一层看 Scheduler 进程的主循环 event_loop_overlap 怎么让 CPU 和 GPU 同时干活。最后一条泳道是 CPU 上的 Scheduler 主线程（蓝色小人）；中间是 GPU 上跑前向的 forward 流；最前一条是把采样结果拷回 CPU 的 copy 流。流是 GPU 上按顺序执行的一条指令队列，不是线程。时间从左往右，一栏是一轮（循环转一次）。下方是循环里的变量。',
+      code: ['python/sglang/srt/managers/scheduler.py', 2536, 2548],
+      view: V(-13.1, ZTOP, 13.1, 5.4),
+      state: {},
+      notes: [
+        { at: [-11.6, LT + 0.08, ZCPU], title: 'CPU：Scheduler 主线程', text: '排批、发射、处理结果都在这条道上，一个线程按先后做。' },
+        { at: [-11.6, LT + 0.08, ZF], title: 'GPU：forward / copy 两条流', text: '另有一条 schedule 流（主线程排批时下的 GPU 活排在它上面），这里不单画，用到时一句话交代。' },
+        { at: hdAt('A6'), title: '一栏一轮', text: 'A1–A3、A9 每个动作都演；A4–A8 画窄一些，照此类推。方块的长短只表示先后，不代表真实时长。' },
+      ] },
+    { title: '开机后：都还是空的',
+      text: '开机后、A 来之前：在途队列 inflight_steps（发射了、结果还没处理的那几步）是空的；last_batch（上一轮发射的批）是 None；运行批 running_batch 是个空批。FutureMap 的 output_tokens_buf 是 GPU 上一排格子，一格对应 req_to_token 的一行：4 行【假设】加占位的行 0，共 5 格。它是用 torch.empty 建的，没写过的格子里是随便什么数，所以画成"未初始化"。',
+      code: ['python/sglang/srt/managers/scheduler.py', 1563, 1571],
+      view: V(-13.2, 0.4, 5.0, 3.3),
+      state: { vars: VAR('开机后', '[ ]', '空批', 'None', 0, '—', [3]), fn: ['Scheduler.__init__', '开机时建好'] },
+      notes: [
+        { at: varAt(3), title: 'last_batch = None', text: '每一轮末尾记下"这一轮发射了哪个批"，下一轮靠它决定有没有上一步要处理（scheduler.py:2546, 2554）。' },
+        { at: qAt(0), title: '在途队列', text: '队尾放刚发射的，队首取出处理（scheduler_components/inflight_steps.py:33-37）。' },
+        { at: fmAt(2), title: '没写过 = 未初始化', text: '非调试模式下用 torch.empty 建（overlap_utils.py:358-364），里面不是 0。格 0 对应占位行，CUDA graph 补出来的条读写它无害（:338-339）。' },
+      ] },
+    { title: '轮 A1：收到 A',
+      text: '轮 A1。循环第一件事 ingest_requests：把请求管里的东西抽干。A（Answer in one word. The capital of France is，10 个 token）进等待队列。',
+      code: ['python/sglang/srt/managers/scheduler.py', 2509, 2510],
+      view: V(-13.2, ZTOP, -5.0, 2.4),
+      state: { tl: 'c:A1:recv', hot: ['c:A1:recv'], r: 'A1', rHot: 1, man: ['c:A1:recv'], vars: VAR('A1', '[A]', '空批', 'None', 0, '—', [0, 1]), fn: ['ingest_requests()', '轮 A1 · 收请求'] },
+      notes: [
+        { at: varAt(1), title: 'waiting_queue = [A]', text: '收请求怎么从管道里来，见"三条管道"。' },
+        { at: blk('c:A1:recv'), title: '蓝色小人', text: 'Scheduler 主线程。它站在哪一格，就是在做哪件事。' },
+      ] },
+    { title: '轮 A1：排出 A·P',
+      text: 'get_next_batch_to_run：有等待的请求，先排 prefill（把 prompt 一次算完）：查前缀树、算预算、拿 req_to_token 的行 4 和槽 1–10（槽 = 显存里存一个 token 的 K/V 的位置；这几件事见"准入"、"前缀树"、"KV 池"零件），排出一个只有 A 的 prefill 批，下文叫 A·P。A 离开等待队列；运行批仍是空的，A·P 自成一批。',
+      code: ['python/sglang/srt/managers/scheduler.py', 2528, 2534],
+      view: V(-13.2, ZTOP, -5.0, 4.9),
+      state: { tl: 'c:A1:plan', hot: ['c:A1:plan'], r: 'A1', man: ['c:A1:plan'], vars: VAR('A1', '[ ]', '空批', 'None', 0, '[10]', [1, 5]), fn: ['get_next_batch_to_run()', '轮 A1 · 排'] },
+      notes: [
+        { at: blk('c:A1:plan'), title: 'batch = A·P', text: 'plan.batch_to_run：这一轮要发射的批。' },
+        { at: varAt(5), title: 'seq_lens = [10]', text: 'A 这一条的长度：10 个 prompt token。' },
+      ] },
+    { title: '发射 A·P：先等，再拷输入',
+      text: 'run_batch(A·P)。它不在 CPU 上算，只往 GPU 的 forward 流里排活。第一件：forward 流 wait_stream(schedule_stream)——先等 schedule 流上已排下的活（主线程排批时下的 GPU 活都在那条流上）。这是 GPU 自己的等，CPU 不停。第二件：prefill 的 10 个 token id 早放在 pinned（锁页）CPU 内存里，这里在 forward 流上排一次拷到 GPU。同时 A.inflight_steps 加 1。',
+      code: ['python/sglang/srt/managers/scheduler.py', 6260, 6272],
+      view: V(-13.2, ZTOP, -3.5, 4.2),
+      state: { tl: 'f:0', hot: ['c:A1:launch', 'f:0'], r: 'A1', man: ['c:A1:launch'], gate: 1, src: [0, 'input_ids ← pinned CPU'], vars: VAR('A1', '[ ]', '空批', 'None', 1, '[10]', [4]), fn: fnLaunch(0, 'A1') },
+      notes: [
+        { at: [(col.A1.x0 + tlOf('f:0').x0) / 2, LT + 0.14, ZF], title: '先等 schedule 流', text: '【推断】保证排批时写进显存的东西（比如 req_to_token 的行 4）先落地，前向再读；源码这一行没写注释。' },
+        { at: [blk('f:0')[0] + 0.12, LT + 0.2, ZF + 0.27], title: 'input_ids 从哪来', text: 'prefill：pinned CPU 上的 10 个 id 拷到 GPU（overlap_utils.py:149-150, 173）。注释说拷贝挪到 forward 流上做（schedule_batch.py:982-983）。' },
+        { at: blk('c:A1:launch'), title: '只是"排上了"', text: '方块画到了下一栏，只表示它在 GPU 上排着、什么时候算完 CPU 不知道。' },
+      ] },
+    { title: 'GPU 上前向、采样',
+      text: '还是排在 forward 流上：模型前向（28 层，见"模型执行"零件），然后采样。贪心采样就是取 logits（模型给词表里每个 token 打的分）最大的那个 token：12095（" Paris"，【假设】的示例输出）。这个数此刻在 GPU 上，CPU 不知道。',
+      code: ['python/sglang/srt/managers/scheduler.py', 6290, 6292],
+      view: V(-10.6, ZTOP, 0.5, 0.1),
+      state: { tl: 'f:0', hot: ['f:0'], r: 'A1', man: ['c:A1:launch'], vars: VAR('A1', '[ ]', '空批', 'None', 1, '[10]'), fn: ['forward_batch_generation(A·P)', '轮 A1 · 排上 forward 流'],
+        vd: { t: ['前向 + argmax → 12095'], x: -2.0, z: ZF, w: 4.2 } },
+      notes: [
+        { at: blk('f:0'), title: '10 个 id → 12095', text: 'logits 只取最后一个位置（位置 9），所以 prefill 只出 1 个 token。' },
+        { at: [-2.0, LT + 0.12, ZF], title: '计算结果', text: '墨色牌 = 一次计算的结果，用完就收。' },
+      ] },
+    { title: '格 4 写入 12095',
+      text: '还在 forward 流上：把采出的 token 写进 FutureMap（output_tokens_buf）的第 4 格——4 是 A 在 req_to_token 里的行号，不是它在批里的位置（第 0 条）。这一格是留给下一步 decode 当输入的。画面上先写出 12095；真正写进去要等 GPU 执行到这里。',
+      code: ['python/sglang/srt/managers/overlap_utils.py', 874, 876],
+      view: V(-9.0, -3.3, 5.0, 4.1),
+      state: { tl: 'f:0', hot: ['f:0'], r: 'A1', man: ['c:A1:launch'], fm: 12095, fmHot: 1, g: 1, gHot: 1, vars: VAR('A1', '[ ]', '空批', 'None', 1, '[10]'), fn: ['_relay_forward_payload → stash', '轮 A1 · 排上 forward 流'] },
+      notes: [
+        { at: fmAt(4), title: 'buf[4] = 12095', text: 'output_tokens_buf[req_pool_indices] = 采样结果；req_pool_indices = [4]（scheduler.py:6275, 6314）。' },
+        { at: fmAt(4).map((v, i) => (i === 2 ? v + 0.7 : v)), title: '为什么按行号存', text: '源码注释只说按行号（req_pool_idx）存（overlap_utils.py:338）。【推断】批里有谁、排第几会变（有请求被剔掉，后面的就往前挪），行号在请求结束前不变（本演示没有退让）；按行号存，下一步不管批怎么变都能按自己的行号取到。' },
+        { at: gAt(0), title: 'buf[4] 依次写成', text: '这条带子按"第几个输出"记下格 4 先后被写成什么；格 4 只留最新一个，旧的画成虚线。' },
+      ] },
+    { title: 'copy 流拷回结果',
+      text: '最后一件也是排上去的：copy 流先等 forward 流（前向和采样做完），再把 next_token_ids 拷进 CPU 的锁页内存，然后在 copy 流上记一个事件 copy_done。CPU 之后要读这个结果，就等这个事件。这份拷贝和格 4 是两份：格 4 留在 GPU 给下一步当输入，拷回的这份给 CPU 记账。',
+      code: ['python/sglang/srt/managers/scheduler.py', 6664, 6669],
+      view: V(-10.0, -3.3, 0.5, 0.1),
+      state: { tl: 'k:0', hot: ['k:0'], r: 'A1', man: ['c:A1:launch'], fm: 12095, g: 1, copyDone: ['k:0', 1], vars: VAR('A1', '[ ]', '空批', 'None', 1, '[10]'), fn: ['_copy_result_to_cpu(A·P)', '轮 A1 · 排上 copy 流'] },
+      notes: [
+        { at: blk('k:0'), title: '拷回 A·P', text: '画在下一栏：copy 流要等 A·P 算完才开始。拷贝本身见 managers/utils.py:287；记事件 :318。' },
+        { at: [tlOf('k:0').x1 + 0.95, LT + 0.12, ZCP], title: 'copy_done', text: 'CUDA 事件：copy 流执行到这里就"亮"。CPU 处理 A·P 前在它上面等。' },
+      ] },
+    { title: 'push A·P；没有上一步',
+      text: '以上都只是"排上了"：run_batch 返回时，GPU 多半才开始算 A·P。CPU 马上往下走：把 A·P 的快照和结果句柄 push 进在途队列队尾。接着看 last_batch：还是 None，没有上一步可处理。轮末 last_batch = A·P。',
+      code: ['python/sglang/srt/managers/scheduler.py', 2541, 2554],
+      view: V(-13.2, ZTOP, -0.8, 3.6),
+      state: { tl: 'c:A1:none', hot: [], r: 'A1', man: ['c:A1:launch'], fm: 12095, g: 1, q: ['A·P'], qHot: [0], vars: VAR('A1', '[ ]', '空批', 'A·P', 1, '[10]', [3]), fn: ['event_loop_overlap', '轮 A1 · 收尾'] },
+      notes: [
+        { at: qAt(0), title: '在途：A·P', text: 'InflightStep(batch.copy(), batch_result)：结果此刻只是一堆还在 GPU 上算的张量的句柄。' },
+        { at: blk('c:A1:none'), title: '没有上一步', text: 'if self.last_batch 不成立；本轮也有批，所以不进 on_idle。' },
+        { at: varAt(3), title: 'last_batch = A·P', text: '下一轮靠它：先把 A·P 并进运行批，再处理它的结果。' },
+      ] },
+    { title: '轮 A2：A·P 并入运行批',
+      text: '轮 A2。没收到新请求（收请求那一下画面上省略）。get_next_batch_to_run 先看 last_batch：A·P 是 prefill，它的请求 A 记进 running_reqs；运行批是空的，于是运行批直接换成 A·P 这个对象。注意：A·P 的结果 CPU 还一眼没看过，A 就已经进了运行批。',
+      code: ['python/sglang/srt/managers/scheduler.py', 5079, 5090],
+      view: V(-13.2, ZTOP, -2.0, 3.0),
+      state: { tl: 'c:A2:plan', hot: ['c:A2:plan'], r: 'A2', rHot: 1, man: ['c:A2:plan'], fm: 12095, g: 1, q: ['A·P'], vars: VAR('A2', '[ ]', 'A·P 这个对象', 'A·P', 1, '[10]', [0, 2]), fn: ['get_next_batch_to_run()', '轮 A2 · 排'] },
+      notes: [
+        { at: varAt(2), title: 'running_batch = A·P', text: 'running_batch = last_batch（第 5087 行）：同一个对象，从此当 decode 批用。' },
+        { at: qAt(0), title: 'A·P 还在途', text: '它的结果下面才处理。' },
+      ] },
+    { title: '轮 A2：A 不剔',
+      text: '等待队列空，不排 prefill，走 decode（每条请求只算 1 个新 token）。decode 之前先查：有没有请求在途那一步一提交就凑满 max_new_tokens（本演示 8）？A 有 1 步在途，output_ids 还是空的，0 + 1 = 1 < 8，不剔。',
+      code: ['python/sglang/srt/managers/scheduler.py', 5982, 5992],
+      view: V(-13.2, ZTOP, 0.5, 3.0),
+      state: { tl: 'c:A2:plan', hot: ['c:A2:plan'], r: 'A2', man: ['c:A2:plan'], fm: 12095, g: 1, q: ['A·P'], vars: VAR('A2', '[ ]', '[A]', 'A·P', 1, '[10]'), fn: ['_reqs_finishing_inflight', '轮 A2 · 排'],
+        vd: { t: ['A 在途 1 步：', '0 + 1 < 8 → 不剔'], x: -1.3, z: ZCPU, w: 3.2 } },
+      notes: [
+        { at: [-1.3, LT + 0.14, ZCPU], title: '判断', text: 'next_output_finishes_by_length：len(output_ids) + 1 ≥ max_new_tokens（managers/req.py:1117-1119）。只查 inflight_steps > 0 的请求。' },
+        { at: varAt(4), title: 'A.inflight_steps = 1', text: '发射时每条 +1、处理完 −1（schedule_batch.py:801-808）。' },
+      ] },
+    { title: '轮 A2：排 A·D1',
+      text: 'prepare_for_decode：给 A 拿一个新槽 11，写进 req_to_token[4, 10]（见"组批"零件）；seq_lens 加 1 → [11]。用 seq_lens + 1 换一个新张量而不是原地改，因为在途的 A·P 还借用着旧张量 [10]。另外 new_token_ratio（准入时估算在跑请求还要用多少槽的系数）衰减一步：0.7 → 0.698997，本演示里不影响任何数。这样排出 A 的第 1 次 decode，叫 A·D1。',
+      code: ['python/sglang/srt/managers/scheduler.py', 6081, 6092],
+      view: V(-13.2, ZTOP, -2.0, 5.0),
+      state: { tl: 'c:A2:plan', hot: ['c:A2:plan'], r: 'A2', man: ['c:A2:plan'], fm: 12095, g: 1, q: ['A·P'], vars: VAR('A2', '[ ]', '[A]', 'A·P', 1, '[11]', [5]), fn: ['update_running_batch → prepare_for_decode', '轮 A2 · 排'] },
+      notes: [
+        { at: varAt(5), title: 'seq_lens = [11]', text: 'schedule_batch.py:1771-1773 的注释：新张量，免得和排队中的前向抢同一块。' },
+        { at: blk('c:A2:plan'), title: 'decode', text: '每条请求只算 1 个新 token。' },
+      ] },
+    { title: '发射 A·D1：读格 4',
+      text: 'run_batch(A·D1)。decode 批的 input_ids 是 None（上一次 run_batch 末尾清掉了，scheduler.py:6326），于是在 forward 流上按行号从 output_tokens_buf 取：buf[[4]] → [12095]。GPU 到 GPU，不经过 CPU；这时 CPU 手里仍没有 12095。A·D1 排在 A·P 后面，同一条流按顺序执行，所以读到的是 A·P 写过的值【外部：CUDA 同一条流按序执行】。',
+      code: ['python/sglang/srt/managers/overlap_utils.py', 176, 177],
+      view: V(-7.5, ZTOP, 5.0, 2.8),
+      state: { tl: 'f:1', hot: ['c:A2:launch', 'f:1'], r: 'A2', man: ['c:A2:launch'], fm: 12095, fmHot: 1, g: 1, q: ['A·P'], src: [1, 'input_ids ← buf[4]'], vars: VAR('A2', '[ ]', '[A]', 'A·P', 2, '[11]', [4]), fn: fnLaunch(1, 'A2') },
+      notes: [
+        { at: fmAt(4), title: '读格 4', text: '按 req_pool_indices = [4] 取，得 12095。' },
+        { at: [blk('f:1')[0] + 0.12, LT + 0.2, ZF + 0.27], title: 'input_ids ← buf[4]', text: 'decode 的输入不回 CPU：GPU 上 A·P 写、A·D1 读。' },
+      ] },
+    { title: 'A·D1 写格 4',
+      text: 'A·D1 在 forward 流上照样前向、采样 → 25521，写回格 4，盖掉 12095（12095 已经被 A·D1 读走；CPU 要的那份走 copy 流拷回）。copy 流随后排上拷回 A·D1 的结果，同样记一个 copy_done。',
+      code: ['python/sglang/srt/managers/overlap_utils.py', 874, 876],
+      view: V(-7.5, -3.3, 5.0, 4.1),
+      state: { tl: 'k:1', hot: ['f:1'], r: 'A2', man: ['c:A2:launch'], fm: 25521, fmHot: 1, g: 2, gHot: 1, q: ['A·P'], vars: VAR('A2', '[ ]', '[A]', 'A·P', 2, '[11]'), fn: ['_relay_forward_payload → stash', '轮 A2 · 排上 forward 流'] },
+      notes: [
+        { at: fmAt(4), title: 'buf[4] = 25521', text: 'A 的第 2 个输出（" ✨"的前半个字节【假设】）。' },
+        { at: gAt(0), title: '12095 被覆盖', text: '格 4 只存最新一个；旧值画成虚线。' },
+      ] },
+    { title: '在途变成 2 个',
+      text: 'run_batch 返回，CPU 把 A·D1 push 进在途队列。这时队列里有 A·P、A·D1 两个：每一轮先 push 本轮的、后 pop 上一轮的，所以轮中最多挂 2 个、轮末剩 1 个（本演示里）。',
+      code: ['python/sglang/srt/managers/scheduler.py', 2537, 2541],
+      view: V(-7.5, ZTOP, 2.5, 1.5),
+      state: { tl: 'k:1', hot: ['c:A2:launch'], r: 'A2', man: ['c:A2:launch'], fm: 25521, g: 2, q: ['A·P', 'A·D1'], qHot: [1], vars: VAR('A2', '[ ]', '[A]', 'A·P', 2, '[11]'), fn: ['inflight_steps.push(A·D1)', '轮 A2 · 发射之后'] },
+      notes: [
+        { at: qAt(1), title: '队尾：A·D1', text: '刚发射的。' },
+        { at: qAt(0), title: '队首：A·P', text: '下一步就取它。' },
+      ] },
+    { title: '取出 A·P，等它的拷贝',
+      text: 'last_batch 是 A·P，于是 pop_and_process：从队首取出 A·P，进 process_batch_result_prefill，一进去就是 copy_done.synchronize()——蓝色小人在这里停下等 GPU（躺下）。等的只是 A·P 那份拷贝（A·P 算完 + 拷回），不等刚发射的 A·D1。我们读到的主路径上，小人只在这一处等 GPU。',
+      code: ['python/sglang/srt/managers/scheduler_components/batch_result_processor.py', 444, 446],
+      view: V(-7.5, ZTOP, 4.5, 1.7),
+      state: { tl: 'c:A2:wait', hot: ['c:A2:wait', 'k:0'], r: 'A2', man: ['c:A2:wait', 'lie'], fm: 25521, g: 2, q: ['A·D1'], pop: 'A·P', copyDone: ['k:0', 1], vars: VAR('A2', '[ ]', '[A]', 'A·P', 2, '[11]'), fn: ['pop_and_process → copy_done.synchronize()', '轮 A2 · 处理上一步'] },
+      notes: [
+        { at: blk('c:A2:wait'), title: '躺下 = 在等', text: '等 copy_done(A·P)。这时 GPU 上 A·D1 多半已经排在 A·P 后面开算——这就是重叠。' },
+        { at: blk('f:1'), title: '不等 A·D1', text: '不开 overlap 的 event_loop_normal 里，run_batch 之后紧接着处理同一个批的结果（scheduler.py:2480-2482），GPU 算这一步时 CPU 干等、下一步也排不出来。' },
+        { at: [QX(1) + 2.45, LT + 0.12, ZQ], title: '本演示里先发射后处理', text: 'should_process_last_batch_early 在纯文本、默认环境变量下为 False（scheduler.py:2515-2519, 2558-2582）；开了语法约束等情况会先处理再排。' },
+      ] },
+    { title: 'CPU 才拿到 12095',
+      text: '拷回的 next_token_ids 转成 Python 列表，追加进 A.output_ids → [12095]，没结束；A 的这一步不再算在途（A.inflight_steps 2 → 1）。prefill 之后还要把 A 的 prompt 插进前缀树（checkpoint，见"前缀树"零件）；非流式、1 不是 50 的倍数，不发包。对比两条带子：CPU 这边才 1 个，GPU 格 4 已经（或马上）是第 2 个——CPU 晚一步，可下一步要的正是格 4 那个数，所以 CPU 不用等。',
+      code: ['python/sglang/srt/managers/scheduler_components/batch_result_processor.py', 558, 564],
+      view: V(-7.5, ZTOP, 1.0, 5.3),
+      state: { tl: 'c:A2:proc', hot: ['c:A2:proc'], r: 'A2', man: ['c:A2:proc'], fm: 25521, g: 2, o: 1, oHot: 1, q: ['A·D1'], vars: VAR('A2', '[ ]', '[A]', 'A·D1', 1, '[11]', [3, 4]), fn: ['process_batch_result_prefill(A·P)', '轮 A2 · 处理上一步'] },
+      notes: [
+        { at: oAt(0), title: 'A.output_ids = [12095]', text: 'next_token_ids.tolist()（第 474 行）后 append（第 560 行）。橙 = 这一步追加；下一步起变金 = 已提交、不再变。' },
+        { at: gAt(1), title: '差一步', text: '格 4 = 25521 是第 2 个输出；CPU 还只记到第 1 个。GPU 那格可能还没算完（A·D1 只是排上了）。' },
+        { at: qAt(0), title: '在途只剩 A·D1', text: '轮末 last_batch = A·D1（第 2554 行），下一轮处理它。' },
+      ] },
+    { title: '轮 A3：排 A·D2',
+      text: '轮 A3，同一套。A 已在运行批里，不再并入。A 在途 1 步（A·D1），1 + 1 < 8，不剔；prepare_for_decode：槽 12，seq_lens [12]。排出 A·D2。',
+      code: ['python/sglang/srt/managers/scheduler.py', 5994, 6002],
+      view: V(-4.0, ZTOP, 4.5, 0.5),
+      state: { tl: 'c:A3:plan', hot: ['c:A3:plan'], r: 'A3', rHot: 1, man: ['c:A3:plan'], fm: 25521, g: 2, o: 1, q: ['A·D1'], vars: VAR('A3', '[ ]', '[A]', 'A·D1', 1, '[12]', [0, 5]), fn: ['update_running_batch', '轮 A3 · 排'],
+        vd: { t: ['A 在途 1 步：', '1 + 1 < 8 → 不剔'], x: 2.6, z: ZCPU, w: 3.4 } },
+      notes: [
+        { at: [2.6, LT + 0.14, ZCPU], title: '还是不剔', text: 'output_ids 只有 1 个（A·D1 的结果 CPU 还没拿到）。' },
+        { at: blk('c:A3:plan'), title: 'seq_lens = [12]', text: '槽 12 写进 req_to_token[4, 11]。' },
+      ] },
+    { title: '发射 A·D2',
+      text: 'run_batch(A·D2)：在 forward 流上从格 4 取 25521 当输入，前向、采样 → 101，写回格 4；copy 流排上拷回；CPU push A·D2，在途又是 2 个 [A·D1, A·D2]。',
+      code: ['python/sglang/srt/managers/scheduler.py', 6286, 6295],
+      view: V(-4.0, ZTOP, 5.0, 4.2),
+      state: { tl: 'k:2', hot: ['c:A3:launch', 'f:2'], r: 'A3', man: ['c:A3:launch'], fm: 101, fmHot: 1, g: 3, gHot: 1, o: 1, q: ['A·D1', 'A·D2'], qHot: [1], src: [2, 'input_ids ← buf[4]'], vars: VAR('A3', '[ ]', '[A]', 'A·D1', 2, '[12]', [4]), fn: fnLaunch(2, 'A3') },
+      notes: [
+        { at: fmAt(4), title: 'buf[4]：25521 → 101', text: '先读后写，都在 forward 流上按序发生。101 是" ✨"的后半【假设】。' },
+        { at: qAt(1), title: '在途 2 个', text: 'A·D1 还没处理，A·D2 又排上了。' },
+      ] },
+    { title: '等 A·D1，处理：2 个',
+      text: 'pop A·D1，在 copy_done(A·D1) 上等（又是这一处），然后 decode 的结果追加进 output_ids → [12095, 25521]。还是没结束、不发包。CPU 依旧比格 4 晚一个。',
+      code: ['python/sglang/srt/managers/scheduler_components/batch_result_processor.py', 1441, 1448],
+      view: V(-4.0, ZTOP, 3.0, 5.3),
+      state: { tl: 'c:A3:proc', hot: ['c:A3:proc'], r: 'A3', man: ['c:A3:proc'], fm: 101, g: 3, o: 2, oHot: 1, q: ['A·D2'], vars: VAR('A3', '[ ]', '[A]', 'A·D2', 1, '[12]', [3, 4]), fn: ['process_batch_result_decode(A·D1)', '轮 A3 · 处理上一步'] },
+      notes: [
+        { at: blk('c:A3:wait'), title: '等', text: 'copy_done.synchronize()（第 1341-1342 行）。' },
+        { at: oAt(1), title: '第 2 个：25521', text: 'req.output_ids.extend(row_output_ids)。' },
+        { at: gAt(2), title: 'GPU 已到第 3 个', text: '格 4 = 101。' },
+      ] },
+    { title: '轮 A4–A7：照此类推',
+      text: '轮 A4–A7 每轮同一套：排并发射 A·D(k−1)（槽 13、14、15、16，seq_lens 13…16），再等、处理 A·D(k−2)。格 4 依次被写成 374、279、1290、4226；output_ids 每轮多一个，到 A7 末尾 6 个。蓝色小人每轮只在"等"那一格躺一下。',
+      code: ['python/sglang/srt/managers/scheduler.py', 2536, 2548],
+      view: V(-1.0, ZTOP, 8.5, 5.3),
+      state: { tl: 'k:6', hot: [], r: 'A7', rHot: 1, man: ['c:A7:launch'], fm: 4226, g: 7, o: 6, q: ['A·D6'], vars: VAR('A7', '[ ]', '[A]', 'A·D6', 1, '[16]', [0, 5]), fn: ['event_loop_overlap', '轮 A4–A7 · 每轮一样'] },
+      notes: [
+        { at: blk('f:4'), title: 'forward 流不停', text: '每个前向排在上一个后面，GPU 一直有活；CPU 的排批和处理都藏在 GPU 算的时候做。' },
+        { at: oAt(5), title: '6 个', text: '12095 25521 101 374 279 1290。' },
+        { at: gAt(6), title: '格 4 = 4226', text: '第 7 个输出（" answer"）。' },
+      ] },
+    { title: '轮 A8：最后一次前向',
+      text: '轮 A8：A 在途 1 步，6 + 1 < 8，不剔；槽 17，seq_lens [17]；发射 A·D7：输入格 4 = 4226（位置 16），采出 13（"."），写进格 4。这是 A 的最后一次前向。然后处理 A·D6：output_ids 7 个。',
+      code: ['python/sglang/srt/managers/scheduler.py', 5986, 5992],
+      view: V(2.0, ZTOP, 9.5, 5.3),
+      state: { tl: 'k:7', hot: ['c:A8:launch', 'f:7'], r: 'A8', rHot: 1, man: ['c:A8:launch'], fm: 13, fmHot: 1, g: 8, gHot: 1, o: 7, oHot: 1, q: ['A·D7'], vars: VAR('A8', '[ ]', '[A]', 'A·D7', 1, '[17]', [0, 3, 5]), fn: ['event_loop_overlap', '轮 A8'] },
+      notes: [
+        { at: blk('f:7'), title: 'A·D7：4226 → 13', text: '第 8 个 token 13 被采出来，但不会再有前向读它，它也就不会有 K/V。' },
+        { at: oAt(6), title: '7 个', text: '到 4226 为止。' },
+      ] },
+    { title: '轮 A9：排批前剔除 A',
+      text: '轮 A9：A 在途 1 步（A·D7），output_ids 已有 7 个，7 + 1 ≥ 8——在途这一步一提交就凑满 8 个。于是排批之前就把 A 从运行批剔掉，运行批空 → 这一轮没有 decode 批。按长度结束因此没有多跑的一步。',
+      code: ['python/sglang/srt/managers/scheduler.py', 5994, 6002],
+      view: V(5.0, ZTOP, 13.1, 3.2),
+      state: { tl: 'c:A9:plan', hot: ['c:A9:plan'], r: 'A9', rHot: 1, man: ['c:A9:plan'], fm: 13, g: 8, o: 7, q: ['A·D7'], vars: VAR('A9', '[ ]', '空', 'A·D7', 1, '[17]', [0, 2]), fn: ['update_running_batch → filter_batch', '轮 A9 · 排'],
+        vd: { t: ['A 在途 1 步：', '7 + 1 ≥ 8 → 剔除'], x: 11.0, z: 2.6, w: 3.4 } },
+      notes: [
+        { at: [11.0, LT + 0.14, 2.6], title: '事先就知道', text: '按长度结束的那一步在排批时就算得出来：enable_skip_finishing_decode 在 overlap 循环开头设为 True（scheduler.py:2495）。' },
+        { at: blk('c:A9:plan'), title: '遇到 EOS 就不同', text: 'EOS / 停止串事先不知道，会多发起一次 decode：它的 K/V 在释放时丢掉、不进树（mem_cache/common.py:514-529），它的结果因请求已不在名单上被跳过（batch_result_processor.py:1402-1405）。' },
+      ] },
+    { title: '轮 A9：不发射',
+      text: 'batch 是 None：不 run_batch、不 push。forward 流上 A·D7 后面没有新活，出现空白——自 A·P 发射以来，forward 流第一次空下来。',
+      code: ['python/sglang/srt/managers/scheduler.py', 2537, 2543],
+      view: V(5.0, ZTOP, 13.1, 0.2),
+      state: { tl: 'f:gap', hot: [], r: 'A9', man: ['c:A9:plan'], fm: 13, g: 8, o: 7, q: ['A·D7'], vars: VAR('A9', '[ ]', '空', 'A·D7', 1, '[17]'), fn: ['event_loop_overlap', '轮 A9 · 不发射'] },
+      notes: [
+        { at: blk('c:A9:launch'), title: '不发射', text: 'self._sched_idled = True（第 2543 行），只是一个记号。' },
+        { at: blk('f:gap'), title: 'forward 流空闲', text: '格 4 留着 13，没人再读。之后 C 拿到行 4 时，它的 prefill 会先写这一格（同一条流按序执行【推断】）。' },
+      ] },
+    { title: '处理 A·D7：凑满 8 个',
+      text: 'last_batch 是 A·D7：pop、等它的拷贝、追加 13 → output_ids 8 个，长度到 8 → FINISH_LENGTH(8)。A 虽已被剔出运行批，但还在 running_reqs 名单上（scheduler.py:5909-5918），这一条照常提交。随后先把 8 个 id 发给 Detokenizer、再释放 A（插树、还行），见"结果处理"零件。',
+      code: ['python/sglang/srt/managers/req.py', 1529, 1535],
+      view: V(3.5, ZTOP, 13.1, 5.3),
+      state: { tl: 'c:A9:proc', hot: ['c:A9:proc'], r: 'A9', man: ['c:A9:proc'], fm: 13, g: 8, o: 8, oHot: 1, q: [], vars: VAR('A9', '[ ]', '空', 'None', 0, '[17]', [3, 4]), fn: ['process_batch_result_decode(A·D7)', '轮 A9 · 处理上一步'],
+        vd: { t: ['len(output_ids) 8 ≥ 8', '→ FINISH_LENGTH(8)'], x: 10.9, z: 3.0, w: 3.6 } },
+      notes: [
+        { at: oAt(7), title: '第 8 个：13', text: '两条带子这时一样长：GPU 那边没有新的前向了。' },
+        { at: [10.9, LT + 0.14, 3.0], title: '结束', text: '先发、后放：stream_then_release（scheduler_components/request_retirer.py:212-225）。' },
+        { at: qAt(0), title: '在途空了', text: '本轮没发射，轮末 last_batch 记成 None。' },
+      ] },
+    { title: '轮 A10：空转',
+      text: '轮 A10：没有批、也没有上一步，于是 on_idle：做空闲时的杂事，其中把 new_token_ratio 重置回 0.7。默认 sleep_on_idle = False，小人不睡，下一轮接着去收请求。',
+      code: ['python/sglang/srt/managers/scheduler.py', 2546, 2551],
+      view: V(5.0, ZTOP, 13.1, 0.6),
+      state: { tl: 'c:A10:idle', hot: ['c:A10:idle'], r: 'A10', rHot: 1, man: ['c:A10:idle'], fm: 13, g: 8, o: 8, q: [], vars: VAR('A10', '[ ]', '空', 'None', 0, '[17]', [0]), fn: ['on_idle()', '轮 A10 · 空转'] },
+      notes: [
+        { at: blk('c:A10:idle'), title: 'on_idle', text: 'ratio 重置在 scheduler.py:6967。之后的空转轮不再编号。' },
+        { at: blk('f:gap'), title: 'GPU 闲着', text: '直到 B、C 到来、排出下一个 prefill。' },
+      ] },
+  ];
+
+  return {
+    group, size: [SW, SD], height: 1.2,
+    title: 'overlap：先发射，后处理',
+    intro: '调度器的主循环每转一轮，先排好并发射下一步，再回头处理上一步的结果；所以 CPU 处理第 k 步时，GPU 多半已经在算第 k+1 步。下一步的输入 token 不回 CPU，在 GPU 上经 FutureMap 按行号中转。用全局示例的请求 A（10 个 prompt token，max_new_tokens = 8；它在 req_to_token——每条请求一行、按位置记槽号的表——里占行 4）：轮 A1–A3 每个动作都演，A4–A8 照此类推，再看 A9 怎么在排批前就剔掉 A、A10 空转。本场景另有约定：forward 道方块左端的玫红条 = 请求 A；蓝色小人躺下 = 在等 GPU。',
+    steps, set,
+  };
+}
