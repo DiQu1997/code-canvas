@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SGLang · 动手试：池子有多大</title>
+<style>
+  :root { --paper: #f4ecdd; --ink: #1b1f27; --mute: #6b6458; --line: #e2d8c4; --panel: #fffdf8; --hot: #1971c2; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--paper); color: var(--ink); overflow: hidden;
+    font: 15px/1.6 -apple-system, "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif; }
+  button { font: inherit; color: var(--ink); background: var(--panel); border: 1.5px solid var(--line); border-radius: 9px; cursor: pointer; }
+  button:disabled { opacity: .35; cursor: default; }
+  #app { display: grid; height: 100%; grid-template-columns: 1fr 420px; }
+  #stage { position: relative; min-height: 0; overflow: hidden; }
+  #gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+
+  /* 上面：池子大小 */
+  #knob { position: absolute; left: 14px; right: 14px; top: 10px; display: flex; align-items: center; gap: 16px; padding: 8px 14px;
+    background: rgba(255, 253, 248, .94); border: 1.5px solid var(--line); border-radius: 12px; }
+  #knob .big { display: flex; align-items: baseline; gap: 6px; white-space: nowrap; }
+  #knob .big b { font-size: 34px; line-height: 1; font-variant-numeric: tabular-nums; min-width: 44px; text-align: right; }
+  #knob .big span { font-size: 13px; color: var(--mute); }
+  #knob .slide { flex: 1; min-width: 160px; }
+  #knob label { display: block; font-size: 12px; color: var(--mute); letter-spacing: .04em; }
+  #pool { width: 100%; margin: 2px 0 0; accent-color: var(--ink); }
+  #chips { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; max-width: 46%; }
+  .chip { padding: 2px 9px; border-radius: 999px; font-size: 12.5px; white-space: nowrap; background: #efe6d2; }
+  .chip.ok { background: #d3f0d6; } .chip.warn { background: #ffe8a3; } .chip.bad { background: #ffd6d6; }
+
+  /* 下面：轮次时间轴 */
+  #time { position: absolute; left: 14px; right: 14px; bottom: 10px; padding: 8px 12px; display: flex; align-items: flex-end; gap: 10px;
+    background: rgba(255, 253, 248, .94); border: 1.5px solid var(--line); border-radius: 12px; }
+  #time > button { flex: none; padding: 6px 11px; font-size: 13.5px; white-space: nowrap; }
+  #time #next { background: var(--ink); color: #fff; border-color: var(--ink); }
+  #ticks { flex: 1; display: flex; gap: 2px; min-width: 0; overflow-x: auto; }
+  #ticks button { flex: 1 1 0; min-width: 22px; padding: 0 0 2px; border: 0; border-radius: 6px; background: transparent; display: flex; flex-direction: column; align-items: center; }
+  #ticks button span { display: flex; gap: 2px; height: 10px; align-items: center; }
+  #ticks button b { display: block; width: 100%; padding: 3px 0; border-radius: 5px; font-size: 12px; font-weight: 600; background: #e9dfca; font-variant-numeric: tabular-nums; }
+  #ticks button.prefill b { background: #ffd8a8; } #ticks button.decode b { background: #d0ebff; } #ticks button.idle b { background: transparent; color: #a39a86; border: 1.5px dashed var(--line); padding: 1.5px 0; }
+  #ticks button.cur b { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .d { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+  .d.arrive { background: #f59f00; } .d.refused { background: #e03131; border-radius: 1px; } .d.evict { background: #2f9e44; border-radius: 1px; transform: rotate(45deg); } .d.done { background: var(--ink); }
+  #key { position: absolute; left: 22px; bottom: 76px; display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--mute); pointer-events: none; }
+  #key i { margin-right: 4px; vertical-align: 0; }
+  #key em { font-style: normal; padding: 0 6px; border-radius: 4px; }
+
+  /* 右栏 */
+  #panel { display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-left: 1.5px solid var(--line); }
+  #tabs { display: flex; gap: 6px; padding: 10px 14px; border-bottom: 1.5px solid var(--line); }
+  #tabs button { flex: 1; padding: 6px 4px; font-size: 13.5px; }
+  #tabs button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  #body { flex: 1; overflow-y: auto; padding: 16px 20px 24px; overflow-wrap: anywhere; }
+  .kicker { font-size: 12px; color: var(--mute); letter-spacing: .04em; }
+  h2 { margin: 2px 0 8px; font-size: 21px; line-height: 1.3; }
+  h3 { margin: 18px 0 4px; font-size: 14.5px; }
+  p { margin: 4px 0 8px; font-size: 14px; }
+  .order { color: var(--mute); font-size: 13px; }
+  .cards { list-style: none; margin: 10px 0 0; padding: 0; }
+  .cards li { margin: 0 0 8px; padding: 8px 11px 4px; border: 1.5px solid var(--line); border-left: 5px solid var(--c, #b5aa95); border-radius: 10px; background: #fff; }
+  .cards li b { display: block; font-size: 14.5px; }
+  .cards li p { font-size: 13.5px; margin: 3px 0 6px; }
+  .cards .ok, .cards .go { --c: #2f9e44; } .cards .bad { --c: #e03131; } .cards .warn, .cards .wait { --c: #f59f00; }
+  .cards .evict { --c: #5c940d; } .cards .ledger { --c: #e67700; } .cards .done { --c: #1b1f27; } .cards .result, .cards .leave { --c: #1971c2; }
+  .cards .idle { --c: #b5aa95; background: transparent; border-style: dashed; border-left-style: solid; }
+  .refs { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 2px 0 6px; }
+  details.code { font: 11.5px/1.5 ui-monospace, Menlo, monospace; color: var(--mute); }
+  details.code summary { cursor: pointer; padding: 1px 7px; border: 1.5px solid var(--line); border-radius: 6px; background: #faf5ea; list-style: none; white-space: nowrap; }
+  details.code summary::-webkit-details-marker { display: none; }
+  details.code[open] { flex-basis: 100%; }
+  details.code[open] summary { color: var(--ink); border-radius: 6px 6px 0 0; }
+  details.code pre { margin: 0; padding: 8px 9px; border: 1.5px solid var(--line); border-top: 0; border-radius: 0 0 6px 6px; background: #fff; color: var(--ink);
+    max-height: 300px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 2; }
+  details.code pre i { display: inline-block; width: 34px; margin-right: 8px; text-align: right; color: #b5aa95; font-style: normal; user-select: none; }
+  .code pre .k { color: #cf222e; } .code pre .s { color: #0a3069; } .code pre .c { color: #6e7781; font-style: italic; }
+  .code pre .m { color: #0550ae; } .code pre .f { color: #8250df; } .code pre .d { color: #116329; } .code pre .b { color: #953800; }
+  .facts { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 14px 0 0; padding-top: 10px; border-top: 1.5px dashed var(--line); font-size: 12.5px; }
+  .facts dt { color: var(--mute); } .facts dd { margin: 0; font-variant-numeric: tabular-nums; }
+  .level { margin: 12px 0; padding: 4px 12px 10px; border: 1.5px solid var(--line); border-radius: 12px; background: #fff; }
+  .level h3 { margin-top: 8px; }
+  .opts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 6px 0; }
+  .opts button { padding: 8px 2px; font-size: 13.5px; }
+  .level.answered .opts button { cursor: default; opacity: .55; }
+  .opts button.right { background: #d3f0d6; border-color: #2f9e44; opacity: 1 !important; font-weight: 700; }
+  .opts button.wrong { background: #ffd6d6; border-color: #e03131; opacity: 1 !important; }
+  .verdict { font-weight: 600; }
+  .jumps { display: flex; flex-direction: column; gap: 5px; margin-top: 6px; }
+  .jumps button { padding: 6px 10px; font-size: 13px; text-align: left; background: #faf5ea; }
+  @media (max-width: 899px) {
+    body { overflow: auto; }
+    #app { display: block; height: auto; }
+    #stage { height: auto; display: flex; flex-direction: column; }
+    #gl { position: static; height: 78vw; }
+    #time { position: static; margin: 0 8px 8px; flex-wrap: wrap; }
+    #ticks { order: 3; flex-basis: 100%; }
+    #ticks button { min-width: 26px; }
+    #knob { position: sticky; top: 0; left: 0; right: 0; border-radius: 0; flex-wrap: wrap; gap: 8px; }
+    #chips { max-width: none; justify-content: flex-start; }
+    #key { display: none; }
+    #panel { border-left: 0; } #body { overflow: visible; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="stage">
+    <canvas id="gl"></canvas>
+    <div id="knob">
+      <div class="big"><b id="poolN">32</b><span>个槽<br>KV 池【假设】</span></div>
+      <div class="slide"><label for="pool">拖这里换池子大小（12–40）：三条请求、同样的到达次序，重新跑一遍</label><input id="pool" type="range" min="12" max="40" step="1" value="32"></div>
+      <div id="chips"></div>
+    </div>
+    <div id="key">
+      <span><em style="background:#fffaf0;border:1px solid #cfc6b2">空闲</em></span><span><em style="background:#b7e4bf">树上 · 可逐出</em></span>
+      <span><em style="background:#226f31;color:#fff">树上 · 上了锁</em></span><span><em style="background:#d6336c;color:#fff">A</em> <em style="background:#7950f2;color:#fff">B</em> <em style="background:#a05a2c;color:#fff">C</em> 手里</span>
+      <span><em style="border-bottom:3px solid #1971c2">这一轮动过</em></span><span><em style="background:#ced4da">#1</em> 空闲队列的队首，下一个先拿它</span>
+      <span><i class="d arrive"></i>到达</span><span><i class="d refused"></i>被拒</span><span><i class="d evict"></i>逐出</span><span><i class="d done"></i>结束</span>
+    </div>
+    <div id="time">
+      <button id="play">▶ 连着放</button><button id="prev">← 上一轮</button>
+      <div id="ticks"></div>
+      <button id="next">下一轮 →</button>
+    </div>
+  </div>
+  <aside id="panel">
+    <nav id="tabs"></nav>
+    <div id="body"></div>
+  </aside>
+</div>
+<script id="play-data" type="application/json">__DATA__</script>
+<script>__JS__</script>
+</body>
+</html>

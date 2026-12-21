@@ -176,6 +176,8 @@ class Recorder(Harness):
                     "outputs": len(req.output_ids),
                 }
             )
+            if req.kv.req_pool_idx is not None:  # the row as it is when it is handed back
+                rec.row_len[req.kv.req_pool_idx] = (req.rid, req.kv.kv_allocated_len)
             rec.context.append("release")
             try:
                 return orig_release(req, checkpoint=checkpoint)
