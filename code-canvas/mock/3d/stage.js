@@ -2,6 +2,7 @@
 // 场景完全由项目的数据（projects/<项目>/scene.json）决定；每个零件长什么样由那个项目 models/ 里的模型决定；
 // 这里只有相机、步骤回放、状态下发和标注。
 import * as K from './kit.js';
+import * as PROPS from './props.js'; // 道具工具箱：模型的 brief（模块这一层的小场景）用它搭
 import MODELS from '@models'; // 构建时指到 projects/<项目>/models/_index.js
 
 const THREE = K.THREE;
@@ -233,6 +234,7 @@ function deepView(ms) {
 }
 function enter(id, i = 0, animate = false) {
   if (!hasDeep(id)) return;
+  hideBrief();
   const d = P[id].def;
   if (!DEEPS[id]) {
     DEEPS[id] = MODELS[d.model].deep(K, { color: d.color, label: d.label, sub: d.sub, threads: threadColors });
@@ -258,6 +260,47 @@ function leave() {
   for (const k of Object.keys(DEEPS)) DEEPS[k].group.visible = false;
   world.visible = true;
   deep = null;
+}
+
+// ---------- 用道具搭的小场景（brief）----------
+// 分层的课里，模块这一层如果它的模型导出了 brief，这一课就不看板子，改看一个用道具工具箱搭的小场景：
+//   export function brief(K, P, { color, label }) → { size: [宽, 深], height?, make() → { group, … }, acts: [async (S) => {…}, …] }
+// make 搭出开场的样子；acts 和这一课的步一一对应，第 i 步就是做 acts[i]（动作是道具的操作，带动画）。
+// 道具是"做动作"而不是"摆状态"，所以直接跳到第 N 步时：重新 make，开着瞬间完成把前 N−1 步做一遍，再放第 N 步的动画。
+// 道具是正对着读者摆的（传送带从左到右），所以这时镜头转到正面（方位 0），离开时转回去。
+const BRIEFS = {};
+let briefOn = null, briefGen = 0, azBefore = 0;
+const briefOf = (l) => { const id = D.lessons[l].part, m = id && P[id] && MODELS[P[id].def.model]; return m && m.brief ? id : null; };
+const briefBox = (b) => [0, 1].flatMap((i) => [0, 1].flatMap((j) => [0, 1].map((k) => new THREE.Vector3((i - 0.5) * b.size[0], k * (b.height || 2.6), (j - 0.5) * b.size[1]))));
+function hideBrief() {
+  if (!briefOn) return;
+  briefGen++;
+  for (const b of Object.values(BRIEFS)) if (b.S) b.S.group.visible = false;
+  world.visible = true;
+  az = azBefore; briefOn = null;
+}
+async function showBrief(id, animate) {
+  const d = P[id].def, gen = ++briefGen;
+  const b = BRIEFS[id] || (BRIEFS[id] = MODELS[d.model].brief(K, PROPS, { color: d.color, label: d.label }));
+  if (!briefOn) { azBefore = az; az = 0; }
+  briefOn = id;
+  world.visible = false;
+  for (const k of Object.keys(DEEPS)) DEEPS[k].group.visible = false;
+  for (const o of Object.values(BRIEFS)) if (o.S) scene.remove(o.S.group);
+  b.S = b.make(); scene.add(b.S.group);
+  marks.clear(); $('#cards').innerHTML = ''; avoid = []; cardEls = [];
+  shadowStale = true;
+  focus(briefBox(b), animate ? 600 : 0, true);
+  panel();
+  history.replaceState(null, '', `#${L + 1}-${S + 1}`);
+  draw();
+  PROPS.instant(true);
+  for (let i = 0; i < S && gen === briefGen; i++) await b.acts[i](b.S);
+  if (gen !== briefGen) return;
+  PROPS.instant(!animate);
+  shadowStale = true; draw();
+  await b.acts[S](b.S);
+  if (gen === briefGen) PROPS.instant(false);
 }
 
 // 从这一课开头重放到第 upto 步：每个线程在哪、零件显隐、每个零件的状态、每一步走过的折线
@@ -306,6 +349,8 @@ function apply(animate) {
   inspecting = null;
   shadowStale = true;
   if (deep) leave();
+  if (briefOf(L)) { showBrief(briefOf(L), animate).catch((e) => console.error(e)); return; } // 这一课是用道具搭的小场景，不看板子
+  hideBrief();
   for (const p of D.parts) {
     const q = P[p.id];
     if (!q) continue;
@@ -529,7 +574,7 @@ function hitsPoly(poly, x, y, w, h) {
 // 从锚点朝四周找第一个放得下的空位，取引线最短的那个。
 function layout() {
   const W = stage.clientWidth, H = stage.clientHeight, sm = small();
-  const polys = deep ? [] : avoid.length ? avoid.filter((p) => p.def.kind !== 'shelf').map((p) => hull(partBox(p).map(toScreen)))
+  const polys = deep || briefOn ? [] : avoid.length ? avoid.filter((p) => p.def.kind !== 'shelf').map((p) => hull(partBox(p).map(toScreen)))
     : solids().map((p) => hull(corners(p.def, p.top.y).map(toScreen)));
   const keep = [...document.querySelectorAll('#title, #legend, #tools')].map((el) => {
     const r = el.getBoundingClientRect(), s = stage.getBoundingClientRect();
@@ -563,7 +608,7 @@ function layout() {
   }
   // 每一步落点上的编号：当前这一步顶在小人头上，醒目；走过的只在每个零件上留最近的那一个，小而淡，
   // 而且当前这一步落脚的零件上不留旧号——同一个零件来回走十几趟时，旧号叠成一摞会盖住当前这一步
-  const { legs } = !deep && lesson().steps.length ? replay(S) : { legs: [] };
+  const { legs } = !deep && !briefOn && lesson().steps.length ? replay(S) : { legs: [] };
   const now = legs.filter((g) => g.i === S), here = new Set(now.map((g) => g.land)), last = {};
   for (const g of legs) if (g.i < S && !here.has(g.land)) last[g.land] = g;
   for (const leg of [...Object.values(last), ...now]) {
@@ -755,7 +800,7 @@ gl.addEventListener('pointermove', (e) => {
 });
 ['pointerup', 'pointercancel'].forEach((t) => gl.addEventListener(t, (e) => { ptrs.delete(e.pointerId); pinch = 0; }));
 gl.addEventListener('pointerup', (e) => { // 没拖动的一次点按 = 点零件
-  if (deep || !downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 6) return;
+  if (deep || briefOn || !downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 6) return;
   const id = pick(e.clientX, e.clientY), to = id ? lessonAt[P[id].def.opens] : undefined;
   if (to !== undefined && to !== L) jump(to); // 点一块盖板 / 一个能点开的零件：进到它那一层
   else if (id) inspect(id); else if (inspecting) apply(false);
@@ -776,7 +821,7 @@ $('#top').onclick = () => turnTo(nearestAxis(), EL_MAX); // 正上方俯视，�
 $('#iso').onclick = () => turnTo(nearestIso(), K.EL); // 回到斜视
 $('#zi').onclick = () => zoomBy(1.25);
 $('#zo').onclick = () => zoomBy(0.8);
-$('#home').onclick = () => (deep ? focus(deepBox(deep.m), 420, true) : overview(420)); // 内部场景里也是回到全貌
+$('#home').onclick = () => (deep ? focus(deepBox(deep.m), 420, true) : briefOn ? focus(briefBox(BRIEFS[briefOn]), 420, true) : overview(420)); // 内部场景里也是回到全貌
 $('#body').addEventListener('click', (e) => {
   const folded = e.target.closest('.intro.folded'); if (folded) { folded.classList.toggle('open'); return; }
   if (e.target.closest('#back') || e.target.closest('#up')) return apply(false);

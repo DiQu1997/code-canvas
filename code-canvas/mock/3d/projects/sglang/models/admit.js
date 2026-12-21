@@ -801,3 +801,58 @@ export function deep(K, opts) {
     steps, set,
   };
 }
+
+// ───────────────────────── 模块这一层：用道具搭的小场景 ─────────────────────────
+// 分层的讲法里，点开"准入与预算"先看到的不是板子上的零件，而是这一个：等待的请求从 Queue 出来，
+// 到 Capacity（KV 池的 32 个槽【假设】）上比一比要价，装得下就进放行名单，装不下回队尾。
+// 步的文字在 scene.json 的 layers 里（节点 m_admit），这里的 acts 和那里的步一一对应。数字照 story 第 7 节。
+export function brief(K, P) {
+  const A = '#d6336c', B = '#7950f2', C = '#a05a2c'; // 三条请求的身份色
+  const TUBE = [0, 0.02, 2.5];
+  function make() {
+    const group = new K.THREE.Group();
+    group.add(K.at(K.box(15.6, 0.12, 9.6, '#fffaf0', 0.3), 0, -0.12, 0));
+    const put = (tool, x, z) => { group.add(K.at(tool.group, x, 0, z)); return tool; };
+    const queue = put(P.queue(K, { slots: 3 }), -3.6, -2.3);
+    const run = put(P.array(K, { rows: 1, cols: 3, rowLabels: false, title: 'can_run_list' }), 4.9, -2.3);
+    const seg = [{ key: 'locked', label: 'locked', color: '#868e96' }, { key: 'held', label: 'reserved', color: '#ffd43b' }];
+    const pool = put(P.capacity(K, { total: 32, segs: seg }), TUBE[0], TUBE[2]);
+    const pool24 = put(P.capacity(K, { total: 24, segs: seg, width: 6.75 }), -1.125, TUBE[2]); // 对照用：同样的比例尺，短一截
+    pool24.group.visible = false;
+    group.add(K.at(K.silk('waiting_queue', 3, 0.5, { ink: '#868e96' }), -3.6, 0.012, -0.6));
+    const cap = K.at(K.silk('KV 池：32 个槽【假设】', 4.2, 0.5, { ink: '#868e96' }), 0, 0.012, 4.1);
+    const cap24 = K.at(K.silk('假设：池子只有 24 个槽', 4.2, 0.5, { ink: '#e8590c' }), 0, 0.012, 4.1);
+    cap24.visible = false;
+    group.add(cap, cap24);
+    const item = { A: P.item(K, { label: 'A', color: A }), B: P.item(K, { label: 'B', color: B }), C: P.item(K, { label: 'C', color: C }) };
+    return { group, queue, run, pool, pool24, cap, cap24, item };
+  }
+  // 最前面那条出队 → 到池子上方 → 比要价。装得下：记成 reserved，进放行名单的第 cell 格；装不下：回队尾
+  async function ask(S, pool, name, n, cell) {
+    const it = await S.queue.shift({ keep: true });
+    await P.carry(K, it, S.group, [TUBE[0] - 3.6, 2.3, TUBE[2]], { lift: 1.0 });
+    const ok = await pool.fits(n, { label: `${name} 要 ${n}`, color: it.userData.color, strict: true, into: 'held' });
+    if (ok) await S.run.put(0, cell, it); else await S.queue.push(it);
+    return ok;
+  }
+  const acts = [
+    async (S) => { await S.queue.push(S.item.A); },                              // 1 A 在等待队列里
+    async (S) => { await ask(S, S.pool, 'A', 19, 0); },                           // 2 A 要 19，free 32：放行
+    async (S) => {                                                               // 3 换到轮 11：账丢掉，A 已跑完，B、C 到了
+      const a = S.run.take(0, 0);
+      await Promise.all([P.vanish(K, a, 300), S.pool.set({ held: 0 })]);
+      await S.queue.push(S.item.B); await S.queue.push(S.item.C);
+    },
+    async (S) => { await S.pool.set({ locked: 8 }); await ask(S, S.pool, 'B', 11, 0); },  // 4 锁住借的 8 个，B 要 11，free 24：放行
+    async (S) => { await ask(S, S.pool, 'C', 11, 1); },                           // 5 C 要 11，free 13：放行
+    async (S) => {                                                               // 6 对照：只有 24 个槽，C 被拒
+      S.pool.group.visible = false; S.cap.visible = false; S.pool24.group.visible = true; S.cap24.visible = true;
+      await S.pool24.set({ locked: 8, held: 11 }, 1);
+      const c = S.run.take(0, 1);
+      await S.queue.push(c);
+      await ask(S, S.pool24, 'C', 11, 1);
+    },
+  ];
+  return { size: [15.6, 9.6], height: 2.8, make, acts };
+}
+

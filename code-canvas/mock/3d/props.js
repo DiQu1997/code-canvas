@@ -16,9 +16,12 @@
 export const PALETTE = ['#ff8787', '#74c0fc', '#8ce99a', '#ffd43b', '#b197fc', '#ffa94d', '#63e6be', '#f783ac'];
 
 // ───────────────────────── 共用的小东西 ─────────────────────────
+// 瞬间完成：打开以后所有动画一步到位、不等。用道具搭的场景要直接跳到第 N 步时，先开着它把前面的操作重放一遍，再关掉放这一步的动画。
+let INSTANT = false;
+export const instant = (on) => { INSTANT = !!on; };
 // 动画：ms 毫秒里 k 从 0 走到 1（已做缓动），放完 resolve
-export const play = (K, ms, fn) => new Promise((res) => K.tween(ms, (k) => { fn(k); if (k >= 1) res(); }));
-export const wait = (ms) => new Promise((res) => setTimeout(res, ms));
+export const play = (K, ms, fn) => (INSTANT ? (fn(1), Promise.resolve()) : new Promise((res) => K.tween(ms, (k) => { fn(k); if (k >= 1) res(); })));
+export const wait = (ms) => (INSTANT ? Promise.resolve() : new Promise((res) => setTimeout(res, ms)));
 const lerp = (a, b, k) => a + (b - a) * k;
 
 // 一样东西淡出再拿掉

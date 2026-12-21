@@ -126,7 +126,7 @@ def layered(data):
                 cover = [nodes[k]["lid"] for i in path for k in kids[i] if k not in path and th["home"] in under(k) and nodes[k].get("lid")]
                 homes[t] = cover[0] if cover else None
         lessons.append({
-            "id": n["id"], "parent": n.get("parent"), "title": n["title"], "intro": n["intro"], "take": n.get("take"),
+            "id": n["id"], "parent": n.get("parent"), "part": n.get("part"), "title": n["title"], "intro": n["intro"], "take": n.get("take"),
             "frame": n.get("frame"), "steps": n["steps"], "state": snap,
             "absent": [i for i in all_ids if i not in visible] + ["@" + t for t, h in homes.items() if h is None],
             "homes": {t: h for t, h in homes.items() if h},
