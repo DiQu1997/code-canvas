@@ -3,36 +3,33 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>数据结构的 3D 道具 · 示范</title>
+<title>道具工具箱 · 示范</title>
 <style>
   :root { --ink: #1b1f27; --mute: #6b6558; --line: #e3d9c6; --panel: #fffdf8; }
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; }
-  body { display: grid; grid-template-rows: auto 1fr auto; background: #f4ecdd; color: var(--ink); font: 15px/1.55 -apple-system, "PingFang SC", "Helvetica Neue", sans-serif; }
-  header { padding: 12px 18px 4px; }
-  header b { font-size: 20px; } header span { margin-left: 10px; color: var(--mute); }
+  body { display: grid; grid-template-rows: auto auto 1fr auto; background: #f4ecdd; color: var(--ink); font: 15px/1.55 -apple-system, "PingFang SC", "Helvetica Neue", sans-serif; }
+  header { padding: 12px 18px 2px; }
+  header b { font-size: 20px; } header span { margin-left: 10px; color: var(--mute); font-size: 14px; }
+  #tabs { display: flex; gap: 7px; padding: 8px 14px 10px; overflow-x: auto; }
+  #tabs button { flex: none; font: inherit; padding: 6px 14px; color: var(--ink); background: var(--panel); border: 1.5px solid var(--line); border-radius: 999px; cursor: pointer; white-space: nowrap; }
+  #tabs button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
   #stage { position: relative; min-height: 0; }
   #gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
-  #bar { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; padding: 10px 14px 14px; border-top: 1.5px solid var(--line); background: var(--panel); }
-  .ctl h3 { margin: 0 0 2px; font-size: 15px; } .ctl h3 small { font-weight: 400; color: var(--mute); margin-left: 6px; }
-  .ctl p { margin: 0 0 6px; font-size: 13px; color: var(--mute); }
-  .ctl button { font: inherit; font-weight: 600; padding: 6px 14px; margin-right: 6px; color: #fff; background: var(--ink); border: 0; border-radius: 9px; cursor: pointer; }
-  .ctl button.out { background: #e8590c; }
-  .ctl .say { margin: 7px 0 0; min-height: 2.9em; font-size: 13.5px; color: var(--ink); }
-  @media (max-width: 760px) { #bar { grid-template-columns: 1fr; } .ctl .say { min-height: 0; } }
+  #bar { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 18px; padding: 12px 18px 14px; border-top: 1.5px solid var(--line); background: var(--panel); }
+  #what b { font-size: 17px; } #what .kind { margin-left: 8px; padding: 1px 9px; font-size: 12px; color: #c2410c; border: 1px solid #c2410c; border-radius: 999px; }
+  #what p { margin: 3px 0 0; font-size: 14px; } #what .when { color: var(--mute); font-size: 13px; }
+  #btns button { font: inherit; font-weight: 600; padding: 7px 15px; margin: 0 7px 6px 0; color: #fff; background: var(--ink); border: 0; border-radius: 9px; cursor: pointer; }
+  #btns button.out { background: #e8590c; }
+  #say { min-height: 3em; font-size: 14px; }
+  @media (max-width: 760px) { #bar { grid-template-columns: 1fr; gap: 8px; } #say { min-height: 0; } header span { display: block; margin: 0; } }
 </style>
 </head>
 <body>
-<header><b>数据结构的 3D 道具</b><span>形状自己说明规则：不用读字，看它怎么动就知道是什么。拖动可以转视角，滚轮缩放。</span></header>
+<header><b>道具工具箱</b><span>讲规矩的用实物，讲关系的平铺加箭头，讲数量的用条。拖动转视角，滚轮缩放。</span></header>
+<div id="tabs"></div>
 <div id="stage"><canvas id="gl"></canvas></div>
-<div id="bar">
-  <div class="ctl"><h3>队列 Queue<small>传送带：一头进，另一头出</small></h3><p>中间插不了队，所以先来的先走。</p>
-    <button id="q-in">入队</button><button id="q-out" class="out">出队</button><div class="say" id="q-say"></div></div>
-  <div class="ctl"><h3>栈 Stack<small>弹簧托盘筒：只有顶上开口</small></h3><p>后放的压在上面，所以后来的先走。例子是函数调用。</p>
-    <button id="s-push">压入</button><button id="s-pop" class="out">弹出</button><div class="say" id="s-say"></div></div>
-  <div class="ctl"><h3>Map<small>对照表：键 → 值，平铺开</small></h3><p>谁对着谁直接用箭头画出来；同一个键再存一次，只换箭头那头的值。</p>
-    <button id="m-put">存一个</button><button id="m-get" class="out">取一个</button><div class="say" id="m-say"></div></div>
-</div>
+<div id="bar"><div id="what"></div><div><div id="btns"></div><div id="say"></div></div></div>
 <script>__JS__</script>
 </body>
 </html>
