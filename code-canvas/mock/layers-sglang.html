@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SGLang · 分层脚本</title>
+<style>
+  :root { --ink: #1b1f27; --mute: #6b6558; --line: #e3d9c6; --paper: #f6efe0; --card: #fffdf8;
+          --d0: #c2410c; --d1: #1971c2; --d2: #2f9e44; --d3: #7950f2; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.65 -apple-system, "PingFang SC", "Helvetica Neue", sans-serif; }
+  main { max-width: 780px; margin: 0 auto; padding: 28px 18px 80px; }
+  h1 { margin: 0 0 4px; font-size: 26px; }
+  .sub { margin: 0 0 18px; color: var(--mute); }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin: 0 0 18px; font-size: 13.5px; color: var(--mute); }
+  .bar button { font: inherit; padding: 4px 12px; border: 1.5px solid var(--line); border-radius: 999px; background: var(--card); color: var(--ink); cursor: pointer; }
+  .bar .lv { display: inline-flex; align-items: center; gap: 5px; }
+  .bar .lv i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+  details { border-left: 4px solid var(--c); background: var(--card); border-radius: 0 10px 10px 0; margin: 10px 0; }
+  details details { margin: 10px 0 10px 4px; }
+  summary { list-style: none; cursor: pointer; padding: 10px 14px; display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; align-items: baseline; }
+  summary::-webkit-details-marker { display: none; }
+  summary .tri { color: var(--c); font-size: 13px; transition: transform .15s; display: inline-block; }
+  details[open] > summary .tri { transform: rotate(90deg); }
+  summary b { font-size: 17px; }
+  summary .tag { margin-left: 8px; font-size: 12px; font-weight: 500; color: var(--c); border: 1px solid var(--c); border-radius: 999px; padding: 0 8px; white-space: nowrap; }
+  summary .one { grid-column: 2; color: var(--mute); font-size: 14.5px; }
+  .body { padding: 0 14px 12px 34px; }
+  .take { margin: 0 0 10px; padding: 8px 12px; background: #fbf3df; border-radius: 8px; font-size: 14.5px; }
+  .take b { color: var(--d0); }
+  ol { margin: 0 0 6px; padding-left: 22px; }
+  ol li { margin: 4px 0; }
+  .eg { color: var(--mute); }
+  .open { margin: 12px 0 2px; font-size: 13px; color: var(--mute); letter-spacing: .03em; }
+  .more { margin: 8px 0 0; font-size: 13.5px; color: var(--mute); }
+  .more a { color: var(--d1); }
+  .hyp { font-size: 12px; color: #9a6700; border: 1px solid #d4a72c; border-radius: 4px; padding: 0 4px; margin-left: 4px; white-space: nowrap; }
+  footer { margin-top: 26px; padding-top: 12px; border-top: 1.5px dashed var(--line); font-size: 13.5px; color: var(--mute); }
+  @media (max-width: 560px) { .body { padding-left: 18px; } summary b { font-size: 16px; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>SGLang · 分层脚本</h1>
+  <p class="sub">最上面一层最宏观、话最少。想知道哪一块里面是什么，点开它；再想深入，再点开。</p>
+  <div class="bar">
+    <button id="all">全部展开</button><button id="none">全部收起</button>
+    <span class="lv"><i style="background:var(--d0)"></i>顶层</span>
+    <span class="lv"><i style="background:var(--d1)"></i>一块</span>
+    <span class="lv"><i style="background:var(--d2)"></i>一组</span>
+    <span class="lv"><i style="background:var(--d3)"></i>一个模块</span>
+    <span id="count"></span>
+  </div>
+  <div id="root"></div>
+  <footer>
+    全程用同一组例子：先问 A「…The capital of France is」（10 个 token），A 返回后同时问 B（Japan）和 C（Italy），它们的前 8 个 token 和 A 相同。
+    每条出 8 个 token、KV 池只有 32 个槽，是为了演示方便定的小数字<span class="hyp">假设</span>。<br>
+    这一页的句子是从已经逐句核对过源码的 3D 讲解里压缩出来的；压缩后的这一版还没有单独核对过。
+  </footer>
+</main>
+<script>
+// 脚本本身：一棵树。每个节点 = 名字 + 一句话 + 几步（越往上越少、越粗）+ 可以点开的下一层。
+// deep = 3D 页面里这个零件的逐步演示有多少步（最底下那一层，已经做好）。
+const H = '<span class="hyp">假设</span>';
+const TREE = {
+  name: 'SGLang', one: '一个大模型推理引擎：你交一段提示，它在 GPU 上一个 token 一个 token 地生成文字。',
+  take: ['三个进程围成一圈', '调度器一轮一轮地排，不等 GPU', '算过的东西留在显存里，后来的请求直接用'],
+  steps: [
+    '你调 generate(提示)。<b>你的进程</b>把文字切成 token，交给 Scheduler。',
+    '<b>Scheduler</b> 是一个转个不停的循环。每转一轮，它决定 GPU 下一步算什么。',
+    '<b>GPU</b> 每算一步，得到一个新 token；算过的中间结果留在显存里，下一步接着用。',
+    'Scheduler 把一步交给 GPU 就不等，回头去排下一步；上一步的结果晚一轮才看。',
+    '出够了，token 送到 <b>Detokenizer</b> 变回文字，再送回你的进程，generate 返回。',
+    '下一条请求的开头如果和之前的一样，那一段不用重算。',
+  ],
+  kids: [
+    { name: '你的进程', one: '接你的调用，把文字变成 token 交出去，然后等结果回来。',
+      steps: [
+        '调 generate：给这条请求开一张"等待单"，上面挂一个铃。',
+        '分词器把提示切成 token 编号。<span class="eg">例：A 的提示切成 10 个。</span>',
+        '把编号推进管道交给 Scheduler，自己挂起等铃。',
+        '文字从另一根管道回来，铃响，generate 返回。',
+      ],
+      kids: [
+        { name: 'Engine', one: '外壳。你写下 Engine(...) 的那一刻，它把整套东西开起来。',
+          steps: [
+            '起 Scheduler、Detokenizer 两个进程，用三根单向管道连成一圈：你的进程 → Scheduler → Detokenizer → 你的进程。',
+            'Scheduler 开机时把权重读进 GPU，建好放 K/V 的池子、几张表和一棵空的前缀树。',
+            'Scheduler 报告就绪，Engine() 才返回。',
+          ], more: '逐步看：3D 页面的"开机"一课，19 步。' },
+        { name: 'TokenizerManager', one: '管分词、管等待单、管收回包。',
+          steps: [
+            '分词：文字 → token 编号。',
+            '等待单：每条请求一张，结果回来就摇上面的铃。',
+            '一个常驻的收包任务守在回文本的管口。',
+          ], more: '逐步看：3D 页面的"第一个请求"一课前 5 步。' },
+      ] },
+    { name: 'Scheduler', one: '一个循环。每一轮：收新请求 → 决定放谁进来 → 排下一步交给 GPU → 回头处理上一步的结果。',
+      steps: [
+        '<b>收</b>：把新到的请求取出来，放进等待队列。',
+        '<b>放</b>：显存够才放进来。放之前先查它的开头有没有算过，算过的可以借。',
+        '<b>排</b>：把这一轮要算的请求拼成一批，给每个新 token 找好放 K/V 的位置。',
+        '<b>发射</b>：把这一批交给 GPU，不等它算完。',
+        '<b>处理</b>：回头处理上一轮发射的那一步——记下新 token；出够了就发给 Detokenizer。',
+      ],
+      kids: [
+        { name: '调度', one: '谁先谁后：每一轮算什么、放谁进来、结果怎么收。', group: true,
+          kids: [
+            { name: '调度循环', one: '每一轮先发射下一步，再处理上一轮发射的那一步。', deep: ['loop', 26],
+              steps: [
+                '所以结果总是晚一轮才到 CPU：轮 1 发射 A 的第一步，轮 2 才拿到它的 token。',
+                '下一步要用的输入 token 不回 CPU，留在 GPU 上的一排格子里，下一步直接取。',
+                '<span class="eg">例：A 要出 8 个 token，共 8 次前向。轮 9 排之前数出"已确认 7 个 + 还在算的 1 个 = 8"，就不再发射。</span>',
+                '对照：如果每一步都等 GPU 算完再排下一步，CPU 忙的那段时间 GPU 就空着。',
+              ] },
+            { name: '准入与预算', one: '等待的请求要过一道闸：它要的比池子里剩的少，才放行。', deep: ['admit', 26],
+              steps: [
+                '要价 = 还要新算的 token + 最多还会输出的 + 一点余量。',
+                '余额 = 空槽 + 前缀树里可以腾出来的 − 已经替别人留的。',
+                '<span class="eg">例：A 要价 19，余额 32，放行。B、C 一起来：B 要价 11、余额 24；C 的余额要先扣掉替 B 留的 11，剩 13，也放行。</span>',
+                '这本账只在挑请求时用，用完就丢。放进来之后槽不够，靠后面每一轮的检查去腾。',
+                `对照：池子只有 24 个槽时，C 被拒，要等。${H}`,
+              ] },
+            { name: '批', one: '放行的几条请求拼成一批：每个字段一排数组，第 i 项属于第 i 条。', deep: ['batch', 26],
+              steps: [
+                '只把要新算的 token 送去算。<span class="eg">例：B、C 各 10 个 token，借来的前 8 个不送，各送 2 个，共 4 个。</span>',
+                '发射之后同一个批接着用，但数组换新的、不在原地改——上一步的前向可能还在读旧的。',
+              ] },
+            { name: '结果处理', one: '处理上一轮发射的那一步：等结果拷回 CPU → 记下新 token → 结束没有 → 发不发。', deep: ['result', 26],
+              steps: [
+                '请求的第一步处理完，它的提示就登记进前缀树，后来的请求可以借。',
+                '结束时先把 token 发给 Detokenizer，再释放：输出也登记进树、解锁、把表里那一行还回去。',
+                '<span class="eg">例：A 的第 8 个 token 到手就按长度结束。这第 8 个没再送进模型算，所以没有 K/V；A 一共占 17 个槽。</span>',
+              ] },
+          ] },
+        { name: '记忆', one: '算过的东西放在哪、谁能借、不够了删谁。', group: true,
+          kids: [
+            { name: '前缀树', one: '一棵树，按 token 序列记着"哪一段已经算过、K/V 放在哪些槽"。', deep: ['radix', 26],
+              steps: [
+                '新请求先拿自己的 token 去树里比，开头相同的那一段直接借槽，不重算。',
+                '<span class="eg">例：B 和 A 的前 8 个 token 相同，命中 8，只用新算 2 个。</span>',
+                '节点只能整段借。A 的节点有 10 个 token，B 只对上前 8 个，就把节点在第 8 个处劈成两段；K/V 一个都不搬。',
+                '至少留一个 token 现算——全借走就没有东西可以用来算下一个词了。',
+              ] },
+            { name: '锁与逐出', one: '树里的 token 占着显存：正在用的不能删，不够时删最久没用的。', deep: ['lru', 26],
+              steps: [
+                '正在跑的请求给自己用到的那一段上锁。锁是计数：几条请求在用，计数就是几。',
+                '显存不够时，从没上锁的叶子里挑最久没用的删，够用就停。',
+                '<span class="eg">例：轮 17 要 2 个槽、只剩 1 个，删掉 A 的 7 个输出（那时没人锁它），腾出 7 个槽。</span>',
+              ] },
+            { name: 'KV 池与分配器', one: '两张表：KV 池里一个 token 占一个"槽"；另一张表一条请求一行，记着每个位置的槽号。', deep: ['kv', 26],
+              steps: [
+                '读一个 token 的 K/V 要查两级：先按"哪一行、第几个位置"查到槽号，再拿槽号去池子里取。',
+                '借前缀就是抄槽号。<span class="eg">例：B、C 两行的前 8 个位置都写着槽 1–8，指向同一份 K/V，不复制。</span>',
+                '请求结束只还行、不还槽：槽留在前缀树里等别人借，不够时才靠逐出收回。',
+              ] },
+          ] },
+        { name: '模型', one: '一步前向怎么跑。', group: true,
+          kids: [
+            { name: '模型执行', one: '把排好的一批变成一次 GPU 前向，取出每条请求的下一个 token。', deep: ['worker', 26],
+              steps: [
+                '两种前向：prefill 把提示里没算过的 token 一次算完；decode 每条只算 1 个新 token。',
+                '开机时把一连串 GPU 操作录成"图"，之后整串回放，省掉逐个下指令。',
+                '结果留在 GPU 上给下一步当输入，另拷一份回 CPU。',
+              ] },
+            { name: 'Qwen3 的一层', one: '一个 token 过一层：先把自己的 k、v 写进槽，再按表读出前面所有 token 的 K/V 做注意力。', deep: ['qwen3', 25],
+              steps: [
+                '<span class="eg">例：B 的第 11 个 token 要读 11 个槽——前 8 个是 A 当初写的，中间 2 个是 B 自己写的，最后 1 个刚写。</span>',
+                '28 层都这样，每层有自己的一份 KV 池，用同一套槽号。',
+              ] },
+            { name: '采样', one: '从模型给每个词打的分里挑出下一个 token。本演示直接挑分数最高的。' },
+          ] },
+      ] },
+    { name: 'GPU 显存', one: '不是进程，是放东西的地方：模型权重、算过的 K/V、几张小表。',
+      steps: [
+        '<b>权重</b>：开机时从磁盘读进来，之后只读。',
+        '<b>KV 池</b>：每个算过的 token 在每一层留下一份 K、V。存下来，后面的 token 直接读，不用把前面的重算一遍。',
+        '<b>请求表</b>：一条请求一行，记着它每个位置的 K/V 在哪个槽。',
+        '<b>中转格子</b>：放每条请求上一步算出的 token，下一步直接从这里取输入。',
+        '<b>录好的图</b>：开机时录下的一串串 GPU 操作，前向时整串回放。',
+      ] },
+    { name: 'Detokenizer', one: '把 token 编号变回文字，送回你的进程。', deep: ['detok', 26],
+      steps: [
+        '收到 Scheduler 发来的一包 token 编号。',
+        '新 token 不单独解：接在上一段后面一起解，再减掉上一段的文字，剩下的就是新文字。',
+        '一个字被拆成两个 token 时先不交，等下一个 token 到了一起解。<span class="eg">例：A 输出里的 ✨ 就是这样。</span>',
+        '文字推回你的进程。',
+      ] },
+  ],
+};
+
+const COLORS = ['--d0', '--d1', '--d2', '--d3'];
+const LEVEL = ['顶层', '一块', '一组', '模块'];
+let nSteps = 0, nNodes = 0;
+function node(n, depth) {
+  const d = depth < 2 ? depth : n.group ? 2 : 3;   // 顶层、块；再往下是组（只有 Scheduler 有）或模块
+  nNodes++; nSteps += (n.steps || []).length;
+  const kids = (n.kids || []).map((k) => node(k, depth + 1)).join('');
+  const tag = d === 0 ? '' : `<span class="tag">${LEVEL[d]}${(n.kids || []).length ? ' · ' + n.kids.length + ' 个可以点开' : ''}</span>`;
+  return `<details style="--c:var(${COLORS[d]})"${depth === 0 ? ' open' : ''}>
+    <summary><span class="tri">▶</span><span><b>${n.name}</b>${tag}</span><span class="one">${n.one}</span></summary>
+    <div class="body">
+      ${n.take ? `<p class="take"><b>要带走的三件事</b>：${n.take.map((t, i) => '①②③'[i] + ' ' + t).join('　')}</p>` : ''}
+      ${n.steps ? `<ol>${n.steps.map((s) => `<li>${s}</li>`).join('')}</ol>` : ''}
+      ${kids ? `<div class="open">${depth === 0 ? '这四块，哪一块都可以点开' : '里面是'}</div>${kids}` : ''}
+      ${n.deep ? `<p class="more">再往下：<a href="3d-sglang.html">3D 页面</a>里点进"${n.name}"，${n.deep[1]} 步逐步演示，每步对着一段真实代码。</p>` : ''}
+      ${n.more ? `<p class="more">${n.more}</p>` : ''}
+    </div></details>`;
+}
+document.getElementById('root').innerHTML = node(TREE, 0);
+document.getElementById('count').textContent = `顶层 ${TREE.steps.length} 句；整棵树 ${nNodes} 个节点、${nSteps} 句`;
+const setAll = (open) => document.querySelectorAll('details').forEach((el, i) => { el.open = open || i === 0; });
+document.getElementById('all').onclick = () => setAll(true);
+document.getElementById('none').onclick = () => setAll(false);
+</script>
+</body>
+</html>
