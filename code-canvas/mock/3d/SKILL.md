@@ -168,6 +168,6 @@ walk 的截图：`outer/so-<课号>-<步>.png`（课号从 0 数，0 = 全景导
 - `references/briefs.md`（12 份任务书模板 + 占位符表）、`references/scene-format.md`（scene.json、模型文件、build 关卡、引擎能力）、
   `references/story-template.md`（story.md 九节 + 第 10 节统一口径的起手条目）
 - 引擎：`stage.js`、`kit.js`、`page.html`、`slab.js`、`build.py`、`try.py`、`preview.js`、`try_shot.cjs`；工具：`tools/`
-- 道具工具箱 `props.js`（物件、队列、栈、格子表、对照表、箭头、树、账条；示范页 `../3d-ds.html`，源码 `../3d-ds/`）：画数据结构用的现成道具，
+- 道具工具箱 `props.js`（item、queue、stack、array、map、pointer、tree、capacity，名字都用 CS 术语；示范页 `../3d-ds.html`，源码 `../3d-ds/`）：画数据结构用的现成道具，
   **还没有接进零件模型**——现有三个项目的场景仍是各自手画的。讲规矩的用实物，讲关系的平铺加箭头，讲数量的用条。
 - 项目：`projects/<项目>/{story.md, scene.json, models/}`，以及不进 git 的 `.src/`（源码）、`.review/`（截图、报告、复算脚本）、`.try/`

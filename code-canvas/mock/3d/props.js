@@ -1,10 +1,14 @@
 // 道具工具箱：画数据结构用的一套现成道具，所有场景用同一套，同一样东西到处长得一样。
+// 名字都用 CS 的通用术语，函数名就是术语本身。
 //
-// 选哪种画法，看这一步要讲什么：
-//   讲规矩（只能这样拿）  → 用形状管住动作的实物：queue 传送带、stack 弹簧托盘筒
-//   讲关系（谁对着谁）    → 平铺开、用线直接连：grid 格子表、mapboard 对照表、arrow 箭头、tree 树
-//   讲数量（还剩多少）    → gauge 账条
-//   在它们之间走的东西    → item 物件：同一个物件从一个道具走到另一个道具，始终是同一个 3D 对象
+//   讲规矩（只能这样存取）   queue  Queue：先进先出，画成传送带
+//                           stack  Stack：后进先出，画成弹簧托盘筒
+//   讲关系（谁对着谁）       array    Array / 2D Array：按下标直接存取的一排或一片格子
+//                           map      Map（Dictionary）：一行行 key → value
+//                           pointer  Pointer / Reference：一处记着"另一样东西在哪"，画成一根箭头；两根可以指向同一样东西（共用）
+//                           tree     Tree：节点加连线；能长孩子、把一个节点从中间劈开（前缀树的 split）、摘叶子
+//   讲数量（还剩多少）       capacity  Capacity：used / reserved / free 按比例分段的一根条，fits(n) 演"n 放不放得下"
+//   在它们之间走的东西       item     Item：同一个元素从一个道具走到另一个道具，始终是同一个 3D 对象
 //
 // 每个道具是一个函数 (K, opts) => { group, footprint: [宽, 深], …操作 }，K 是工具箱 kit.js。
 // 操作都返回 Promise，动画放完才算完，所以可以一个接一个地 await。道具的原点在脚印中心，底面在 y = 0。
@@ -44,7 +48,7 @@ function localOf(K, parent, a) {
   return parent.worldToLocal(v);
 }
 
-// ───────────────────────── 物件 ─────────────────────────
+// ───────────────────────── Item ─────────────────────────
 // 在道具之间走的东西：一条请求、一个 token、一条消息。kind: 'crate' 货箱（默认）/ 'tile' 扁的小牌（放进格子里的数）。
 // 返回的就是一个 3D 对象，名字和颜色在 userData 里。
 export function item(K, { label, color = '#dee2e6', kind = 'crate' }) {
@@ -55,7 +59,7 @@ export function item(K, { label, color = '#dee2e6', kind = 'crate' }) {
   return g;
 }
 
-// ───────────────────────── 队列：传送带 ─────────────────────────
+// ───────────────────────── Queue：传送带 ─────────────────────────
 // 滚筒往出口那头略微倾斜：东西自己往前滚，到挡板前停下排成一排。两头开口，中间插不进去，所以先进先出。
 export function queue(K, { slots = 6 } = {}) {
   const T = K.THREE, group = new T.Group(), belt = new T.Group();
@@ -108,7 +112,7 @@ export function queue(K, { slots = 6 } = {}) {
   return api;
 }
 
-// ───────────────────────── 栈：弹簧托盘筒 ─────────────────────────
+// ───────────────────────── Stack：弹簧托盘筒 ─────────────────────────
 // 食堂的取盘机：只有顶上开口，底下一根弹簧托着。放进去整摞沉一格，拿走最上面的整摞弹回一格；想拿下面的，上面的得先拿走。
 export function stack(K, { cap = 7 } = {}) {
   const T = K.THREE, group = new T.Group();
@@ -165,10 +169,10 @@ export function stack(K, { cap = 7 } = {}) {
   return api;
 }
 
-// ───────────────────────── 格子表 ─────────────────────────
+// ───────────────────────── Array / 2D Array ─────────────────────────
 // 一片编了号的格子：按"第几行、第几列"直接伸手，不用挨个数。一行的就是数组，多行的就是表。
 // rowLabels / colLabels：印在左边 / 上边的名字（不给就印 0、1、2…）；cols 太多时可以关掉列号（colLabels: false）。
-export function grid(K, { rows = 1, cols = 8, cell = 0.86, rowLabels, colLabels, title } = {}) {
+export function array(K, { rows = 1, cols = 8, cell = 0.86, rowLabels, colLabels, title } = {}) {
   const T = K.THREE, group = new T.Group();
   const LW = rowLabels === false ? 0 : 0.9, TH = colLabels === false ? 0 : 0.62, PAD = 0.2, Y = 0.14;
   const W = cols * cell + LW + PAD * 2, D = rows * cell + TH + PAD * 2 + (title ? 0.55 : 0);
@@ -189,7 +193,7 @@ export function grid(K, { rows = 1, cols = 8, cell = 0.86, rowLabels, colLabels,
     group, footprint: [W, D], rows, cols,
     at, get: (r, c) => held[key(r, c)] || null,
     // 这一格的位置，给箭头当起点 / 终点用（世界坐标）
-    spot(r, c) { group.updateWorldMatrix(true, false); const [x, y, z] = at(r, c); return group.localToWorld(new T.Vector3(x, y + 0.2, z)); },
+    spot(r, c) { group.updateWorldMatrix(true, false); const [x, y, z] = at(r, c); return group.localToWorld(new T.Vector3(x, y + 0.2, z + cell * 0.36)); }, // 落在这一格靠前的边上，不盖住格里的字
     // 把一个物件放进这一格（从哪来都行）
     async put(r, c, it, opt) { held[key(r, c)] = it; await carry(K, it, group, at(r, c), opt); },
     // 在这一格写一个数：落下一块小牌；格里原来有东西就先拿走
@@ -217,9 +221,9 @@ export function grid(K, { rows = 1, cols = 8, cell = 0.86, rowLabels, colLabels,
   return api;
 }
 
-// ───────────────────────── 对照表（Map）─────────────────────────
+// ───────────────────────── Map（Dictionary）─────────────────────────
 // 平铺的一行行"键 → 值"。存 = 多一行；同一个键再存 = 只换箭头那头的值；取 = 一粒光点顺着箭头从键走到值。
-export function mapboard(K, { rows = 6, keyName = '键', valName = '值' } = {}) {
+export function map(K, { rows = 6, keyName = 'key', valName = 'value' } = {}) {
   const T = K.THREE, group = new T.Group();
   const RH = 0.8, W = 6.2, D = rows * RH + 1.0, KX = -1.95, VX = 2.0, A0 = -1.1, A1 = 1.2, Y = 0.14;
   group.add(K.box(W, Y, D, '#e9ecef', 0.12));
@@ -299,10 +303,10 @@ export function mapboard(K, { rows = 6, keyName = '键', valName = '值' } = {})
   return api;
 }
 
-// ───────────────────────── 箭头 ─────────────────────────
+// ───────────────────────── Pointer / Reference ─────────────────────────
 // 从一样东西指向另一样：一道拱起来的线加一个箭头。两根箭头可以指向同一样东西——"两处共用同一份"就这么画。
 // from / to：一个 3D 对象或一个世界坐标；parent：箭头挂在哪（通常是整个场景那一层）。
-export function arrow(K, { parent, from, to, color = '#495057', lift = 1.1 }) {
+export function pointer(K, { parent, from, to, color = '#495057', lift = 1.1 }) {
   const T = K.THREE, group = new T.Group(), mat = new T.MeshLambertMaterial({ color });
   parent.add(group);
   const a = localOf(K, parent, from), b = localOf(K, parent, to);
@@ -343,7 +347,7 @@ export function arrow(K, { parent, from, to, color = '#495057', lift = 1.1 }) {
   return api;
 }
 
-// ───────────────────────── 树 ─────────────────────────
+// ───────────────────────── Tree ─────────────────────────
 // 节点加连线，从左往右长：根在左，孩子在右边上下排开。能长出孩子、能把一个节点从中间劈成两段、能摘掉叶子；
 // 每次变动整棵树自己重新排开。节点上印的字由你定（一段 token、一个范围、一个名字）。
 export function tree(K, { dx = 2.5, dz = 1.0, rootLabel = '根' } = {}) {
@@ -435,11 +439,11 @@ export function tree(K, { dx = 2.5, dz = 1.0, rootLabel = '根' } = {}) {
   return api;
 }
 
-// ───────────────────────── 账条 ─────────────────────────
+// ───────────────────────── Capacity ─────────────────────────
 // 一根按比例分段的条：每段是一笔账（已用、预留…），剩下露出底槽的那一截就是空的。
 // fits(n)：拿一块长度为 n 的东西往空的那一截里放——放得下就落进去，放不下就支在外面弹回来。"够不够"不用算，看得见。
 // segs: [{ key, label, color }]，从左到右；total：整根条代表多少。
-export function gauge(K, { total, segs, width = 9, freeLabel = '空' }) {
+export function capacity(K, { total, segs, width = 9, freeLabel = 'free' }) {
   const T = K.THREE, group = new T.Group(), u = width / total, Y = 0.14, H = 0.34, DZ = 0.9;
   group.add(K.box(width + 0.5, Y, DZ + 1.5, '#e9ecef', 0.12));
   group.add(K.at(K.box(width, 0.04, DZ, '#f8f9fa', 0.05, { edges: false }), 0, Y, -0.25)); // 底槽：露出来的就是空的

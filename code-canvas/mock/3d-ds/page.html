@@ -17,7 +17,7 @@
   #stage { position: relative; min-height: 0; }
   #gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
   #bar { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 18px; padding: 12px 18px 14px; border-top: 1.5px solid var(--line); background: var(--panel); }
-  #what b { font-size: 17px; } #what .kind { margin-left: 8px; padding: 1px 9px; font-size: 12px; color: #c2410c; border: 1px solid #c2410c; border-radius: 999px; }
+  #what b { font-size: 17px; } #what .zh { margin-left: 8px; color: var(--mute); font-size: 14px; } #what .kind { margin-left: 8px; padding: 1px 9px; font-size: 12px; color: #c2410c; border: 1px solid #c2410c; border-radius: 999px; }
   #what p { margin: 3px 0 0; font-size: 14px; } #what .when { color: var(--mute); font-size: 13px; }
   #btns button { font: inherit; font-weight: 600; padding: 7px 15px; margin: 0 7px 6px 0; color: #fff; background: var(--ink); border: 0; border-radius: 9px; cursor: pointer; }
   #btns button.out { background: #e8590c; }
@@ -26,7 +26,7 @@
 </style>
 </head>
 <body>
-<header><b>道具工具箱</b><span>讲规矩的用实物，讲关系的平铺加箭头，讲数量的用条。拖动转视角，滚轮缩放。</span></header>
+<header><b>道具工具箱</b><span>Queue · Stack · Array · Map · Pointer · Tree · Capacity · Item。拖动转视角，滚轮缩放。</span></header>
 <div id="tabs"></div>
 <div id="stage"><canvas id="gl"></canvas></div>
 <div id="bar"><div id="what"></div><div><div id="btns"></div><div id="say"></div></div></div>
