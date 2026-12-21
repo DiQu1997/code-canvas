@@ -408,6 +408,31 @@
   /* 逐段带读（step.read）：范围外变暗、当前段高亮、讲解卡贴在这段代码右侧 */
   .ln.rd-out { opacity: .22; }
   .ln.rd-cur { background: rgba(212,167,44,.16); box-shadow: inset 3px 0 #d4a72c; }
+  /* 情境推演：执行中的行 + 指针 ▶ + 行尾内联值 */
+  .ln.sc-cur { background: rgba(130,80,223,.10); box-shadow: inset 3px 0 #8250df; }
+  .ln.sc-ptr .no { color: #8250df; font-weight: 700; }
+  .ln.sc-ptr .no::before { content: '▶'; font-size: 9px; margin-right: 2px; }
+  .sc-val { margin-left: 18px; font-size: 11px; color: #8250df; background: #fbefff; border-radius: 4px; padding: 1px 6px; }
+  #walk.scn { border-left-color: #8250df; }
+  #walk .wk-br { font-size: 12.5px; background: #fbefff; border-radius: 7px; padding: 5px 10px; margin: 6px 0; }
+  #walk .wk-br b { display: block; font-size: 11px; color: #8250df; }
+  .sc-vars { width: 100%; border-collapse: collapse; font-size: 12px; margin: 8px 0 4px; }
+  .sc-vars td { border-top: 1px solid #eaeef2; padding: 3px 6px; vertical-align: top; }
+  .sc-vars td:first-child { font-family: ui-monospace, Menlo, monospace; color: #57606a; white-space: nowrap; }
+  .sc-vars tr.hot td { background: #fbefff; color: #1f2328; font-weight: 600; }
+  #scn-tabs { display: flex; gap: 6px; margin-bottom: 7px; overflow-x: auto; scrollbar-width: none; }
+  #scn-tabs::-webkit-scrollbar { display: none; }
+  .scn-tab { flex: none; white-space: nowrap; font-size: 11px; border: 1px solid #d0d7de; border-radius: 999px; padding: 2px 9px; cursor: pointer; color: #57606a; background: #fff; }
+  .scn-tab.on { background: #8250df; border-color: #8250df; color: #fff; }
+  .schip.sc-chip { color: #8250df; border-color: #8250df; }
+  .ms-tick { border-radius: 10px; margin: 0 0 12px; }
+  .ms-tick.cur { box-shadow: 0 0 0 2px #8250df; }
+  .ms-th { font-size: 12px; color: #8250df; font-weight: 600; margin: 0 2px 4px; }
+  .ms-vals { display: flex; flex-wrap: wrap; gap: 5px; margin: 6px 0; }
+  .ms-vals span { font: 11.5px ui-monospace, Menlo, monospace; color: #8250df; background: #fbefff; border-radius: 4px; padding: 1px 6px; }
+  .ms-br { margin-top: 6px; font-size: 12.5px; color: #57606a; }
+  .ms-br b { color: #8250df; }
+  .vref.box { border-bottom-style: dashed; border-bottom-color: #8c959f; }
   #walk { position: absolute; z-index: 9; width: 400px; background: #ffffff; border: 1px solid #d0d7de;
     border-left: 3px solid #d4a72c; border-radius: 10px; box-shadow: 0 6px 24px rgba(31,35,40,.14);
     padding: 11px 14px 9px; font-size: 13.5px; line-height: 1.8; color: #1f2328; user-select: text; }
@@ -418,6 +443,7 @@
   #walk .wk-q { background: #fff8c5; } #walk .wk-a { background: #dafbe1; margin: 8px 0 6px; }
   #walk .wk-k { background: #f6f8fa; margin-bottom: 6px; }
   #walk .wk-q b, #walk .wk-a b, #walk .wk-k b { display: block; font-size: 11px; color: #57606a; margin-bottom: 1px; }
+  #walk .wk-q .wk-crux { margin-top: 6px; }
   #walk code, .ms-walk code { font: 12px ui-monospace, Menlo, Consolas, monospace; background: #eef1f4;
     border-radius: 4px; padding: 0 4px; }
   #walk .wk-nav { font-size: 10.5px; color: #8c959f; text-align: right; margin-top: 4px; }
@@ -568,8 +594,14 @@
   }
 
   /* ---- 移动端卡片流：同一份数据的另一种投影——步进驱动的垂直流 ---- */
-  #mstream { position: fixed; inset: 0; overflow-y: auto; -webkit-overflow-scrolling: touch;
-    background: #f6f8fa; z-index: 5; padding: 104px 10px 160px; }
+  /* 滚动区夹在顶栏与底栏之间：内容不从浮动件后面穿过 */
+  #mstream { position: fixed; top: 100px; left: 0; right: 0; bottom: 80px; overflow-y: auto;
+    -webkit-overflow-scrolling: touch; background: #f6f8fa; z-index: 5; padding: 2px 10px 16px; }
+  #spos { display: none; }
+  /* 卡片流底栏只剩一行导航：◀ 进度 ▶ 2D——点点在手机上又小又挤，换成「k / n」 */
+  body.mstream #bar { flex-wrap: nowrap; }
+  body.mstream #dots { display: none; }
+  body.mstream #spos { display: block; flex: 1; text-align: center; font-size: 13px; color: #57606a; }
   #mstream[hidden] { display: none; }
   body.mstream #vp { display: none; }
   /* 卡片流里右侧浮动按钮会竖着叠住代码：只留问画布 + 总览，横排在顶栏下 */
@@ -582,7 +614,6 @@
   #mstream .card .body { overflow-x: auto; }
   #mstream .note { position: static !important; width: auto !important; max-width: none;
     display: block; margin: -6px 0 12px; }
-  #mstream .ms-head { font-size: 13px; color: #57606a; line-height: 1.65; margin: 2px 2px 12px; }
   #mstream .ms-sect { font-size: 13px; font-weight: 600; color: #1f2328; margin: 14px 2px 8px;
     padding-left: 8px; border-left: 3px solid var(--sc, #8c959f); }
   #mstream .ms-sect .ms-ord { display: inline-block; min-width: 18px; height: 18px;
@@ -592,7 +623,12 @@
     border: 1px solid #d0d7de; border-radius: 8px; padding: 7px 10px; margin: 0 0 8px;
     cursor: pointer; }
   #mstream .ms-wire b { color: #1f2328; font-weight: 600; }
-  #mode-btn { position: fixed; right: 12px; bottom: 108px; z-index: 30; font-size: 11px;
+  body.mstream #mode-btn { position: static; flex: none; }
+  #mstream #stext { margin: 0 0 12px; padding: 10px 12px; background: #fff; border: 1px solid #d0d7de;
+    border-radius: 10px; }
+  #mstream #stitle { white-space: normal; font-size: 14px; }
+  #mstream #scap { max-height: none; font-size: 13px; }
+  #mode-btn { position: fixed; right: 12px; top: 18px; z-index: 30; font-size: 11px;
     color: #57606a; background: rgba(255,255,255,.92); border: 1px solid #d0d7de;
     border-radius: 999px; padding: 5px 12px; }
   #mode-btn[hidden] { display: none; }
@@ -679,9 +715,9 @@
 
 <div id="bar">
   <button class="navbtn" id="prev">◀</button>
-  <div id="dots"></div>
+  <div id="dots"></div><span id="spos"></span>
   <button class="navbtn" id="next">▶</button>
-  <div id="stext"><div id="spreview" hidden></div><div id="stitle"></div><div id="scap"></div>
+  <div id="stext"><div id="scn-tabs" hidden></div><div id="spreview" hidden></div><div id="stitle"></div><div id="scap"></div>
     <div id="sdetail" hidden></div>
     <span id="sdetail-btn" hidden>详解 ▾</span><span id="sbadges"></span><span id="dive-btn" hidden>→ 深潜这条</span>
   </div>
@@ -718,7 +754,11 @@ if (!DATA) {
 const KW = {
   py: 'def return if elif else for while in is not None True False and or with try except finally continue break class import from as lambda yield raise pass global nonlocal assert del await async',
   js: 'function return if else for while const let var new class import from export try catch finally throw await async of in typeof instanceof null undefined true false break continue switch case default do yield delete void this super extends static get set',
+  c: 'if else for while do switch case default break continue return goto try catch finally throw throws new delete class struct enum union namespace using template typename virtual override final static const constexpr inline explicit friend operator mutable volatile extern typedef sizeof auto void bool char short int long float double unsigned signed true false null nullptr this super public private protected package import interface extends implements func chan defer var def trait fn let mut impl pub crate unsafe dyn async await yield',   // 只收很少当普通名字用的词：map / type / range / match 这类不收
 };
+for (const k in KW) KW[k] = new Set(KW[k].split(' '));
+const HASH_LANG = new Set(['py', 'sh', 'bash', 'zsh', 'rb', 'yaml', 'yml', 'toml', 'r', 'pl', 'cmake']);
+const JS_LANG = new Set(['js', 'jsx', 'ts', 'tsx', 'mjs', 'cjs', 'json']);
 function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 /* 证据徽标：fact（缺省）不标；infer / unknown 显式标出，悬停看依据缺口 */
 function evBadge(x) {
@@ -743,10 +783,12 @@ function md(src) {
   while (i < lines.length) {
     const ln = lines[i];
     let m;
-    if ((m = ln.match(/^```/))) {                       // 围栏代码
+    if ((m = ln.match(/^```\s*([\w+-]*)/))) {           // 围栏代码；标了语言的做语法高亮
       flush(); const buf = []; i++;
       while (i < lines.length && !/^```/.test(lines[i])) buf.push(lines[i++]);
-      i++; out.push('<pre><code>' + buf.join('\n') + '</code></pre>'); continue;
+      const fl = fenceLang(m[1]), fst = {};
+      const unesc = x => x.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');   // 上面整体转义过，分词要原文
+      i++; out.push('<pre><code>' + (fl ? buf.map(x => highlight(unesc(x), fl, fst)) : buf).join('\n') + '</code></pre>'); continue;
     }
     if (/^\|/.test(ln) && /^\|?\s*:?-{2,}/.test(lines[i + 1] || '')) {   // 表格
       flush();
@@ -768,23 +810,54 @@ function md(src) {
   flush();
   return out.join('');
 }
-function highlight(line, lang) {
-  const kws = (KW[lang] || KW.py).split(' ');
-  const re = new RegExp(
-    '(#.*$|\\/\\/.*$)'                                     // comment
-    + '|("(?:[^"\\\\]|\\\\.)*"|\'(?:[^\'\\\\]|\\\\.)*\')'  // string
-    + '|\\b(' + kws.join('|') + ')\\b'                     // keyword
-    + '|\\b(\\d+(?:\\.\\d+)?)\\b'                          // number
-    + '|([A-Za-z_][A-Za-z0-9_]*)(?=\\()',                  // call
-    'g');
-  return esc(line).replace(re, (m, c, s, k, n, f) => {
-    if (c) return `<span class="cmt">${c}</span>`;
-    if (s) return `<span class="str">${s}</span>`;
-    if (k) return `<span class="kw">${k}</span>`;
-    if (n) return `<span class="num">${n}</span>`;
-    if (f) return `<span class="fn">${f}</span>`;
-    return m;
-  });
+/* 语法高亮：逐行分词。st 带着跨行的状态（Python 的三引号字符串、C 系的块注释），
+   所以同一段代码要按行的先后、用同一个 st 调用；单独一行可以不传。
+   # 只在 Python / shell 这类语言里是注释，// 只在 C 系里是注释（Python 的 // 是整除）。 */
+function highlight(line, lang, st = {}) {
+  lang = lang || 'py';
+  const hash = HASH_LANG.has(lang), js = JS_LANG.has(lang);
+  const kws = hash ? KW.py : js ? KW.js : KW.c;
+  const span = (cls, t) => (cls ? `<span class="${cls}">${esc(t)}</span>` : esc(t));
+  let out = '', t = line;
+  if (st.block) {                                         // 还在上一行开的块注释里
+    const k = t.indexOf('*/');
+    if (k < 0) return span('cmt', t);
+    out += span('cmt', t.slice(0, k + 2)); t = t.slice(k + 2); st.block = false;
+  }
+  if (st.triple) {                                        // 还在上一行开的三引号字符串里
+    const k = t.indexOf(st.triple);
+    if (k < 0) return span('str', t);
+    out += span('str', t.slice(0, k + 3)); t = t.slice(k + 3); st.triple = null;
+  }
+  const re = hash
+    ? /(#.*$)|([rbfuRBFU]{0,2}(?:"{3}|'{3}))|([rbfuRBFU]{0,2}"(?:[^"\\]|\\.)*"|[rbfuRBFU]{0,2}'(?:[^'\\]|\\.)*')|(\b\d[\w.]*)|([A-Za-z_][A-Za-z0-9_]*)|(\s+|.)/g
+    : js
+      ? /(\/\/.*$)|(\/\*)|("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`[^`]*`)|(\b\d[\w.]*)|([A-Za-z_$][A-Za-z0-9_$]*)|(\s+|.)/g
+      : /(\/\/.*$)|(\/\*)|("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.){0,2}')|(\b\d[\w.]*)|([A-Za-z_][A-Za-z0-9_]*)|(\s+|.)/g;
+  let m;
+  while ((m = re.exec(t))) {
+    if (m[1]) out += span('cmt', m[1]);
+    else if (m[2]) {                                      // 三引号 / 块注释的开头：找同一行里的结尾，找不到就记进 st
+      const rest = t.slice(m.index), close = hash ? m[2].slice(-3) : '*/';
+      const k = rest.indexOf(close, m[2].length);
+      if (k < 0) { out += span(hash ? 'str' : 'cmt', rest); if (hash) st.triple = close; else st.block = true; break; }
+      out += span(hash ? 'str' : 'cmt', rest.slice(0, k + close.length)); re.lastIndex = m.index + k + close.length;
+    }
+    else if (m[3]) out += span('str', m[3]);
+    else if (m[4]) out += span('num', m[4]);
+    else if (m[5]) out += span(kws.has(m[5]) ? 'kw' : t[re.lastIndex] === '(' ? 'fn' : '', m[5]);
+    else out += esc(m[0]);
+  }
+  return out;
+}
+/* 问答里围栏代码的语言标记 → 高亮用的语言；认不出的（没标、text、diff…）不高亮 */
+function fenceLang(tag) {
+  tag = (tag || '').toLowerCase();
+  if (['python', 'py'].includes(tag)) return 'py';
+  if (['javascript', 'typescript'].includes(tag) || JS_LANG.has(tag)) return 'js';
+  if (['shell'].includes(tag) || HASH_LANG.has(tag)) return 'sh';
+  if (['c', 'cc', 'h', 'cpp', 'c++', 'hpp', 'go', 'rust', 'rs', 'java', 'scala', 'kotlin', 'swift', 'cs'].includes(tag)) return 'c';
+  return null;
 }
 
 /* ================= build DOM ================= */
@@ -889,8 +962,9 @@ for (const c of DATA.cards) {
   const addSet = new Set(diff.added || []);
   const delAfter = {};
   (diff.removed || []).forEach(r => (delAfter[r.after] ||= []).push(r.code));
-  const delHtml = k => (delAfter[k] || []).map(t =>
-    `<div class="ln del"><span class="no">−</span>${esc(t)}</div>`).join('');
+  const delHtml = k => { const dst = {}; return (delAfter[k] || []).map(t =>
+    `<div class="ln del"><span class="no">−</span>${highlight(t, c.lang, dst)}</div>`).join(''); };
+  const hst = {};                 // 这张卡的代码从头到尾共用一份高亮状态（跨行的 docstring）
   const lineHtml = raw.map((t, i) => {
     // mark annotated terms with sentinels before highlighting, wrap after
     let marked = t;
@@ -898,7 +972,7 @@ for (const c of DATA.cards) {
       .filter(tm => tm.line === i + 1);
     for (const tm of terms)
       marked = marked.replace(new RegExp('\\b' + escRe(tm.token) + '\\b'), '\x01' + tm.token + '\x02');
-    let h = highlight(marked, c.lang);
+    let h = highlight(marked, c.lang, hst);
     for (const tm of terms) {
       h = h.replace('\x01', `<span class="term" data-tn="${tm._id}">`).replace('\x02', '</span>');
     }
@@ -1456,11 +1530,12 @@ function clearRead() {
   document.querySelectorAll('.ln.rd-out, .ln.rd-cur').forEach(e => e.classList.remove('rd-out', 'rd-cur'));
   walkEl.hidden = true;
 }
-function prepRead(r) {
-  const card = document.getElementById('card-' + r.card);
+/* 打开卡片并展开与这些行段重叠的块（带读与情境推演共用） */
+function openCardTo(cid, ranges) {
+  const card = document.getElementById('card-' + cid);
   card.classList.remove('collapsed', 'dim');
   const ch = card.querySelector('.chev'); if (ch) ch.textContent = '▾';
-  const hit = b => r.ranges.some(([a, z]) => a <= b.lines[1] && b.lines[0] <= z);
+  const hit = b => ranges.some(([a, z]) => a <= b.lines[1] && b.lines[0] <= z);
   (function unfold(bs) {
     for (const b of bs || []) {
       if (!hit(b)) continue;
@@ -1468,7 +1543,11 @@ function prepRead(r) {
       if (el && el.classList.contains('folded')) { el.classList.remove('folded'); el.querySelector('.bchev').textContent = '▾'; }
       unfold(b.children);
     }
-  })(cardById[r.card].blocks);
+  })(cardById[cid].blocks);
+  return card;
+}
+function prepRead(r) {
+  const card = openCardTo(r.card, r.ranges);
   const keep = n => r.ranges.some(([a, z]) => a <= n && n <= z);
   card.querySelectorAll('.ln[id^="' + r.card + '-L"]').forEach(e => e.classList.toggle('rd-out', !keep(lineOf(e))));
 }
@@ -1482,31 +1561,42 @@ function showSeg(r, k, animate = true) {
     const e = document.getElementById(r.card + '-L' + n);
     if (e) { e.classList.add('rd-cur'); lines.push(e); }
   }
-  walkEl.innerHTML = (seg === 0 && r.focus ? `<div class="wk-q"><b>带着问题读</b>${txt(r.focus)}</div>` : '')
+  walkEl.innerHTML = (seg === 0 && r.problem ? `<div class="wk-q"><b>要解决的问题</b>${txt(r.problem)}`
+      + (r.crux ? `<b class="wk-crux">难点</b>${txt(r.crux)}` : '') + '</div>' : '')
     + `<div class="wk-h">第 ${seg + 1} / ${r.walk.length} 段 · 第 ${w.lines[0]}–${w.lines[1]} 行</div>`
     + `<div class="wk-t">${txt(w.text)}</div>`
-    + (seg === last && r.answer ? `<div class="wk-a"><b>回到问题</b>${txt(r.answer)}</div>` : '')
+    + (seg === last && r.solution ? `<div class="wk-a"><b>怎么解决的</b>${txt(r.solution)}</div>` : '')
     + (seg === last && r.takeaway ? `<div class="wk-k"><b>设计点</b>${txt(r.takeaway)}</div>` : '')
     + `<div class="wk-nav">← → ${seg < last ? '下一段' : step < STEPS.length - 1 ? '下一步' : '读完了'}</div>`;
   walkEl.hidden = false;
-  const pc = wpos(document.getElementById('card-' + r.card));
-  const p0 = lines.length ? wpos(lines[0]) : pc;
-  const p1 = lines.length ? wpos(lines[lines.length - 1]) : pc;
-  walkEl.style.left = (pc.x + pc.w + 26) + 'px';
-  walkEl.style.top = Math.max(pc.y, p0.y - 10) + 'px';
-  const bw = walkEl.offsetWidth, bh = walkEl.offsetHeight, bx = pc.x + pc.w + 26, by = Math.max(pc.y, p0.y - 10);
-  const x0 = pc.x, x1 = bx + bw, y0 = Math.min(p0.y, by), y1 = Math.max(p1.y + p1.h, by + bh);
-  const sc = Math.min(innerWidth / (x1 - x0 + 100), (innerHeight - 200) / (y1 - y0 + 100), 1.15);
-  if (sc >= READ_FLOOR()) centerOn((x0 + x1) / 2, (y0 + y1) / 2, sc, animate);
-  else centerOn((x0 + x1) / 2, y0 + Math.min(y1 - y0, 420) / 2, READ_FLOOR(), animate);
+  placeBeside(r.card, lines, animate);
   document.getElementById('sbadges').innerHTML = traceBadges(STEPS[step].trace)
     + `<span class="m-seg">带读 ${seg + 1}/${r.walk.length}</span>`;
   document.getElementById('prev').disabled = step === 0 && seg === 0;
   document.getElementById('next').disabled = step === STEPS.length - 1 && seg === last;
   drawWires();
 }
+/* 讲解卡贴在卡片右侧、对齐当前行；镜头框住"这几行 + 讲解卡" */
+function placeBeside(cid, lines, animate) {
+  const pc = wpos(document.getElementById('card-' + cid));
+  const p0 = lines.length ? wpos(lines[0]) : pc;
+  const p1 = lines.length ? wpos(lines[lines.length - 1]) : pc;
+  walkEl.style.left = (pc.x + pc.w + 26) + 'px';
+  walkEl.style.top = Math.max(pc.y, p0.y - 10) + 'px';
+  const bw = walkEl.offsetWidth, bh = walkEl.offsetHeight, bx = pc.x + pc.w + 26, by = Math.max(pc.y, p0.y - 10);
+  const x0 = pc.x, x1 = bx + bw, y0 = Math.min(p0.y, by), y1 = Math.max(p1.y + p1.h, by + bh);
+  // 右上角的浮动按钮列不能压在讲解卡上：取景只用按钮列左侧的宽度
+  const hud = ['hint', 'canvas-ask-btn', 'profile-btn', 'dl-btn', 'ov-btn', 'up-btn']
+    .map(id => document.getElementById(id)).filter(e => e && e.getClientRects().length)
+    .reduce((m, e) => Math.min(m, e.getBoundingClientRect().left), innerWidth);
+  const inset = innerWidth - hud + 12, W = innerWidth - inset;
+  const sc = Math.min(W / (x1 - x0 + 100), (innerHeight - 200) / (y1 - y0 + 100), 1.15);
+  const s1 = sc >= READ_FLOOR() ? sc : READ_FLOOR();
+  centerOn((x0 + x1) / 2 + inset / 2 / s1, sc >= READ_FLOOR() ? (y0 + y1) / 2 : y0 + Math.min(y1 - y0, 420) / 2, s1, animate);
+}
 /* ←→：带读步先在段间走，走到头才换步；倒退进上一步时落在它的最后一段 */
 function go(dir) {
+  if (scn !== null) { showTick(tick + dir); return; }
   const s = STEPS[step];
   if (hasRead(s) && !streamOn()) {
     const k = seg + dir;
@@ -1516,10 +1606,129 @@ function go(dir) {
   setStep(step + dir, true, dir < 0 ? 'last' : 0);
 }
 
+/* ================= 情境推演：拿一组具体数字沿 code path 单步走 =================
+   每一跳停在几行代码上：执行指针 ▶、行尾内联值、变量面板（本跳改动的高亮）、
+   走了哪个分支。LLM 按代码逻辑推演（非实测），统一标明；跨卡时镜头跟着跳。 */
+const SCN = DATA.scenarios || [];
+let scn = null, tick = 0;
+function scnVals(sc, k) {   // 截至第 k 跳的变量值，按首次出现排序；本跳写过的标记出来
+  const val = {}, order = [];
+  const put = (n, v) => { if (!(n in val)) order.push(n); val[n] = v; };
+  Object.entries(sc.init || {}).forEach(([n, v]) => put(n, v));
+  for (let j = 0; j <= k; j++) Object.entries(sc.ticks[j].vals || {}).forEach(([n, v]) => put(n, v));
+  const now = sc.ticks[k].vals || {};
+  return order.map(n => [n, val[n], n in now]);
+}
+function clearTick() {
+  document.querySelectorAll('.ln.sc-cur').forEach(e => e.classList.remove('sc-cur', 'sc-ptr'));
+  document.querySelectorAll('.sc-val').forEach(e => e.remove());
+  walkEl.classList.remove('scn');
+}
+function renderScnTabs() {
+  const el = document.getElementById('scn-tabs');
+  el.hidden = !SCN.length;
+  el.innerHTML = `<span class="scn-tab${scn === null ? ' on' : ''}" data-i="-1">导读</span>`
+    + SCN.map((c, i) => `<span class="scn-tab${scn === i ? ' on' : ''}" data-i="${i}">情境 · ${esc(c.title)}</span>`).join('');
+}
+document.getElementById('scn-tabs').addEventListener('click', e => {
+  const t = e.target.closest('.scn-tab');
+  if (!t) return;
+  const i = +t.dataset.i;
+  if (i < 0) { if (scn !== null) setStep(step); } else enterScn(i);
+});
+function enterScn(i) {
+  scn = i; tick = 0;
+  clearRead();
+  showTick(0);
+}
+const valsHtml = (sc, k) => {
+  const rows = scnVals(sc, k);
+  return rows.length ? `<table class="sc-vars">${rows.map(([n, v, hot]) =>
+    `<tr${hot ? ' class="hot"' : ''}><td>${esc(n)}</td><td>${esc(String(v))}</td></tr>`).join('')}</table>` : '';
+};
+function showTick(k, animate = true) {
+  const sc = SCN[scn];
+  if (k < 0 || k >= sc.ticks.length) return;
+  tick = k;
+  const t = sc.ticks[k], last = sc.ticks.length - 1, c = cardById[t.card];
+  const txt = x => mdInline(esc(x || ''));
+  clearTick();
+  document.getElementById('stitle').innerHTML = `<span class="schip sc-chip">情境推演</span>${esc(sc.title)}`;
+  document.getElementById('scap').textContent = sc.goal || '';
+  document.getElementById('spos').textContent = `第 ${k + 1} / ${sc.ticks.length} 跳`;
+  document.getElementById('spreview').hidden = true;
+  document.getElementById('sdetail').hidden = true;
+  document.getElementById('sdetail-btn').hidden = true;
+  document.getElementById('dive-btn').hidden = true;
+  document.getElementById('sbadges').innerHTML = `<span class="m-seg">推演 · 非实测</span><span class="m-seg">第 ${k + 1}/${sc.ticks.length} 跳</span>`;
+  document.getElementById('prev').disabled = k === 0;
+  document.getElementById('next').disabled = k === last;
+  renderScnTabs();
+  if (streamOn()) {   // 手机：整条情境排成一串，←→ 滚到对应那一跳
+    buildStream();
+    const el = document.getElementById('mst-' + k);
+    mstreamEl.querySelectorAll('.ms-tick.cur').forEach(e => e.classList.remove('cur'));
+    if (el) { el.classList.add('cur'); if (k > 0) mstreamEl.scrollTop = el.offsetTop - 8; }
+    return;
+  }
+  document.querySelectorAll('.card').forEach(e => e.classList.toggle('dim', e.id !== 'card-' + t.card));
+  openCardTo(t.card, [t.lines]);
+  const lines = [];
+  for (let n = t.lines[0]; n <= t.lines[1]; n++) {
+    const e = document.getElementById(t.card + '-L' + n);
+    if (e) { e.classList.add('sc-cur'); lines.push(e); }
+  }
+  if (lines.length) {
+    lines[0].classList.add('sc-ptr');
+    const now = Object.entries(t.vals || {});
+    if (now.length) {
+      const v = document.createElement('span');
+      v.className = 'sc-val';
+      v.textContent = now.map(([n, x]) => `${n} = ${x}`).join('   ');
+      lines[lines.length - 1].appendChild(v);
+    }
+  }
+  walkEl.classList.add('scn');
+  walkEl.innerHTML = (k === 0 ? `<div class="wk-q"><b>情境 · ${esc(sc.title)}</b>${txt(sc.goal)}<b class="wk-crux">初始条件</b>${md(sc.setup || '')}</div>` : '')
+    + `<div class="wk-h">第 ${k + 1} / ${sc.ticks.length} 跳 · ${esc(c.name)} 第 ${t.lines[0]}–${t.lines[1]} 行 · 推演</div>`
+    + `<div class="wk-t">${txt(t.text)}</div>`
+    + (t.branch ? `<div class="wk-br"><b>分支</b>${txt(t.branch)}</div>` : '')
+    + valsHtml(sc, k)
+    + (k === last && sc.result ? `<div class="wk-a"><b>结局</b>${txt(sc.result)}</div>` : '')
+    + `<div class="wk-nav">← → ${k < last ? '下一跳' : '走完了 · 点「导读」回到故事线'}</div>`;
+  walkEl.hidden = false;
+  placeBeside(t.card, lines, animate);
+  drawWires();
+}
+/* 手机上的代码片段：去掉共同缩进（卡里深层代码前面常有 20+ 个空格，窄屏会把右半截挤没） */
+function msCode(c, a, z) {
+  const all = c.code.split('\n'), L = all.slice(a - 1, z), st = {};
+  all.slice(0, a - 1).forEach(x => highlight(x, c.lang, st));     // 片段前面的行只为带出高亮状态
+  const ind = Math.min(...L.filter(x => x.trim()).map(x => x.match(/^\s*/)[0].length));
+  return L.map((x, j) => `<span class="no">${a + j}</span>${highlight(x.slice(Number.isFinite(ind) ? ind : 0), c.lang, st)}`).join('\n');
+}
+function buildScnStream() {
+  const sc = SCN[scn];
+  const add = (cls, html, id) => { const d = document.createElement('div'); d.className = cls; if (id) d.id = id; d.innerHTML = html; mstreamEl.appendChild(d); return d; };
+  add('ms-q', `<b>要走的路</b><br>${mdInline(esc(sc.goal || ''))}<br><b>初始条件</b>${md(sc.setup || '')}`);
+  sc.ticks.forEach((t, k) => {
+    const c = cardById[t.card];
+    const box = add('ms-tick', '', 'mst-' + k);
+    const piece = (cls, html) => { const d = document.createElement('div'); d.className = cls; d.innerHTML = html; box.appendChild(d); };
+    piece('ms-th', `第 ${k + 1} 跳 · ${esc(c.name)} 第 ${t.lines[0]}–${t.lines[1]} 行`);
+    piece('ms-code', msCode(c, t.lines[0], t.lines[1]));
+    const now = Object.entries(t.vals || {});
+    if (now.length) piece('ms-vals', now.map(([n, v]) => `<span>${esc(n)} = ${esc(String(v))}</span>`).join(''));
+    piece('ms-walk', mdInline(esc(t.text || '')) + (t.branch ? `<div class="ms-br"><b>分支</b> ${mdInline(esc(t.branch))}</div>` : ''));
+  });
+  if (sc.result) add('ms-a', '<b>结局</b><br>' + mdInline(esc(sc.result)));
+}
+
 /* ================= steps ================= */
 function setStep(i, animate = true, seg0 = 0) {
   step = Math.max(0, Math.min(STEPS.length - 1, i));
   const s = STEPS[step];
+  if (scn !== null) { scn = null; clearTick(); }
   clearRead();
   seg = 0;
   (s.expand || []).forEach(id => {
@@ -1560,6 +1769,7 @@ function setStep(i, animate = true, seg0 = 0) {
     (reg ? `<span class="schip" style="color:${hue.lb}; border-color:${hue.lb}">${esc(reg.title.replace(/^故事线\s*/, ''))}</span>` : '')
     + esc(s.title || '');
   document.getElementById('scap').textContent = s.caption || '';
+  document.getElementById('spos').textContent = step ? `${step} / ${STEPS.length - 1}` : '总览';
   // 故事线预告：这条线的第一步自动亮出 region.preview（What to expect）
   const pv = document.getElementById('spreview');
   if (reg && reg.preview && firstStepOf[reg.id] === step) {
@@ -1585,6 +1795,7 @@ function setStep(i, animate = true, seg0 = 0) {
     d.style.background = h2 ? (j === step ? h2.lb : rgba(h2.lb, .35))
                             : (j === step ? '#79a8ff' : '#3c4653');
   });
+  renderScnTabs();
   if (hasRead(s) && !streamOn()) showSeg(s.read, seg0 === 'last' ? s.read.walk.length - 1 : seg0, animate);
 }
 const dots = document.getElementById('dots');
@@ -1901,10 +2112,13 @@ async function sendQA() {
    竖排铺开（块/沙盘/问答/上下文全部可用），行级 note 内联在卡下，点亮的线
    变成可点的关系条；总览步 = 故事线目录。「2D 画布」按钮可切回。 */
 const mstreamEl = document.getElementById('mstream');
+const barEl = document.getElementById('bar');
 let forceCanvas = false;
 function streamOn() { return document.body.classList.contains('mstream'); }
 function restoreFromStream() {
   for (const el of [...mstreamEl.querySelectorAll('.card, .note')]) world.appendChild(el);
+  const st = document.getElementById('stext');
+  if (st.parentNode !== barEl) barEl.appendChild(st);
   mstreamEl.innerHTML = '';
 }
 function msSect(html, color) {
@@ -1928,23 +2142,22 @@ function msMoveCard(id) {
 function buildStream() {
   restoreFromStream();
   const s = STEPS[step];
-  const head = document.createElement('div');
-  head.className = 'ms-head';
-  head.textContent = s.caption || '';
-  mstreamEl.appendChild(head);
+  // 步文字（标题/说明/预告/步卡/详解）是流的开头，跟内容一起滚，底栏只留导航
+  mstreamEl.appendChild(document.getElementById('stext'));
+  if (scn !== null) { buildScnStream(); mstreamEl.scrollTop = 0; return; }
   if (hasRead(s)) {   // 手机上的带读：一段代码 + 一段讲解，交替往下读
-    const r = s.read, c = cardById[r.card], L = c.code.split('\n');
+    const r = s.read, c = cardById[r.card];
     const add = (cls, html) => { const d = document.createElement('div'); d.className = cls; d.innerHTML = html; mstreamEl.appendChild(d); };
     msSect('带读 · ' + esc(c.name));
-    if (r.focus) add('ms-q', '<b>带着问题读</b><br>' + mdInline(esc(r.focus)));
+    if (r.problem) add('ms-q', '<b>要解决的问题</b><br>' + mdInline(esc(r.problem))
+      + (r.crux ? '<br><b>难点</b><br>' + mdInline(esc(r.crux)) : ''));
     r.walk.forEach((w, k) => {
       const gi = r.ranges.findIndex(([a]) => a === w.lines[0]);
       if (gi > 0 && (r.gaps || [])[gi - 1]) add('ms-gap', '⋯ ' + esc(r.gaps[gi - 1]));
-      add('ms-code', L.slice(w.lines[0] - 1, w.lines[1]).map((t, j) =>
-        `<span class="no">${w.lines[0] + j}</span>${highlight(t, c.lang)}`).join('\n'));
+      add('ms-code', msCode(c, w.lines[0], w.lines[1]));
       add('ms-walk', mdInline(esc(w.text)));
     });
-    if (r.answer) add('ms-a', '<b>回到问题</b><br>' + mdInline(esc(r.answer)));
+    if (r.solution) add('ms-a', '<b>怎么解决的</b><br>' + mdInline(esc(r.solution)));
     if (r.takeaway) add('ms-q', '<b>设计点</b><br>' + mdInline(esc(r.takeaway)));
     msSect('完整代码');
   }
@@ -2001,6 +2214,7 @@ function syncStreamMode() {
   const btn = document.getElementById('mode-btn');
   btn.hidden = innerWidth >= 700;
   btn.textContent = want ? '2D 画布' : '卡片流';
+  if (want) barEl.appendChild(btn); else document.body.appendChild(btn);   // 卡片流里进底栏导航行，不再浮着盖内容
   if (want === streamOn()) { if (want) buildStream(); return; }
   document.body.classList.toggle('mstream', want);
   mstreamEl.hidden = !want;
@@ -2207,8 +2421,8 @@ function ovLinkLabel(f) {
 const refsLine = refs => (refs || []).length
   ? `<div class="ov-refs">${refs.map(r => esc(r[0] + ':' + r[1] + (r[2] ? ' ' + r[2] : ''))).join(' · ')}</div>` : '';
 function buildOverview() {
-  const objs = DATA.objects || [], gaps = DATA.gaps || [];
-  if (!OV && !objs.length && !gaps.length) return;
+  const objs = DATA.objects || [], gaps = DATA.gaps || [], boxes = DATA.boxes || [];
+  if (!OV && !objs.length && !gaps.length && !boxes.length && !SCN.length) return;
   const title = OV ? '算法总览' : '架构总览';
   document.querySelector('#ov-head b').textContent = title;
   document.getElementById('ov-btn').textContent = title + (gaps.length ? ` · 待核实 ${gaps.filter(g => g.kind === 'unknown').length}` : '');
@@ -2229,6 +2443,15 @@ function buildOverview() {
       + sec('例子跑一遍', `<div class="ov-ex">${md(OV.example || '')}</div>`)
       + sec('边界与陷阱', `<ul class="ov-pit">${(OV.pitfalls || []).map(p => `<li>${esc(p)}</li>`).join('')}</ul>`);
   }
+  if (SCN.length) {
+    html += sec('情境推演（拿具体数字沿代码单步走一遍 · 推演非实测）', `<ul class="ov-scn">${SCN.map((c, i) =>
+      `<li><span class="ov-link" data-scn="${i}">▶ ${esc(c.title)}</span>　${esc(c.goal || '')}</li>`).join('')}</ul>`);
+  }
+  if (boxes.length) {
+    html += sec('黑盒：主线上调用、本画布刻意不展开（代码里悬停同名函数可查）', `<table class="ov-vars ov-boxes"><thead><tr><th>函数</th><th>输入 → 输出</th><th>作用</th><th>为什么不展开</th></tr></thead><tbody>`
+      + boxes.map(b => `<tr id="ov-box-${esc(b.name)}"><td>${esc(b.name)}()</td><td>${esc(b.in || '')} → ${esc(b.out || '')}</td><td>${esc(b.effect || '')}${refsLine(b.refs)}</td><td>${esc(b.why || '')}</td></tr>`).join('')
+      + `</tbody></table>`);
+  }
   if (objs.length) {
     html += sec('业务对象：存在哪 · 何时创建 · 谁读谁写 · 状态怎么变', `<table class="ov-vars ov-objs"><thead><tr><th>对象</th><th>存在哪</th><th>何时创建</th><th>谁读 · 谁写</th><th>状态变化</th></tr></thead><tbody>`
       + objs.map(o => `<tr><td>${esc(o.name)}</td><td>${esc(o.where || '')}</td><td>${esc(o.created || '')}</td><td>${esc(o.rw || '')}</td><td>${esc(o.states || '')}${refsLine(o.refs)}</td></tr>`).join('')
@@ -2245,12 +2468,12 @@ function buildOverview() {
   document.getElementById('ov-body').innerHTML = html;
   document.getElementById('ov-btn').hidden = false;
 }
-function openOverview(varName) {
+function openOverview(rowId) {
   const ov = document.getElementById('overview');
   ov.hidden = false;
   ov.querySelectorAll('.ov-vars tr.hl').forEach(r => r.classList.remove('hl'));
-  if (varName) {
-    const row = document.getElementById('ov-var-' + varName);
+  if (rowId) {
+    const row = document.getElementById(rowId);
     if (row) { row.classList.add('hl'); row.scrollIntoView({ block: 'center' }); }
   } else ov.scrollTop = 0;
 }
@@ -2277,29 +2500,40 @@ function ovJump(f) {
 }
 /* 代码里的关键变量：文本节点级标注，不碰高亮结构；悬停 title 出含义 */
 function markVars() {
-  if (!OV || !(OV.vars || []).length) return;
-  const meaning = {};
-  OV.vars.forEach(v => { meaning[v.name] = v.meaning || ''; });
+  if (OV && (OV.vars || []).length) markNames(OV.vars.map(v => [v.name, v.name + ' — ' + (v.meaning || '')]), 'v');
+  const bx = DATA.boxes || [];   // 黑盒：只在调用处（后面紧跟 "(" ）标注
+  if (bx.length) markNames(bx.map(b => [b.name, `黑盒 · ${b.name}：${b.in || ''} → ${b.out || ''}；${b.effect || ''}`]), 'b');
+}
+/* 文本节点级标注，不碰高亮结构。高亮会把名字和后面的 "(" 拆进不同节点，
+   所以"是不是调用"按整行里名字后面的文字判断 */
+function markNames(pairs, kind) {
+  const meaning = Object.fromEntries(pairs);
   const names = Object.keys(meaning).sort((a, b) => b.length - a.length).map(escRe);
-  const re = new RegExp('(?<![\\w.])(' + names.join('|') + ')(?![\\w])', 'g');
+  const re = new RegExp((kind === 'v' ? '(?<![\\w.])(' : '(?<![\\w])(') + names.join('|') + ')(?![\\w])', 'g');
   for (const ln of document.querySelectorAll('.card .ln')) {
     const walker = document.createTreeWalker(ln, NodeFilter.SHOW_TEXT);
-    const nodes = [];
-    for (let n = walker.nextNode(); n; n = walker.nextNode())
-      if (!n.parentElement.closest('.no, .vref') && re.test(n.nodeValue)) nodes.push(n);
-    for (const n of nodes) {
+    const all = [];
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) all.push(n);
+    const after = (i, off) => all[i].nodeValue.slice(off) + all.slice(i + 1).map(n => n.nodeValue).join('');
+    all.forEach((n, i) => {
+      if (n.parentElement.closest('.no, .vref')) return;
+      const hits = [];
+      re.lastIndex = 0;
+      for (let m; (m = re.exec(n.nodeValue));)
+        if (kind === 'v' || /^\s*\(/.test(after(i, m.index + m[0].length))) hits.push([m.index, m[1]]);
+      if (!hits.length) return;
       const frag = document.createDocumentFragment();
       let last = 0;
-      n.nodeValue.replace(re, (m, name, off) => {
+      for (const [off, name] of hits) {
         frag.appendChild(document.createTextNode(n.nodeValue.slice(last, off)));
         const s = document.createElement('span');
-        s.className = 'vref'; s.dataset.v = name; s.title = name + ' — ' + meaning[name]; s.textContent = name;
+        s.className = kind === 'b' ? 'vref box' : 'vref'; s.dataset[kind] = name; s.title = meaning[name]; s.textContent = name;
         frag.appendChild(s);
-        last = off + m.length;
-      });
+        last = off + name.length;
+      }
       frag.appendChild(document.createTextNode(n.nodeValue.slice(last)));
       n.parentNode.replaceChild(frag, n);
-    }
+    });
   }
 }
 buildOverview();
@@ -2316,7 +2550,11 @@ function upgradeMissing() {
   const story = STEPS.slice(1).filter(s => pv ? s.ask : s.focus);
   const have = story.filter(s => s.trace).length;
   if (pv ? have < story.length : have * 2 < story.length) miss.push('步卡');
-  if (!pv && story.some(s => !s.read)) miss.push('逐段带读');
+  // 带读只要求读代码的步（与 validate 一致）：focus 里有带代码的卡
+  const reads = story.filter(s => (s.focus || []).some(f => cardById[f] && cardById[f].code));
+  if (!pv && reads.some(s => !(s.read && s.read.problem))) miss.push('逐段带读');
+  if (!pv && reads.length && !(DATA.boxes || []).length) miss.push('黑盒');
+  if (!pv && reads.length && !SCN.length) miss.push('情境推演');
   return miss;
 }
 document.getElementById('up-btn').addEventListener('click', () => {
@@ -2329,11 +2567,12 @@ document.getElementById('ov-close').addEventListener('click', closeOverview);
 document.getElementById('overview').addEventListener('click', e => {
   if (e.target === e.currentTarget) { closeOverview(); return; }
   const l = e.target.closest('.ov-link');
-  if (l) ovJump(OV.flow[+l.dataset.i]);
+  if (l && l.dataset.scn != null) { closeOverview(); if (readingOn()) exitReader(); enterScn(+l.dataset.scn); }
+  else if (l) ovJump(OV.flow[+l.dataset.i]);
 });
 document.addEventListener('click', e => {
   const v = e.target.closest('.vref');
-  if (v) { e.stopPropagation(); openOverview(v.dataset.v); }
+  if (v) { e.stopPropagation(); openOverview(v.dataset.v ? 'ov-var-' + v.dataset.v : 'ov-box-' + v.dataset.b); }
 }, true);
 if (OV) {
   let seen = false;
@@ -2476,12 +2715,13 @@ function ctxToggle(cardEl) {
     const core = win.querySelector('.corewrap');
     if (!ctx.coreH) ctx.coreH = Math.max(core.offsetHeight, 120);
     // 相对行号：0 锚定核心摘选区，上文/下文各自从贴着核心的那行起 1,2,3… 向外数
-    const above = ctx.flines.slice(0, ctx.start - 1);
-    const below = ctx.flines.slice(ctx.end);
-    top.innerHTML = above.map((t, i) =>
-      `<div class="ln ctxln"><span class="no rel">${above.length - i}</span>${highlight(t, c.lang)}</div>`).join('');
-    bot.innerHTML = below.map((t, i) =>
-      `<div class="ln ctxln"><span class="no rel">${i + 1}</span>${highlight(t, c.lang)}</div>`).join('');
+    const fst = {}, fhl = ctx.flines.map(t => highlight(t, c.lang, fst));   // 整个文件按顺序高亮一遍再切，状态才对
+    const above = fhl.slice(0, ctx.start - 1);
+    const below = fhl.slice(ctx.end);
+    top.innerHTML = above.map((h, i) =>
+      `<div class="ln ctxln"><span class="no rel">${above.length - i}</span>${h}</div>`).join('');
+    bot.innerHTML = below.map((h, i) =>
+      `<div class="ln ctxln"><span class="no rel">${i + 1}</span>${h}</div>`).join('');
     win.classList.add('scrolly');
     // 窗口高度纪律不变：整块 ≤ ~2.2× 核心（小核心给个可读下限）
     win.style.maxHeight = Math.round(Math.max(ctx.coreH * 2.2, 320)) + 'px';

@@ -25,7 +25,7 @@
 cd code-canvas
 python3 validate.py demo/nano-vllm.json                 # 0 errors
 python3 render.py demo/nano-vllm.json /tmp/t.html
-node tests/interactions.mjs demo/nano-vllm.html         # 59 PASS
+node tests/interactions.mjs demo/nano-vllm.html         # 60 PASS
 node tests/mobile.mjs demo/nano-vllm.html               # 24 PASS（手机卡片流）
 node tests/note-follow.mjs                              # 4 PASS
 node tests/personalize.mjs demo/nano-vllm.html          # 6 PASS
@@ -43,6 +43,7 @@ python3 tests/research_test.py                          # 9 PASS（调研闸门�
 python3 tests/review_test.py                            # 32 PASS（检查回路：核查与反驳要有站得住的依据、改坏回滚、复核逐条、没改干净再来一轮、卡片预算、明确不讲、超预算先裁、文字预算、确认过的范围传给读者和修改方）
 python3 tests/scope_test.py                             # 7 PASS（范围检查点：确认 / 取消 / 裁决后改调研再确认 / 改坏回滚 / 已确认不再问 / 没人理超时）
 python3 tests/auth_test.py                              # 11 PASS（提交前探测登录：过期就拒绝并给出重新登录的命令；已失败的任务标“登录过期”）
+node tests/highlight.mjs                                # 9 PASS（主画布的语法高亮器：跨行 docstring / 块注释、Python 的 // 不是注释、高亮不改动一个字）
 ```
 
 ## 工具链（code-canvas/）

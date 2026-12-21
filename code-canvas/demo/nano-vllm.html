@@ -754,7 +754,11 @@ if (!DATA) {
 const KW = {
   py: 'def return if elif else for while in is not None True False and or with try except finally continue break class import from as lambda yield raise pass global nonlocal assert del await async',
   js: 'function return if else for while const let var new class import from export try catch finally throw await async of in typeof instanceof null undefined true false break continue switch case default do yield delete void this super extends static get set',
+  c: 'if else for while do switch case default break continue return goto try catch finally throw throws new delete class struct enum union namespace using template typename virtual override final static const constexpr inline explicit friend operator mutable volatile extern typedef sizeof auto void bool char short int long float double unsigned signed true false null nullptr this super public private protected package import interface extends implements func chan defer var def trait fn let mut impl pub crate unsafe dyn async await yield',   // 只收很少当普通名字用的词：map / type / range / match 这类不收
 };
+for (const k in KW) KW[k] = new Set(KW[k].split(' '));
+const HASH_LANG = new Set(['py', 'sh', 'bash', 'zsh', 'rb', 'yaml', 'yml', 'toml', 'r', 'pl', 'cmake']);
+const JS_LANG = new Set(['js', 'jsx', 'ts', 'tsx', 'mjs', 'cjs', 'json']);
 function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 /* 证据徽标：fact（缺省）不标；infer / unknown 显式标出，悬停看依据缺口 */
 function evBadge(x) {
@@ -779,10 +783,12 @@ function md(src) {
   while (i < lines.length) {
     const ln = lines[i];
     let m;
-    if ((m = ln.match(/^```/))) {                       // 围栏代码
+    if ((m = ln.match(/^```\s*([\w+-]*)/))) {           // 围栏代码；标了语言的做语法高亮
       flush(); const buf = []; i++;
       while (i < lines.length && !/^```/.test(lines[i])) buf.push(lines[i++]);
-      i++; out.push('<pre><code>' + buf.join('\n') + '</code></pre>'); continue;
+      const fl = fenceLang(m[1]), fst = {};
+      const unesc = x => x.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');   // 上面整体转义过，分词要原文
+      i++; out.push('<pre><code>' + (fl ? buf.map(x => highlight(unesc(x), fl, fst)) : buf).join('\n') + '</code></pre>'); continue;
     }
     if (/^\|/.test(ln) && /^\|?\s*:?-{2,}/.test(lines[i + 1] || '')) {   // 表格
       flush();
@@ -804,23 +810,54 @@ function md(src) {
   flush();
   return out.join('');
 }
-function highlight(line, lang) {
-  const kws = (KW[lang] || KW.py).split(' ');
-  const re = new RegExp(
-    '(#.*$|\\/\\/.*$)'                                     // comment
-    + '|("(?:[^"\\\\]|\\\\.)*"|\'(?:[^\'\\\\]|\\\\.)*\')'  // string
-    + '|\\b(' + kws.join('|') + ')\\b'                     // keyword
-    + '|\\b(\\d+(?:\\.\\d+)?)\\b'                          // number
-    + '|([A-Za-z_][A-Za-z0-9_]*)(?=\\()',                  // call
-    'g');
-  return esc(line).replace(re, (m, c, s, k, n, f) => {
-    if (c) return `<span class="cmt">${c}</span>`;
-    if (s) return `<span class="str">${s}</span>`;
-    if (k) return `<span class="kw">${k}</span>`;
-    if (n) return `<span class="num">${n}</span>`;
-    if (f) return `<span class="fn">${f}</span>`;
-    return m;
-  });
+/* 语法高亮：逐行分词。st 带着跨行的状态（Python 的三引号字符串、C 系的块注释），
+   所以同一段代码要按行的先后、用同一个 st 调用；单独一行可以不传。
+   # 只在 Python / shell 这类语言里是注释，// 只在 C 系里是注释（Python 的 // 是整除）。 */
+function highlight(line, lang, st = {}) {
+  lang = lang || 'py';
+  const hash = HASH_LANG.has(lang), js = JS_LANG.has(lang);
+  const kws = hash ? KW.py : js ? KW.js : KW.c;
+  const span = (cls, t) => (cls ? `<span class="${cls}">${esc(t)}</span>` : esc(t));
+  let out = '', t = line;
+  if (st.block) {                                         // 还在上一行开的块注释里
+    const k = t.indexOf('*/');
+    if (k < 0) return span('cmt', t);
+    out += span('cmt', t.slice(0, k + 2)); t = t.slice(k + 2); st.block = false;
+  }
+  if (st.triple) {                                        // 还在上一行开的三引号字符串里
+    const k = t.indexOf(st.triple);
+    if (k < 0) return span('str', t);
+    out += span('str', t.slice(0, k + 3)); t = t.slice(k + 3); st.triple = null;
+  }
+  const re = hash
+    ? /(#.*$)|([rbfuRBFU]{0,2}(?:"{3}|'{3}))|([rbfuRBFU]{0,2}"(?:[^"\\]|\\.)*"|[rbfuRBFU]{0,2}'(?:[^'\\]|\\.)*')|(\b\d[\w.]*)|([A-Za-z_][A-Za-z0-9_]*)|(\s+|.)/g
+    : js
+      ? /(\/\/.*$)|(\/\*)|("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`[^`]*`)|(\b\d[\w.]*)|([A-Za-z_$][A-Za-z0-9_$]*)|(\s+|.)/g
+      : /(\/\/.*$)|(\/\*)|("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.){0,2}')|(\b\d[\w.]*)|([A-Za-z_][A-Za-z0-9_]*)|(\s+|.)/g;
+  let m;
+  while ((m = re.exec(t))) {
+    if (m[1]) out += span('cmt', m[1]);
+    else if (m[2]) {                                      // 三引号 / 块注释的开头：找同一行里的结尾，找不到就记进 st
+      const rest = t.slice(m.index), close = hash ? m[2].slice(-3) : '*/';
+      const k = rest.indexOf(close, m[2].length);
+      if (k < 0) { out += span(hash ? 'str' : 'cmt', rest); if (hash) st.triple = close; else st.block = true; break; }
+      out += span(hash ? 'str' : 'cmt', rest.slice(0, k + close.length)); re.lastIndex = m.index + k + close.length;
+    }
+    else if (m[3]) out += span('str', m[3]);
+    else if (m[4]) out += span('num', m[4]);
+    else if (m[5]) out += span(kws.has(m[5]) ? 'kw' : t[re.lastIndex] === '(' ? 'fn' : '', m[5]);
+    else out += esc(m[0]);
+  }
+  return out;
+}
+/* 问答里围栏代码的语言标记 → 高亮用的语言；认不出的（没标、text、diff…）不高亮 */
+function fenceLang(tag) {
+  tag = (tag || '').toLowerCase();
+  if (['python', 'py'].includes(tag)) return 'py';
+  if (['javascript', 'typescript'].includes(tag) || JS_LANG.has(tag)) return 'js';
+  if (['shell'].includes(tag) || HASH_LANG.has(tag)) return 'sh';
+  if (['c', 'cc', 'h', 'cpp', 'c++', 'hpp', 'go', 'rust', 'rs', 'java', 'scala', 'kotlin', 'swift', 'cs'].includes(tag)) return 'c';
+  return null;
 }
 
 /* ================= build DOM ================= */
@@ -925,8 +962,9 @@ for (const c of DATA.cards) {
   const addSet = new Set(diff.added || []);
   const delAfter = {};
   (diff.removed || []).forEach(r => (delAfter[r.after] ||= []).push(r.code));
-  const delHtml = k => (delAfter[k] || []).map(t =>
-    `<div class="ln del"><span class="no">−</span>${esc(t)}</div>`).join('');
+  const delHtml = k => { const dst = {}; return (delAfter[k] || []).map(t =>
+    `<div class="ln del"><span class="no">−</span>${highlight(t, c.lang, dst)}</div>`).join(''); };
+  const hst = {};                 // 这张卡的代码从头到尾共用一份高亮状态（跨行的 docstring）
   const lineHtml = raw.map((t, i) => {
     // mark annotated terms with sentinels before highlighting, wrap after
     let marked = t;
@@ -934,7 +972,7 @@ for (const c of DATA.cards) {
       .filter(tm => tm.line === i + 1);
     for (const tm of terms)
       marked = marked.replace(new RegExp('\\b' + escRe(tm.token) + '\\b'), '\x01' + tm.token + '\x02');
-    let h = highlight(marked, c.lang);
+    let h = highlight(marked, c.lang, hst);
     for (const tm of terms) {
       h = h.replace('\x01', `<span class="term" data-tn="${tm._id}">`).replace('\x02', '</span>');
     }
@@ -1664,9 +1702,10 @@ function showTick(k, animate = true) {
 }
 /* 手机上的代码片段：去掉共同缩进（卡里深层代码前面常有 20+ 个空格，窄屏会把右半截挤没） */
 function msCode(c, a, z) {
-  const L = c.code.split('\n').slice(a - 1, z);
+  const all = c.code.split('\n'), L = all.slice(a - 1, z), st = {};
+  all.slice(0, a - 1).forEach(x => highlight(x, c.lang, st));     // 片段前面的行只为带出高亮状态
   const ind = Math.min(...L.filter(x => x.trim()).map(x => x.match(/^\s*/)[0].length));
-  return L.map((x, j) => `<span class="no">${a + j}</span>${highlight(x.slice(Number.isFinite(ind) ? ind : 0), c.lang)}`).join('\n');
+  return L.map((x, j) => `<span class="no">${a + j}</span>${highlight(x.slice(Number.isFinite(ind) ? ind : 0), c.lang, st)}`).join('\n');
 }
 function buildScnStream() {
   const sc = SCN[scn];
@@ -2676,12 +2715,13 @@ function ctxToggle(cardEl) {
     const core = win.querySelector('.corewrap');
     if (!ctx.coreH) ctx.coreH = Math.max(core.offsetHeight, 120);
     // 相对行号：0 锚定核心摘选区，上文/下文各自从贴着核心的那行起 1,2,3… 向外数
-    const above = ctx.flines.slice(0, ctx.start - 1);
-    const below = ctx.flines.slice(ctx.end);
-    top.innerHTML = above.map((t, i) =>
-      `<div class="ln ctxln"><span class="no rel">${above.length - i}</span>${highlight(t, c.lang)}</div>`).join('');
-    bot.innerHTML = below.map((t, i) =>
-      `<div class="ln ctxln"><span class="no rel">${i + 1}</span>${highlight(t, c.lang)}</div>`).join('');
+    const fst = {}, fhl = ctx.flines.map(t => highlight(t, c.lang, fst));   // 整个文件按顺序高亮一遍再切，状态才对
+    const above = fhl.slice(0, ctx.start - 1);
+    const below = fhl.slice(ctx.end);
+    top.innerHTML = above.map((h, i) =>
+      `<div class="ln ctxln"><span class="no rel">${above.length - i}</span>${h}</div>`).join('');
+    bot.innerHTML = below.map((h, i) =>
+      `<div class="ln ctxln"><span class="no rel">${i + 1}</span>${h}</div>`).join('');
     win.classList.add('scrolly');
     // 窗口高度纪律不变：整块 ≤ ~2.2× 核心（小核心给个可读下限）
     win.style.maxHeight = Math.round(Math.max(ctx.coreH * 2.2, 320)) + 'px';

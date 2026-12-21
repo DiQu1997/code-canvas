@@ -234,7 +234,11 @@ const mdHtml = await page.evaluate(() => md('**粗** `c<x>`\n\n| a | b |\n|---|-
 check('QA markdown renders rich subset',
   mdHtml.includes('<strong>粗</strong>') && mdHtml.includes('<code>c&lt;x&gt;</code>')
   && mdHtml.includes('<table>') && mdHtml.includes('<td>2</td>')
-  && mdHtml.includes('<pre><code>if x&lt;1: pass</code></pre>') && mdHtml.includes('<li>乙</li>'));
+  && mdHtml.includes('<pre><code><span class="kw">if</span> x&lt;<span class="num">1</span>: <span class="kw">pass</span></code></pre>')
+  && mdHtml.includes('<li>乙</li>'));
+// 围栏代码：标了语言的做语法高亮（上面那块 ```py）；没标语言的可能不是代码，原样显示
+check('QA fenced code without a language tag stays plain',
+  (await page.evaluate(() => md('```\nif x<1: pass\n```'))) === '<pre><code>if x&lt;1: pass</code></pre>');
 check('QA markdown never emits raw HTML from the answer',
   !mdHtml.includes('<img') && mdHtml.includes('&lt;img'));
 

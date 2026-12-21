@@ -38,7 +38,7 @@
       "id": "handler",
       "name": "handle_request(req)",  // 头部签名
       "file": "server/handler.py",
-      "lang": "py",                   // py | js | 其他(退化为普通高亮)
+      "lang": "py",                   // py | js（含 ts/jsx）| 其他按 C 系高亮（// 和 /* */ 注释）；# 注释只认 py / sh / yaml 这类
       "layout": { "col": 0, "band": 0 }, // 粗位置：列(0..n 左→右)、行带(0..n 上→下)
       "collapsed": false,             // 默认折叠成签名条？重点卡 false
       "about": "写路径的入口：…",       // 可选，≤240 字：卡级综述，卡头下常驻。
