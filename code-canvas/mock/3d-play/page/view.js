@@ -27,9 +27,15 @@ export function describer(meta) {
   return { pathOf, owners, text, describe };
 }
 
-export function derive(trace, i, meta) {
+// 第 i 轮的第 k 个小站。画面 = 这一站的状态；"这一轮动过"的高亮只看这一站里的事件。
+export function derive(trace, i, k, meta) {
   const D = describer(meta);
-  const round = trace.rounds[i], st = round.state, prev = i ? trace.rounds[i - 1].state : null, ev = round.events;
+  const round = trace.rounds[i], stop = round.stops[k], st = stop.state;
+  const before = k ? round.stops[k - 1] : null;
+  const prevRound = i ? trace.rounds[i - 1].stops.at(-1).state : null;
+  const prev = before ? before.state : prevRound;                       // 上一站的状态（跨轮就是上一轮的最后一站）
+  const ev = round.events.slice(before ? before.upto : 0, stop.upto);   // 这一站里发生的事
+  const sofar = round.events.slice(0, stop.upto);                       // 这一轮到这一站为止
   const N = trace.pool;
 
   // 每个槽此刻在哪
@@ -87,22 +93,24 @@ export function derive(trace, i, meta) {
     if (r.finished === 'FINISH_LENGTH') [status, tone] = [`结束：出了 ${r.outputs} 个`, 'done'];
     else if (r.finished) [status, tone] = ['失败结束', 'bad'];
     else if (r.where === 'WAITING') [status, tone] = ['在等待队列', 'wait'];
-    else if (r.where === 'PREFILL_LAUNCHED') [status, tone] = ['prefill 已发射', 'run'];
+    else if (r.where === 'PREFILL_LAUNCHED') [status, tone] = ['在 prefill 批里', 'run'];   // 名单叫 prefill_launched：进了已组好的批，发射前后都在这张名单上
     else if (st.running_batch.includes(rid)) [status, tone] = ['在运行批里', 'run'];
     else [status, tone] = ['已剔出，最后一个在途', 'run'];
+    // 算账那一站的状态是提交之前拍的：已经放行、还没发射的请求名单上仍在等待队列
+    if (r.where === 'WAITING' && sofar.some((e) => e.t === 'verdict' && e.rid === rid && e.admitted)) [status, tone] = ['已放行，等发射', 'run'];
     reqs[rid] = { status, tone, outputs: r.outputs, max_new: r.max_new, row: r.row };
   }
 
-  // 准入的账：这一轮建了账本才有内容
-  const built = ev.some((e) => e.t === 'ledger');
-  const lastReserve = [...ev].reverse().find((e) => e.t === 'reserve'), led = ev.find((e) => e.t === 'ledger');
+  // 准入的账：这一轮建了账本、而且已经走到那一站，才有内容；算过几条就有几行
+  const built = sofar.some((e) => e.t === 'ledger');
+  const lastReserve = [...sofar].reverse().find((e) => e.t === 'reserve'), led = sofar.find((e) => e.t === 'ledger');
   const ledger = {
     on: built,
-    rows: ev.filter((e) => e.t === 'price').slice(-2).map((e) => ({ rid: e.rid, ask: e.charge, bal: Math.round(e.remaining * 10) / 10, ok: e.ok })),
+    rows: sofar.filter((e) => e.t === 'price').slice(-2).map((e) => ({ rid: e.rid, ask: e.charge, bal: Math.round(e.remaining * 10) / 10, ok: e.ok })),
     offset: lastReserve ? [lastReserve.total_offset, lastReserve.current_offset] : led ? [led.total_offset, led.current_offset] : [0, 0],
   };
 
-  return { N, slot, hot, count, nodes, rows, reqs, ledger, state: st, prev, events: ev, round };
+  return { N, slot, hot, count, nodes, rows, reqs, ledger, state: st, prev, prevRound, roundEnd: round.stops.at(-1).state, events: ev, all: round.events, round, stop, k };
 }
 
 // 一个池子大小的一句话小结，以及时间轴上每一轮的记号

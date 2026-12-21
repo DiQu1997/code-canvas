@@ -1,4 +1,4 @@
-// 截图自查：node tools/shot.cjs <输出目录> <池子>-<轮>[@tab] ...   （例：32-11 27-12 15-1 32-1@quiz）
+// 截图自查：node tools/shot.cjs <输出目录> <池子>-<轮>[.<第几站或站名>][@tab] ...   （例：32-11.2 32-11.price:C 27-12 32-1@quiz；不写站 = 那一轮的最后一站）
 // 用 ../3d/tools/env.sh 里的 CANVAS_TEST_CHROMIUM 和 NODE_PATH（playwright）。加 --phone 用手机宽度。
 const { chromium } = require('playwright');
 const path = require('path'), fs = require('fs');
@@ -14,10 +14,12 @@ const path = require('path'), fs = require('fs');
   await page.goto('file://' + path.resolve(__dirname, '..', '..', '3d-play.html'));
   await page.waitForFunction(() => window.__play && window.__play.ready);
   for (const s of shots) {
-    const [pr, tab] = s.split('@'), [p, r] = pr.split('-').map(Number);
-    await page.evaluate(([p, r, tab]) => { window.__play.tab(tab || 'round'); window.__play.go(p, r); }, [p, r, tab]);
+    const [prs, tab] = s.split('@'), [pr, st] = prs.split('.'), [p, r] = pr.split('-').map(Number);
+    const at = st === undefined ? undefined : /^\d+$/.test(st) ? +st : st;
+    await page.evaluate(([p, r, at, tab]) => { window.__play.tab(tab || 'round'); window.__play.go(p, r, at); }, [p, r, at, tab]);
     await page.waitForTimeout(700);
-    await page.screenshot({ path: path.join(out, `p${p}-r${r}${tab ? '-' + tab : ''}${phone ? '-phone' : ''}.png`), fullPage: phone });
+    const name = `p${p}-r${r}${st === undefined ? '' : '-' + String(st).replace(':', '-')}${tab ? '-' + tab : ''}${phone ? '-phone' : ''}.png`;
+    await page.screenshot({ path: path.join(out, name), fullPage: phone });
   }
   console.log(errs.length ? '页面报错：\n' + [...new Set(errs)].join('\n') : `截了 ${shots.length} 张，没有报错`);
   await browser.close();

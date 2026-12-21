@@ -1,7 +1,7 @@
 // 几个零件共用的小东西。造型只用引擎的工具箱 kit.js（K），取色照 mock/3d/model-spec.md。
 export const RID = { A: '#d6336c', B: '#7950f2', C: '#a05a2c' };   // 三条请求的身份色，和已交付的 SGLang 页面相同
 export const PAPER = '#fffaf0', INK = '#1b1f27', GREY = '#ced4da', STEEL = '#868e96';
-export const HOT = '#1971c2';      // 这一轮刚动过的东西：Scheduler 线程的蓝（SGLang 项目里的约定）
+export const HOT = '#1971c2';      // 这一站刚动过的东西：Scheduler 线程的蓝（SGLang 项目里的约定）
 export const TREE = '#2f9e44';     // 前缀树的主色；池子和行表里"在树上"的槽也用它的深浅
 
 // 槽的四种去向 → 颜色。池子、行表、计数牌共用，所以同一个槽在三处是同一个颜色。

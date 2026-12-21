@@ -6,7 +6,7 @@
 //   纸白的格 + "#1 #2 …"        还在空闲队列里；#1 是队首，下一次分配先拿它                          allocator/token.py:54-63
 //   浅绿 / 深绿的格              挂在前缀树上：没上锁（可逐出）/ 上了锁（受保护）                       unified_cache/components/full.py:314-320
 //   请求色的格 + 字母            在跑的请求手里，还没进树
-//   蓝色底边                     这一轮刚分出去或刚还回来的槽
+//   蓝色底边                     这一站刚分出去或刚还回来的槽
 //
 // 状态 { N, slot: {槽号: {kind: 'free'|'evict'|'prot'|'req', who, q}}, hot: Set(槽号) }
 import { slotColor, retained, plate, base, PAPER, INK, GREY, STEEL, HOT, RID } from '../lib.js';

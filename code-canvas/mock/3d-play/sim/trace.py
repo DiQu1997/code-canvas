@@ -2,7 +2,18 @@
 
 `run(pool)` returns {"pool", "rounds": [...], "outcome": {...}}. A round is one
 pass of Scheduler.event_loop_overlap; it holds the events of that pass, in the
-order the code produced them, and the state at its end.
+order the code produced them, and a few stops. A stop is a moment inside the
+pass with the state as it is right then:
+
+  arrive    after the round's requests are queued
+  price:X   while candidate X is being priced (its matched path is still under
+            the temporary lock, so this is the pool the ledger sees)
+  evict     right after an eviction, before the slots are handed out
+  launch    after the batch got its rows and slots and was launched
+  result    after the previous step's result is processed (end of the pass)
+  idle      a pass with nothing to launch and nothing to process
+
+stop["upto"] is how many of the round's events had happened by then.
 
 Everything here only watches: the wrappers call the original and write down
 arguments and results. Nothing they record is fed back into the loop.
@@ -70,6 +81,8 @@ class Recorder(Harness):
         super().__init__(pool, rows=ROWS)
         self.pool = pool
         self.events = []
+        self.stops = []
+        self.held = None  # the state captured while a candidate is priced
         self.rounds = []
         self.reqs = {}
         self.phase = "A"  # A -> gap -> BC -> done
@@ -94,6 +107,13 @@ class Recorder(Harness):
             self.arrive("B")
             self.arrive("C")
             self.phase = "wait_BC"
+        self.stop("arrive")
+
+    def stop(self, kind, state=None):
+        """Close a stop here if anything happened since the last one."""
+        done = self.stops[-1]["upto"] if self.stops else 0
+        if len(self.events) > done:
+            self.stops.append({"kind": kind, "upto": len(self.events), "state": state or self.snapshot()})
 
     def quiet(self):
         return bool(self.rounds) and self.rounds[-1]["idle"]
@@ -157,9 +177,10 @@ class Recorder(Harness):
                     "free_before": free_before,
                     "evicted": result.num_tokens_evicted,
                     "nodes": [{"key": n["key"], "slots": n["slots"]} for n in gone],
-                    "why": rec.context[-1] if rec.context else "decode",
                 }
             )
+            if result.num_tokens_evicted:
+                rec.stop("evict")
             return result
 
         cache._evict = _evict
@@ -229,6 +250,7 @@ class Recorder(Harness):
                 "tokens": tokens,
             }
         )
+        self.stop("launch")
         return result
 
     def process_batch_result(self, batch, result):
@@ -287,7 +309,7 @@ class Recorder(Harness):
             del n["t"]
         return out
 
-    def end_round(self, batch):
+    def snapshot(self):
         pool = self.req_to_token_pool
         rows = {}
         for rid, req in self.reqs.items():
@@ -321,29 +343,33 @@ class Recorder(Harness):
                 "where": req.owner_list.kind.name if req.owner_list is not None else None,
                 "retracted": int(req.retraction_count),
             }
+        return {
+            "free": self.token_to_kv_pool_allocator.free_pages.tolist(),
+            "free_rows": list(pool.free_slots),
+            "rows": rows,
+            "tree": self.tree_nodes(),
+            "evictable": self.tree_cache.evictable_size(),
+            "protected": self.tree_cache.protected_size(),
+            "waiting": [r.rid for r in self.waiting_queue],
+            "running_batch": [r.rid for r in self.running_batch.reqs],
+            "batch_is_full": bool(self.running_batch.batch_is_full),
+            "inflight": [[r.rid for r in s.batch.reqs] for s in self.inflight_steps],
+            "ratio": self.new_token_ratio_tracker.current,
+            "reqs": reqs,
+        }
+
+    def end_round(self, batch):
+        idle = batch is None and not any(e["t"] == "result" for e in self.events)
+        state = self.snapshot()
+        before = len(self.stops)
+        self.stop("idle" if idle else "result", state)
+        if len(self.stops) == before:  # nothing after the last stop: it is the end of the pass
+            self.stops[-1]["state"] = state
         self.rounds.append(
-            {
-                "n": len(self.rounds) + 1,
-                "events": self.events,
-                "idle": batch is None and not any(e["t"] == "result" for e in self.events),
-                "launched": batch is not None,
-                "state": {
-                    "free": self.token_to_kv_pool_allocator.free_pages.tolist(),
-                    "free_rows": list(pool.free_slots),
-                    "rows": rows,
-                    "tree": self.tree_nodes(),
-                    "evictable": self.tree_cache.evictable_size(),
-                    "protected": self.tree_cache.protected_size(),
-                    "waiting": [r.rid for r in self.waiting_queue],
-                    "running_batch": [r.rid for r in self.running_batch.reqs],
-                    "batch_is_full": bool(self.running_batch.batch_is_full),
-                    "inflight": [[r.rid for r in s.batch.reqs] for s in self.inflight_steps],
-                    "ratio": self.new_token_ratio_tracker.current,
-                    "reqs": reqs,
-                },
-            }
+            {"n": len(self.rounds) + 1, "events": self.events, "stops": self.stops, "idle": idle, "launched": batch is not None}
         )
         self.events = []
+        self.stops = []
         if self.phase == "wait_BC" and self.quiet():
             self.phase = "done"
             self.gracefully_exit = True  # read at the top of the next pass (:2503)
@@ -401,6 +427,7 @@ def _install_class_watchers():
                     "ok": bool(ok),
                 }
             )
+            rec.held = rec.snapshot()  # the pool as this pricing saw it
             return ok, limit
 
         def reserve(extend_input_len, max_new_tokens, **kw):
@@ -435,6 +462,8 @@ def _install_class_watchers():
         rec.events.append(
             {"t": "verdict", "rid": req.rid, "admitted": admitted, "result": res.name}
         )
+        rec.stop("price:" + req.rid, rec.held)
+        rec.held = None
         return res
 
     pa_mod.PrefillAdder.add_one_req = add_one_req
@@ -544,11 +573,15 @@ def run(pool):
 def show(trace):
     print(f"######## pool {trace['pool']}")
     for rnd in trace["rounds"]:
-        st = rnd["state"]
+        st = rnd["stops"][-1]["state"]
         print(f"--- round {rnd['n']}{' (idle)' if rnd['idle'] else ''}")
-        for e in rnd["events"]:
+        cuts = {stop["upto"]: stop for stop in rnd["stops"]}
+        for k, e in enumerate(rnd["events"], 1):
             e = dict(e)
             print("   ", e.pop("t"), json.dumps(e, ensure_ascii=False))
+            if k in cuts:
+                c = cuts[k]["state"]
+                print(f"    .. stop {cuts[k]['kind']}: free={len(c['free'])} evictable/protected={c['evictable']}/{c['protected']}")
         print(
             f"    = free({len(st['free'])})={st['free']} rows_free={st['free_rows']} "
             f"evictable/protected={st['evictable']}/{st['protected']} waiting={st['waiting']} "

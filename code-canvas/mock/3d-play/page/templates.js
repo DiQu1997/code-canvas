@@ -16,28 +16,29 @@ const span = (slots) => {
 };
 const num = (x) => (Number.isInteger(x) ? String(x) : String(Math.round(x * 1e6) / 1e6));
 
-// 一轮的事件 → 卡片。ctx: { pool, round, state, prev（上一轮结束时的状态）, describeNode(slots) }
+// 一个小站里的事件 → 卡片。
+// ctx: { pool, state（这一站的状态）, all（这一轮的全部事件，查前后文用）, roundEnd / prevRound（这一轮、上一轮结束时的状态）,
+//        first（是不是这一轮的第一站）, describeNode(节点) }
 export function cards(events, ctx) {
-  const out = [];
-  const st = ctx.state;
-  const byRid = (t) => Object.fromEntries(events.filter((e) => e.t === t).map((e) => [e.rid, e]));
+  const out = [], all = ctx.all, st = ctx.state;
+  const byRid = (t) => Object.fromEntries(all.filter((e) => e.t === t).map((e) => [e.rid, e]));
   const price = byRid('price'), reserve = byRid('reserve'), verdict = byRid('verdict');
   const matched = byRid('match');
   let i = 0;
   const next = () => events[i + 1];
 
   for (i = 0; i < events.length; i++) {
-    const e = events[i];
+    const e = events[i], at = all.indexOf(e);
     if (e.t === 'arrive') out.push(arrive(e, ctx));
     else if (e.t === 'ledger') out.push(ledger(e));
     else if (e.t === 'match') out.push(candidate(e, price[e.rid], reserve[e.rid], verdict[e.rid], ctx));
     else if (e.t === 'evict') {
       // 逐出有两个来处：排 decode 前的那次检查，或者给 prefill 分槽时分配器自己要
-      const after = events.slice(i + 1).find((x) => x.t === 'check_decode' || x.t === 'launch');
+      const after = all.slice(at + 1).find((x) => x.t === 'check_decode' || x.t === 'launch');
       out.push(evict(e, after, ctx));
     } else if (e.t === 'launch') {
-      const chk = events.slice(0, i).reverse().find((x) => x.t === 'check_decode');
-      out.push(launch(e, e.mode === 'decode' ? chk : null, matched, st, events));
+      const chk = all.slice(0, at).reverse().find((x) => x.t === 'check_decode');
+      out.push(launch(e, e.mode === 'decode' ? chk : null, matched, st, all));
     } else if (e.t === 'leave_batch') out.push(leave(e, ctx));
     else if (e.t === 'result') {
       const cps = [];
@@ -46,21 +47,33 @@ export function cards(events, ctx) {
     } else if (e.t === 'release') {
       // 同一步结果里结束的几条请求合成一张卡（它们之间只隔着还槽的记录）
       const rel = events.filter((x) => x.t === 'release');
-      if (rel[0] === e) out.push(release(rel, events.find((x) => x.t === 'send'), ctx));
+      if (rel[0] === e) out.push(release(rel, all.find((x) => x.t === 'send'), ctx));
     } else if (e.t === 'idle') out.push(idle(e));
     else if (['price', 'reserve', 'verdict', 'check_decode', 'free', 'send', 'checkpoint'].includes(e.t)) continue; // 并进了别的卡片
     else out.push({ tone: 'warn', title: `没有模板的事件：${e.t}`, lines: [JSON.stringify(e)], refs: [] });
   }
 
-  // 等待队列里有人，这一轮却没建账本
-  if (st.waiting.length && !events.some((e) => e.t === 'ledger')) {
-    if (ctx.prev && ctx.prev.batch_is_full) {
-      const lines = [`等待队列里有 ${list(st.waiting)}，但运行批标着“已满”（上次有人被拒时立的旗）：这一轮挑 prefill 一开头就返回，不建账本。`];
-      lines.push(st.batch_is_full ? '要等有请求离开运行批，这面旗才放下。' : '这一轮有请求离开了运行批，旗已经放下：下一轮会重新算账。');
-      out.unshift({ tone: 'wait', title: `${list(st.waiting)} 还在等，这一轮不算账`, lines, refs: ['no_ledger', 'full_flag'] });
-    } else out.unshift({ tone: 'warn', title: '有人在等却没算账（没有模板）', lines: [JSON.stringify(st.waiting)], refs: [] });
+  // 等待队列里有人，这一轮却没建账本：在这一轮的第一站先交代
+  const end = ctx.roundEnd;
+  if (ctx.first && end.waiting.length && !all.some((e) => e.t === 'ledger')) {
+    if (ctx.prevRound && ctx.prevRound.batch_is_full) {
+      const lines = [`等待队列里有 ${list(end.waiting)}，但运行批标着“已满”（上次有人被拒时立的旗）：这一轮挑 prefill 一开头就返回，不建账本。`];
+      lines.push(end.batch_is_full ? '要等有请求离开运行批，这面旗才放下。' : '这一轮有请求离开了运行批，旗已经放下：下一轮会重新算账。');
+      out.unshift({ tone: 'wait', title: `${list(end.waiting)} 还在等，这一轮不算账`, lines, refs: ['no_ledger', 'full_flag'] });
+    } else out.unshift({ tone: 'warn', title: '有人在等却没算账（没有模板）', lines: [JSON.stringify(end.waiting)], refs: [] });
   }
   return out;
+}
+
+// 小站的名字
+export function stopTitle(stop, events) {
+  const kind = stop.kind;
+  if (kind === 'arrive') return `${list(events.filter((e) => e.t === 'arrive').map((e) => e.rid))} 到达`;
+  if (kind.startsWith('price:')) return `给 ${kind.slice(6)} 算账`;
+  if (kind === 'evict') return '逐出';
+  if (kind === 'launch') { const l = events.find((e) => e.t === 'launch'); return `发射 ${l.mode}`; }
+  if (kind === 'idle') return '空转';
+  return events.some((e) => e.t === 'result') ? '处理上一步的结果' : '收尾';
 }
 
 function arrive(e, ctx) {
@@ -165,7 +178,7 @@ function evict(e, after, ctx) {
 
 function leave(e, ctx) {
   const lines = e.rids.map((rid) => {
-    const k = ctx.state.reqs[rid].max_new, had = ctx.prev.reqs[rid].outputs;
+    const k = ctx.roundEnd.reqs[rid].max_new, had = ctx.prevRound.reqs[rid].outputs;
     return `${rid} 已确认 ${had} 个输出，还有 1 个在途，算上它就到上限 ${k} 了：从运行批里剔掉，不再给它发射。`;
   });
   return { tone: 'leave', title: `${list(e.rids)} 剔出运行批`, lines, refs: ['finishing', 'by_length'] };

@@ -57,7 +57,21 @@
   h3 { margin: 18px 0 4px; font-size: 14.5px; }
   p { margin: 4px 0 8px; font-size: 14px; }
   .order { color: var(--mute); font-size: 13px; }
-  .cards { list-style: none; margin: 10px 0 0; padding: 0; }
+  h2 small { font-size: 13px; font-weight: 500; color: var(--mute); margin-left: 6px; }
+  .stops { list-style: none; margin: 10px 0 0; padding: 0; }
+  .stops > li { position: relative; margin: 0 0 6px; padding: 7px 10px 7px 40px; border-radius: 10px; }
+  .stops > li > em { position: absolute; left: 9px; top: 8px; width: 22px; height: 22px; border-radius: 50%; background: var(--line); color: var(--ink);
+    font: 700 12px/22px -apple-system, sans-serif; text-align: center; }
+  .stops > li > b { font-size: 15px; }
+  .stops > li.past, .stops > li.future { cursor: pointer; color: var(--mute); }
+  .stops > li.past > b, .stops > li.future > b { font-weight: 500; }
+  .stops > li.past > em { background: #cfe3c9; }
+  .stops > li.future { opacity: .6; }
+  .stops > li.past:hover, .stops > li.future:hover { background: #f6efe0; opacity: 1; }
+  .stops > li.cur { background: #f6efe0; padding-bottom: 4px; }
+  .stops > li.cur > em { background: var(--ink); color: #fff; }
+  .moment { margin: 2px 0 0; font-size: 12.5px; color: var(--mute); }
+  .cards { list-style: none; margin: 8px 0 0 -28px; padding: 0; }
   .cards li { margin: 0 0 8px; padding: 8px 11px 4px; border: 1.5px solid var(--line); border-left: 5px solid var(--c, #b5aa95); border-radius: 10px; background: #fff; }
   .cards li b { display: block; font-size: 14.5px; }
   .cards li p { font-size: 13.5px; margin: 3px 0 6px; }
@@ -114,13 +128,13 @@
     <div id="key">
       <span><em style="background:#fffaf0;border:1px solid #cfc6b2">空闲</em></span><span><em style="background:#b7e4bf">树上 · 可逐出</em></span>
       <span><em style="background:#226f31;color:#fff">树上 · 上了锁</em></span><span><em style="background:#d6336c;color:#fff">A</em> <em style="background:#7950f2;color:#fff">B</em> <em style="background:#a05a2c;color:#fff">C</em> 手里</span>
-      <span><em style="border-bottom:3px solid #1971c2">这一轮动过</em></span><span><em style="background:#ced4da">#1</em> 空闲队列的队首，下一个先拿它</span>
+      <span><em style="border-bottom:3px solid #1971c2">这一站动过</em></span><span><em style="background:#ced4da">#1</em> 空闲队列的队首，下一个先拿它</span>
       <span><i class="d arrive"></i>到达</span><span><i class="d refused"></i>被拒</span><span><i class="d evict"></i>逐出</span><span><i class="d done"></i>结束</span>
     </div>
     <div id="time">
-      <button id="play">▶ 连着放</button><button id="prev">← 上一轮</button>
+      <button id="play">▶ 连着放</button><button id="prev">← 上一站</button>
       <div id="ticks"></div>
-      <button id="next">下一轮 →</button>
+      <button id="next">下一站 →</button>
     </div>
   </div>
   <aside id="panel">

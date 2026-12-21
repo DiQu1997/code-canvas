@@ -19,6 +19,13 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 SGLANG = os.path.join(HERE, "..", "..", "3d", "projects", "sglang")
 T = json.load(open(os.path.join(HERE, "traces.json")))
+for _tr in T.values():
+    for _r in _tr["rounds"]:
+        _r["state"] = _r["stops"][-1]["state"]  # the state at the end of the pass
+
+
+def stop_of(rnd, kind):
+    return next(s["state"] for s in rnd["stops"] if s["kind"] == kind)
 
 fails = 0
 count = 0
@@ -157,6 +164,21 @@ want.update({n: ratio(n - 11) for n in range(12, 19)})
 check("32 new_token_ratio per round", {n: round(rounds[n]["state"]["ratio"], 6) for n in rounds}, want)
 check("32 idle rounds", [rr["n"] for rr in tr["rounds"] if rr["idle"]], [10, 20])
 
+# moments inside a round (story 7.4: the order of the temporary lock, and the free queue at the eviction)
+check("32 r11 stops", [s["kind"] for s in rounds[11]["stops"]], ["arrive", "price:B", "price:C", "launch"])
+st = stop_of(rounds[11], "arrive")
+check("32 r11 when the ledger is built the tree is not split yet: evictable 17", [st["evictable"], st["protected"], len(st["tree"])], [17, 0, 2])
+st = stop_of(rounds[11], "price:B")
+check("32 r11 while B is priced: free 15, evictable 9, protected 8, lock on the shared node 1",
+      [len(st["free"]), st["evictable"], st["protected"], tree_shape(st)[0]], [15, 9, 8, (1, rng(1, 8), 1)])
+st = stop_of(rounds[11], "price:C")
+check("32 r11 while C is priced: the shared node's lock is 2, the ledger does not move",
+      [len(st["free"]), st["evictable"], st["protected"], tree_shape(st)[0]], [15, 9, 8, (1, rng(1, 8), 2)])
+check("32 r12: the checkpoint happens when the result is processed, after the decode launch",
+      [[s["kind"], s["state"]["evictable"], s["state"]["protected"]] for s in rounds[12]["stops"]], [["launch", 9, 8], ["result", 9, 12]])
+check("32 r17 stops", [s["kind"] for s in rounds[17]["stops"]], ["evict", "launch", "result"])
+check("32 r17 right after the eviction the freed slots sit at the tail of the queue", stop_of(rounds[17], "evict")["free"], [32] + rng(11, 17))
+
 # --------------------------------------------------------------------------- #
 print("== 24 slots against r3_out_seq24.txt and r2_budget.py --with-24")
 tr = T["24"]
@@ -225,6 +247,8 @@ mine = [(e["rid"], e["charge"], round(float(e["remaining"]), 6), e["ok"]) for e 
 check("24 every pricing: who, charge, balance, verdict", mine, ref_prices)
 ref_res = [(int(a), int(b)) for a, b in re.findall(r"total_offset -> (\d+), current_offset -> (\d+)", r2)]
 check("24 reserve A, B: total, current", [(e["total_offset"], e["current_offset"]) for e in events(tr, "reserve")][:2], ref_res)
+st = stop_of(rounds[12], "price:C")
+check("24 r12 while C is priced again: free 5, evictable 9", [len(st["free"]), st["evictable"]], [5, 9])
 check("24 C priced in rounds", [rr["n"] for rr in tr["rounds"] for e in rr["events"] if e["t"] == "price" and e["rid"] == "C"], [11, 12, 20])
 led = [e for e in events(tr, "ledger", 12)]
 check("24 round 12 ledger reserves 8 x 0.7 for running B", [(x["rid"], x["left"], round(x["offset"], 6)) for x in led[0]["running"]], [("B", 8, 5.6)])

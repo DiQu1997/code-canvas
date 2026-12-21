@@ -9,7 +9,7 @@
 //   条的深浅 + 前面的"锁 ×n"             lock_ref：从这个节点到根一路各 +1；0 时没有锁            components/full.py:304-320
 //   "可逐出"小牌 / "最久没用"            没上锁的叶子才是逐出的候选，按 last_access_time 挑最旧的   components/full.py:192-200；evict_policy.py:17-19
 //   半透明的条 + "这一轮被逐出"           这一轮被摘掉的叶子，留一个影子在原处
-//   蓝色底边                             这一轮新出现的节点（新进树的，或劈出来的）
+//   蓝色底边                             这一站新出现的节点（新进树的，或劈出来的）
 //
 // 状态 { nodes: [{ id, parent, slots, lock, leaf, oldest, ghost, fresh, start, who: ['A',…], label, text }] }
 import { retained, plate, base, PAPER, INK, GREY, STEEL, HOT, RID } from '../lib.js';
