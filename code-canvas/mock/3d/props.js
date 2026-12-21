@@ -440,77 +440,87 @@ export function tree(K, { dx = 2.5, dz = 1.0, rootLabel = '根' } = {}) {
 }
 
 // ───────────────────────── Capacity ─────────────────────────
-// 一根按比例分段的条：每段是一笔账（已用、预留…），剩下露出底槽的那一截就是空的。
-// fits(n)：拿一块长度为 n 的东西往空的那一截里放——放得下就落进去，放不下就支在外面弹回来。"够不够"不用算，看得见。
-// segs: [{ key, label, color }]，从左到右；total：整根条代表多少。
+// 一个有上限的数量，画成一根横放的玻璃管：里面按比例的几段彩色液柱是各笔账（used、reserved…），还透明着的那一截就是 free。
+// 管子下面的底座上，每一段对着一条同色的线和"名字 数"。
+// fits(n)：往管里再推进长 n 的一段——装得下就留在里面；装不下，多出来的那截从管口伸出去、是红的，然后整段退回去。
+// segs: [{ key, label, color }]，从左到右；total：整根管子代表多少。
 export function capacity(K, { total, segs, width = 9, freeLabel = 'free' }) {
-  const T = K.THREE, group = new T.Group(), u = width / total, Y = 0.14, H = 0.34, DZ = 0.9;
-  group.add(K.box(width + 0.5, Y, DZ + 1.5, '#e9ecef', 0.12));
-  group.add(K.at(K.box(width, 0.04, DZ, '#f8f9fa', 0.05, { edges: false }), 0, Y, -0.25)); // 底槽：露出来的就是空的
-  if (total <= 48) for (let i = 0; i <= total; i++) { // 刻度
-    group.add(K.at(K.box(0.025, 0.02, i % 4 ? 0.1 : 0.2, '#adb5bd', 0.005, { edges: false }), -width / 2 + i * u, Y, 0.28 + (i % 4 ? 0.05 : 0.1)));
+  const T = K.THREE, group = new T.Group(), tube = new T.Group();
+  const u = width / total, AY = 0.78, R = 0.4, RI = 0.31, X0 = -width / 2;
+  const along = (r, seg = 28) => { const g = new T.CylinderGeometry(r, r, 1, seg); g.rotateZ(Math.PI / 2); return g; }; // 沿 x 方向、长 1 的圆柱，用 scale.x 定长度
+  const bar = (color, opt) => K.solid(along(RI), color, { edges: false, ...opt });
+  const span = (m, x, len) => { m.visible = len > 0.002; m.scale.x = Math.max(0.002, len); m.position.set(x + len / 2, AY, 0); };
+  // 底座和两个托架
+  group.add(K.box(width + 1.3, 0.1, 1.9, '#f1f3f5', 0.14));
+  for (const x of [-width * 0.33, width * 0.33]) group.add(K.at(K.box(0.34, AY - R + 0.04, 0.62, '#ced4da', 0.06), x, 0.1, 0));
+  group.add(tube);
+  // 液柱：每笔账一段
+  const parts = segs.map((sg) => ({ ...sg, value: 0, mesh: bar(sg.color), note: null }));
+  parts.forEach((p) => tube.add(p.mesh));
+  // 玻璃管：两头圆的透明壳 + 两端的箍 + 每 4 格一道刻度环
+  const glassG = new T.CapsuleGeometry(R, width, 10, 32); glassG.rotateZ(Math.PI / 2);
+  const glass = K.at(new T.Mesh(glassG, new T.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.2, depthWrite: false })), 0, AY, 0);
+  glass.renderOrder = 2;
+  tube.add(glass);
+  const hoop = (x, thick, color) => { const m = new T.Mesh(new T.TorusGeometry(R + 0.005, thick, 8, 40), new T.MeshLambertMaterial({ color })); m.rotation.y = Math.PI / 2; m.position.set(x, AY, 0); tube.add(m); };
+  hoop(X0, 0.035, 0x868e96); hoop(-X0, 0.035, 0x868e96);
+  const step = total <= 16 ? 1 : total <= 64 ? 4 : Math.ceil(total / 16);
+  for (let i = step; i < total; i += step) hoop(X0 + i * u, 0.012, 0xced4da);
+
+  const used = () => parts.reduce((a, p) => a + p.value, 0);
+  function place(vals) { let x = X0; parts.forEach((p, i) => { span(p.mesh, x, vals[i] * u); x += vals[i] * u; }); }
+  const notes = new T.Group(); group.add(notes);
+  function label() { // 底座上：每一段对着一条同色的线和"名字 数"；free 那一截是一条虚灰线
+    while (notes.children.length) notes.remove(notes.children[0]);
+    const row = (x, len, color, text, ink) => {
+      if (len < 0.05) return;
+      notes.add(K.at(K.box(Math.max(0.06, len - 0.1), 0.03, 0.07, color, 0.02, { edges: false }), x + len / 2, 0.1, 0.5));
+      if (len > 0.55) notes.add(K.at(K.silk(text, Math.min(Math.max(len - 0.1, 0.6), 3.2), 0.46, { ink, bold: len > 1.4 }), x + len / 2, 0.112, 0.8));
+    };
+    let x = X0;
+    for (const p of parts) { row(x, p.value * u, p.color, p.value * u > 1.5 ? `${p.label} ${p.value}` : String(p.value), '#495057'); x += p.value * u; }
+    row(x, (total - used()) * u, '#ced4da', (total - used()) * u > 1.5 ? `${freeLabel} ${total - used()}` : String(total - used()), '#868e96');
   }
-  const parts = segs.map((s) => ({ ...s, value: 0, mesh: K.solid(new T.BoxGeometry(1, H, DZ - 0.08), s.color), text: null }));
-  parts.forEach((p) => { p.mesh.visible = false; group.add(p.mesh); });
-  let freeText = null;
-  const used = () => parts.reduce((s, p) => s + p.value, 0);
-  function place(vals) { // 按各段的值摆好
-    let x = -width / 2;
-    parts.forEach((p, i) => {
-      const w = vals[i] * u;
-      p.mesh.visible = w > 0.001; p.mesh.scale.x = Math.max(0.001, w); p.mesh.position.set(x + w / 2, Y + H / 2 + 0.04, -0.25);
-      x += w;
-    });
-  }
-  function labels() { // 每段上面印"名字 数"，空的那截印"空 数"
-    let x = -width / 2;
-    for (const p of parts) {
-      if (p.text) group.remove(p.text);
-      const w = p.value * u;
-      p.text = w > 0.7 ? K.at(K.silk(`${p.label} ${p.value}`, Math.min(w - 0.1, 2.6), 0.42, { ink: K.inkOn(p.color) }), x + w / 2, Y + H + 0.052, -0.25) : null;
-      if (p.text) group.add(p.text);
-      x += w;
-    }
-    if (freeText) group.remove(freeText);
-    const fw = (total - used()) * u;
-    freeText = fw > 0.7 ? K.at(K.silk(`${freeLabel} ${total - used()}`, Math.min(fw - 0.1, 2.2), 0.4, { ink: '#868e96', bold: false }), x + fw / 2, Y + 0.052, -0.25) : null;
-    if (freeText) group.add(freeText);
-  }
-  place(parts.map(() => 0)); labels();
+  place(parts.map(() => 0)); label();
   const api = {
-    group, footprint: [width + 0.5, DZ + 1.5], total,
+    group, footprint: [width + 1.3, 1.9], total,
     get free() { return total - used(); },
     value: (key) => parts.find((p) => p.key === key).value,
-    // 改几段的值：set({ used: 17, held: 11 })，各段滑到新的长度
+    // 改几段的值：set({ used: 17, held: 11 })，液柱滑到新的长度
     async set(vals, ms = 380) {
       const from = parts.map((p) => p.value), to = parts.map((p) => (vals[p.key] ?? p.value));
       parts.forEach((p, i) => { p.value = to[i]; });
-      for (const p of parts) if (p.text) p.text.visible = false;
-      if (freeText) freeText.visible = false;
+      notes.visible = false;
       await play(K, ms, (k) => place(from.map((v, i) => lerp(v, to[i], k))));
-      labels();
+      label(); notes.visible = true;
     },
-    // 问一句"放得下 n 吗"：一块长 n 的东西往空的那截里放。strict：要严格小于空的才算放得下。
-    // into：放得下时记进哪一段（不给就只是比一下，放完拿走）。返回放不放得下。
-    async fits(n, { label = String(n), color = '#ffd43b', strict = false, into } = {}) {
-      const free = api.free, ok = strict ? n < free : n <= free, w = n * u, x = -width / 2 + used() * u + w / 2;
-      const blk = new T.Group();
-      blk.add(K.at(K.solid(new T.BoxGeometry(w, H, DZ - 0.08), color, { opacity: 0.9 }), 0, H / 2, 0));
-      blk.add(K.at(K.silk(label, Math.min(Math.max(w - 0.1, 0.5), 2.4), 0.42, { ink: K.inkOn(color) }), 0, H + 0.012, 0));
-      group.add(K.at(blk, x, Y + 1.7, -0.25));
-      await wait(260);
+    // 问一句"装得下 n 吗"。strict：要严格小于 free 才算装得下。into：装得下时记进哪一段（不给就只是比一下，比完退回去）。
+    async fits(n, { label: text = String(n), color = '#8ce99a', strict = false, into } = {}) {
+      const free = api.free, ok = strict ? n < free : n <= free, x = X0 + used() * u;
+      const inLen = Math.min(n, free) * u, outLen = Math.max(0, n - free) * u;
+      const inside = bar(color, { opacity: 0.75 }), outside = bar('#fa5252', { opacity: 0.85 }), tag = new T.Group();
+      tag.add(K.box(1.5, 0.07, 0.46, color, 0.1));
+      tag.add(K.at(K.silk(text, 1.36, 0.4, { ink: K.inkOn(color) }), 0, 0.082, 0));
+      tube.add(inside, outside); group.add(K.at(tag, x + (inLen + outLen) / 2, AY + R + 0.5, 0));
+      span(inside, x, 0); span(outside, -X0, 0);
+      await play(K, 200 + 30 * n, (k) => { // 往里推：先填 free 那一截，装不下的接着从管口伸出去
+        const len = (inLen + outLen) * k;
+        span(inside, x, Math.min(len, inLen)); span(outside, -X0 + R * 0.6, Math.max(0, len - inLen));
+      });
       if (ok) {
-        await play(K, 320, (k) => { blk.position.y = Y + 0.04 + 1.66 * (1 - k * k); });
-        await wait(420);
-        if (into) { group.remove(blk); await api.set({ [into]: api.value(into) + n }, 1); } else await vanish(K, blk, 260);
-      } else { // 落到一半就支在外面：超出的那一截伸到条的外头，然后弹回去
-        await play(K, 300, (k) => { blk.position.y = Y + 0.5 + 1.2 * (1 - k * k); });
-        for (let i = 0; i < 2; i++) await play(K, 150, (k) => { blk.position.y = Y + 0.5 + 0.22 * Math.sin(Math.PI * k); });
-        await wait(250);
-        await play(K, 260, (k) => { blk.position.y = Y + 0.5 + 1.2 * k; });
-        await vanish(K, blk, 220);
+        await wait(380);
+        tube.remove(inside, outside);
+        vanish(K, tag, 260);
+        if (into) await api.set({ [into]: api.value(into) + n }, 1);
+        return true;
       }
-      return ok;
+      for (let i = 0; i < 3; i++) await play(K, 90, (k) => { tube.position.x = 0.07 * Math.sin(Math.PI * 2 * k); }); // 装不下：晃一下
+      tube.position.x = 0;
+      await wait(420);
+      await play(K, 300, (k) => { const len = (inLen + outLen) * (1 - k); span(inside, x, Math.min(len, inLen)); span(outside, -X0 + R * 0.6, Math.max(0, len - inLen)); });
+      tube.remove(inside, outside);
+      vanish(K, tag, 220);
+      return false;
     },
   };
   return api;

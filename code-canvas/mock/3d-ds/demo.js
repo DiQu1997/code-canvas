@@ -120,14 +120,14 @@ const TABS = [
       ];
       return { buttons: [['下一步', async () => (n < STEPS.length ? STEPS[n++]() : '演完了。点上面的 Tree 标签可以重来。')]] };
     } },
-  { name: 'Capacity', zh: '容量：已用 / 预留 / 空闲', kind: '讲数量', what: '一个有上限的数量：used / reserved / free 按比例分段，露出底槽的那一截就是 free。', when: '容量、预算、配额——凡是"够不够、还剩多少"。',
-    pad: [10.6, 4], view: { half: 3.6, wide: 6.4, y: 0.6 },
+  { name: 'Capacity', zh: '容量：已用 / 预留 / 空闲', kind: '讲数量', what: '一个有上限的数量，画成一根玻璃管：里面的液柱是 used / reserved，还透明着的那一截就是 free。', when: '容量、预算、配额——凡是"够不够、还剩多少"。',
+    pad: [11.4, 3.6], view: { half: 3.4, wide: 6.6, y: 0.7 },
     build(h) {
       const G = put(h, P.capacity(K, { total: 32, segs: [{ key: 'used', label: 'used', color: BLUE }, { key: 'held', label: 'reserved', color: '#ffd43b' }] }));
       return { start: () => G.set({ used: 17 }),
-        buttons: [['fits(11)？', async () => { const free = G.free, ok = await G.fits(11, { label: '要 11', color: GREEN, into: 'held' }); return ok ? `空着 ${free}，放得下：落进去，记成预留。现在空着 <b>${G.free}</b>。` : `空着只有 <b>${free}</b>，11 放不下：支在外面，弹回去了。`; }],
-          ['释放 7', async () => { const u = G.value('used'); if (u < 7) return '已用的不到 7 了。'; await G.set({ used: u - 7 }); return `已用的少了 7，空的那一截变长了：现在空着 <b>${G.free}</b>。`; }, 1],
-          ['清掉 reserved', async () => { await G.set({ held: 0 }); return `预留清零，空着 <b>${G.free}</b>。`; }, 1]] };
+        buttons: [['fits(11)？', async () => { const free = G.free, ok = await G.fits(11, { label: '要 11', color: GREEN, into: 'held' }); return ok ? `free 有 ${free}，装得下：这一段留在管里，记成 reserved。现在 free 剩 <b>${G.free}</b>。` : `free 只有 <b>${free}</b>，11 装不下：多出来的 ${11 - free} 从管口伸出去（红的那截），整段退回去了。`; }],
+          ['释放 7', async () => { const u = G.value('used'); if (u < 7) return '已用的不到 7 了。'; await G.set({ used: u - 7 }); return `used 少了 7，透明的那一截变长了：现在 free 有 <b>${G.free}</b>。`; }, 1],
+          ['清掉 reserved', async () => { await G.set({ held: 0 }); return `reserved 清零，free 有 <b>${G.free}</b>。`; }, 1]] };
     } },
   { name: 'Item', zh: '元素：在各结构之间移动的同一个对象', kind: '合起来用', what: '同一个元素从 Queue 出来、在 Capacity 上比一比、放进 Array、记进 Map——始终是同一个对象。', when: '讲一个流程时：让读者盯着一样东西，看它依次经过哪些地方。',
     pad: [17, 9.6], view: { half: 6.2, wide: 10.6, y: 0.7 },
