@@ -1,6 +1,6 @@
 // 示范页：三个数据结构道具摆在一张桌面上，用按钮操作。相机和灯照 3D 讲解页的画风（等距斜视、平涂、软影）。
 import * as K from '../3d/kit.js';
-import { queue, stack, hashmap, PALETTE } from './props.js';
+import { queue, stack, mapboard, PALETTE } from './props.js';
 
 const THREE = K.THREE, $ = (s) => document.querySelector(s);
 const stage = $('#stage');
@@ -17,8 +17,8 @@ const scene = new THREE.Scene(), cam = new THREE.OrthographicCamera(-1, 1, 1, -1
 }
 
 // 三个道具沿屏幕的水平方向排开，各自转 45° 正对着镜头：传送带在画面上从左到右，抽屉柜的门板正对着你
-const Q = queue(K), S = stack(K), M = hashmap(K);
-const spots = [[Q, -8.7, '队列 · 传送带', '先进先出'], [S, 0.7, '栈 · 弹簧托盘筒', '后进先出'], [M, 8.1, 'Map · 抽屉柜', '按名字直接找到']];
+const Q = queue(K), S = stack(K), M = mapboard(K);
+const spots = [[Q, -8.7, '队列 · 传送带', '先进先出'], [S, 0.7, '栈 · 弹簧托盘筒', '后进先出'], [M, 8.1, 'Map · 对照表', '一个键指向一个值']];
 for (const [p, t, name, sub] of spots) {
   const w = p.footprint[0] + 1.2, d = p.footprint[1] + 2.4, holder = new THREE.Group();
   holder.rotation.y = Math.PI / 4;
@@ -86,18 +86,18 @@ $('#s-pop').onclick = () => run('s', async () => {
   say('#s-say', label ? `只能拿最上面的 <b>${label}</b>；拿走以后整摞弹上来一格。${sState()}` : '栈是空的。');
 });
 
-const PAIRS = [['cat', 7], ['dog', 2], ['owl', 9], ['fox', 4], ['bee', 1], ['ant', 5]];
+const PAIRS = [['cat', 7], ['dog', 2], ['owl', 9], ['cat', 8], ['fox', 4], ['bee', 1]]; // 第 4 张是同一个键再存一次：只换值，不多一行
 let mn = 0, gn = 0;
 $('#m-put').onclick = () => run('m', async () => {
-  if (mn >= PAIRS.length) return say('#m-say', '示范用的 6 张卡片都存进去了。');
-  const [key, val] = PAIRS[mn], b = await M.put(key, val, PALETTE[mn++ % PALETTE.length]), n = M.drawers[b].cards.length;
-  say('#m-say', `"${key}" 算出来是 <b>${b} 号</b>抽屉，只拉开这一个放进去。` + (n > 1 ? `这个抽屉里已经有 ${n - 1} 张了（撞号），新的排在后面。` : ''));
+  if (mn >= PAIRS.length) return say('#m-say', '示范用的 6 次都存完了。');
+  const [key, val] = PAIRS[mn], r = await M.put(key, val, PALETTE[mn++ % PALETTE.length]);
+  say('#m-say', r.replaced !== null ? `<b>${key}</b> 已经在表里：键不动，箭头那头的值从 ${r.replaced} 换成 <b>${val}</b>。一个键只指向一个值。`
+    : `多了一行：<b>${key} → ${val}</b>。`);
 });
 $('#m-get').onclick = () => run('m', async () => {
-  const stored = PAIRS.slice(0, mn).map((p) => p[0]), ask = [...stored.slice().reverse(), 'emu'];
+  const have = M.entries.map((e) => e.key), ask = [...have.slice().reverse(), 'emu'];
   const key = ask[gn++ % ask.length], r = await M.get(key);
-  say('#m-say', r.val !== null ? `取 "${key}"：算出 <b>${r.bucket} 号</b>，只开这一个抽屉，翻了 ${r.looked} 张就找到，值是 <b>${r.val}</b>。别的抽屉碰都没碰。`
-    : `取 "${key}"：算出 <b>${r.bucket} 号</b>，这个抽屉里${r.looked ? `翻了 ${r.looked} 张都不是` : '是空的'}，所以没有这个名字。`);
+  say('#m-say', r.val !== null ? `取 <b>${key}</b>：顺着它的箭头走过去，值是 <b>${r.val}</b>。` : `取 <b>${key}</b>：表里没有这个键，后面没有箭头，所以什么也拿不到。`);
 });
 
 // 开场先各放几样，画面不空

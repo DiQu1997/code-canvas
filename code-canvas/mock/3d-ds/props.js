@@ -4,7 +4,10 @@
 //
 //   queue   传送带：两头开口，一头进、另一头出，中间插不了队 —— 先进先出
 //   stack   弹簧托盘筒：只有顶上开口，后放的压在上面，只能先拿最上面那个 —— 后进先出
-//   hashmap 抽屉柜 + 投递口：投递口按名字算出抽屉号，直接拉开那一个抽屉 —— 不用挨个找
+//   mapboard 对照表：平铺的一行行「键 → 值」，箭头把谁对着谁直接画出来 —— 一个键只指向一个值
+//
+// 选哪种画法看这一步要讲什么：讲"只能这样拿"的规矩（队列、栈），用形状管住动作的实物；
+// 讲"谁对着谁"的关系（Map、指针），平铺开、用箭头直接连——别把关系关进柜子里。
 
 export const PALETTE = ['#ff8787', '#74c0fc', '#8ce99a', '#ffd43b', '#b197fc', '#ffa94d', '#63e6be', '#f783ac'];
 
@@ -12,19 +15,6 @@ export const PALETTE = ['#ff8787', '#74c0fc', '#8ce99a', '#ffd43b', '#b197fc', '
 const play = (K, ms, fn) => new Promise((res) => K.tween(ms, (k) => { fn(k); if (k >= 1) res(); }));
 const lerp = (a, b, k) => a + (b - a) * k;
 const wait = (ms) => new Promise((res) => setTimeout(res, ms));
-
-// 竖着的一块字（柜门上的编号）：朝 +z
-function sign(K, text, w, h, ink = K.INK) {
-  const cv = document.createElement('canvas'), PX = 160;
-  cv.width = Math.round(w * PX); cv.height = Math.round(h * PX);
-  const g = cv.getContext('2d');
-  g.fillStyle = ink; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.font = `700 ${Math.round(cv.height * 0.7)}px -apple-system, "PingFang SC", sans-serif`;
-  g.fillText(String(text), cv.width / 2, cv.height / 2);
-  const tex = new K.THREE.CanvasTexture(cv);
-  tex.colorSpace = K.THREE.SRGBColorSpace;
-  return new K.THREE.Mesh(new K.THREE.PlaneGeometry(w, h), new K.THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));
-}
 
 // 一样东西淡出再拿掉
 async function vanish(K, obj, ms = 260) {
@@ -166,91 +156,77 @@ export function stack(K, { cap = 7 } = {}) {
   return api;
 }
 
-// ───────────────────────── Map：抽屉柜 + 投递口 ─────────────────────────
-// 一面编了号的抽屉。存一张卡片：先丢进顶上的投递口，它按卡片上的名字算出一个抽屉号，然后只拉开那一个抽屉放进去。
-// 取的时候同样先算号、只开那一个抽屉；两张卡片算出同一个号（撞了），就在同一个抽屉里前后排着，取时挨个翻。
-export const bucketOf = (key, n) => [...key].reduce((s, ch) => s + ch.charCodeAt(0), 0) % n;
-export function hashmap(K, { cols = 4, rows = 2 } = {}) {
-  const T = K.THREE, group = new T.Group(), N = cols * rows;
-  const CW = 1.12, CH = 0.98, W = cols * CW + 0.24, H = rows * CH + 0.24, D = 1.5, Y0 = 0.3;
-  group.add(K.box(W + 0.2, Y0, D + 0.2, '#868e96', 0.06));
-  const body = K.at(K.box(W, H, D, '#dee2e6', 0.06), 0, Y0, 0);
-  group.add(body);
-  // 抽屉：门板朝 +z，里面一个浅盘；拉开 = 整个往 +z 滑出来
-  const drawers = [];
-  for (let i = 0; i < N; i++) {
-    const col = i % cols, row = Math.floor(i / cols); // 0 号在左上角
+// ───────────────────────── Map：对照表 ─────────────────────────
+// 一张平铺的表：每一行左边是键、右边是值，中间一根箭头。存 = 多一行；同一个键再存一次 = 只换掉箭头那头的值；
+// 取 = 键亮起来，一粒光点顺着箭头走到值。谁对着谁一眼看得见，不用翻。
+export function mapboard(K, { rows = 6 } = {}) {
+  const T = K.THREE, group = new T.Group();
+  const RH = 0.8, W = 6.2, D = rows * RH + 1.0, KX = -1.95, VX = 2.0, A0 = -1.1, A1 = 1.2, Y = 0.14;
+  group.add(K.box(W, Y, D, '#e9ecef', 0.12));
+  group.add(K.at(K.silk('键', 1.5, 0.5, { ink: '#868e96' }), KX, Y + 0.012, -D / 2 + 0.38));
+  group.add(K.at(K.silk('值', 1.3, 0.5, { ink: '#868e96' }), VX, Y + 0.012, -D / 2 + 0.38));
+  const rowZ = (i) => -D / 2 + 1.05 + i * RH; // 第 0 行在最里面（画面上最上面）
+  const tile = (text, w, color) => {
     const g = new T.Group();
-    g.position.set(-W / 2 + 0.12 + CW / 2 + col * CW, Y0 + H - 0.12 - CH / 2 - row * CH, D / 2);
-    g.add(K.at(K.box(CW - 0.1, CH - 0.1, 0.08, '#f8f9fa', 0.05), 0, -(CH - 0.1) / 2, 0.02));
-    g.add(K.at(sign(K, i, 0.5, 0.42, '#495057'), 0, 0.12, 0.071));
-    g.add(K.at(K.box(0.36, 0.07, 0.07, '#868e96', 0.02), 0, -0.3, 0.09)); // 把手
-    g.add(K.at(K.box(CW - 0.2, 0.05, D - 0.25, '#e9ecef', 0.03), 0, -CH / 2 + 0.08, -(D - 0.25) / 2)); // 抽屉底
-    group.add(g);
-    drawers.push({ g, cards: [], z0: g.position.z });
-  }
-  // 顶上的投递口（漏斗）和它旁边的显示牌：写着刚算出来的抽屉号
-  const hopX = -W / 2 + 0.75, topY = Y0 + H;
-  group.add(K.at(K.cyl(0.3, 0.42, '#495057', { rTop: 0.55, seg: 28 }), hopX, topY, 0));
-  const board = K.at(K.box(W - 1.9, 0.08, 0.9, '#1b1f27', 0.05), 0.75, topY, 0);
-  group.add(board);
-  let boardText = null;
-  const show = (text) => {
-    if (boardText) group.remove(boardText);
-    boardText = K.at(K.silk(text, W - 2.1, 0.7, { ink: '#ffd43b' }), 0.75, topY + 0.092, 0);
-    group.add(boardText);
+    g.add(K.box(w, 0.22, 0.58, color, 0.08));
+    g.add(K.at(K.silk(text, w - 0.16, 0.5, { ink: K.inkOn(color) }), 0, 0.232, 0));
+    return g;
   };
-  show('名字 → 抽屉号');
-  group.add(K.at(K.silk('先算号，再只开那一个抽屉', 3.6, 0.5, { ink: '#868e96' }), 0, 0.012, D / 2 + 1.75));
-
-  const card = (key, val, color) => {
-    const c = new T.Group();
-    c.add(K.box(0.84, 0.07, 0.34, color, 0.04));
-    c.add(K.at(K.silk(`${key} → ${val}`, 0.8, 0.3, { ink: K.inkOn(color) }), 0, 0.082, 0));
-    return c;
+  const arrow = () => { // 从键指向值；grow 那一段从键那头长出来
+    const g = new T.Group(), grow = new T.Group();
+    grow.add(K.at(K.box(A1 - A0, 0.05, 0.09, '#495057', 0.02, { edges: false }), (A1 - A0) / 2, 0, 0));
+    const head = new T.Mesh(new T.ConeGeometry(0.16, 0.36, 14), new T.MeshLambertMaterial({ color: 0x495057 }));
+    head.rotation.z = -Math.PI / 2; head.position.set(A1 + 0.16, 0.03, 0);
+    g.add(K.at(grow, A0, 0, 0), head);
+    return { g, grow, head };
   };
-  const OPEN = 1.25;
-  const slide = (d, open) => play(K, 260, (k) => { d.g.position.z = d.z0 + OPEN * (open ? k : 1 - k); });
-  const inDrawer = (j) => [0, -CH / 2 + 0.14, -0.3 - j * 0.42]; // 抽屉里第 j 张卡片的位置（靠门的是第 0 张）
-  // 卡片先落进投递口，显示牌亮出算出来的号
-  async function hashIn(c, key) {
-    const b = bucketOf(key, N);
-    group.add(K.at(c, hopX, topY + 2.0, 0));
-    await play(K, 300, (k) => { c.position.y = topY + 2.0 - 1.5 * k * k; });
-    show(`"${key}" → ${b} 号`);
-    await wait(380);
-    return b;
-  }
+  const entries = []; // 按存进来的先后排
+  const drop = (obj, x, i) => { group.add(K.at(obj, x, Y + 2.0, rowZ(i))); return play(K, 240, (k) => { obj.position.y = Y + 2.0 * (1 - k * k); }); };
   const api = {
-    group, footprint: [W + 0.6, D + OPEN + 1.2], drawers,
-    // 存：算号 → 拉开那一个抽屉 → 卡片飞过去放进去（同号的排在后面）→ 关上
+    group, footprint: [W, D], entries,
+    get full() { return entries.length >= rows; },
+    // 存：新的键多一行（键落下 → 箭头长出来 → 值落下）；已有的键只换值
     async put(key, val, color) {
-      const c = card(key, val, color), b = await hashIn(c, key), d = drawers[b], j = d.cards.length;
-      await slide(d, true);
-      const from = c.position.clone(), [tx, ty, tz] = inDrawer(j);
-      const to = new T.Vector3(d.g.position.x + tx, d.g.position.y + ty, d.g.position.z + tz);
-      await play(K, 460, (k) => { c.position.lerpVectors(from, to, k); c.position.y += Math.sin(Math.PI * k) * 0.9; });
-      d.g.add(K.at(c, tx, ty, tz));
-      d.cards.push({ key, val, c });
-      await wait(160);
-      await slide(d, false);
-      return b;
-    },
-    // 取：算号 → 只拉开那一个抽屉 → 从靠门的那张起挨个翻，名字对上的举起来给你看 → 放回、关上
-    async get(key) {
-      const probe = card(key, '?', '#f1f3f5'), b = await hashIn(probe, key), d = drawers[b];
-      vanish(K, probe, 300);
-      await slide(d, true);
-      let found = null;
-      for (const it of d.cards) {
-        const y0 = it.c.position.y, hit = it.key === key;
-        await play(K, 220, (k) => { it.c.position.y = y0 + (hit ? 0.95 : 0.4) * k; });
-        await wait(hit ? 650 : 200);
-        await play(K, 200, (k) => { it.c.position.y = y0 + (hit ? 0.95 : 0.4) * (1 - k); });
-        if (hit) { found = it.val; break; }
+      const old = entries.find((e) => e.key === key);
+      if (old) {
+        const was = old.val, v0 = old.v, i = entries.indexOf(old);
+        await play(K, 220, (k) => { v0.position.y = Y + 0.9 * k; v0.position.x = VX + 0.9 * k; });
+        vanish(K, v0, 300);
+        old.v = tile(String(val), 1.3, '#ffffff'); old.val = val;
+        await drop(old.v, VX, i);
+        return { row: i, replaced: was };
       }
-      await slide(d, false);
-      return { bucket: b, looked: found === null ? d.cards.length : d.cards.findIndex((it) => it.key === key) + 1, val: found };
+      if (api.full) return null;
+      const i = entries.length, e = { key, val, k: tile(key, 1.5, color), a: arrow(), v: tile(String(val), 1.3, '#ffffff') };
+      entries.push(e);
+      await drop(e.k, KX, i);
+      e.a.grow.scale.x = 0.001; e.a.head.visible = false;
+      group.add(K.at(e.a.g, 0, Y + 0.13, rowZ(i)));
+      await play(K, 220, (k) => { e.a.grow.scale.x = Math.max(0.001, k); });
+      e.a.head.visible = true;
+      await drop(e.v, VX, i);
+      return { row: i, replaced: null };
+    },
+    // 取：键抬起来，光点顺着箭头走到值，值抬起来给你看；没有这个键，就是一块虚的键、后面没有箭头
+    async get(key) {
+      const e = entries.find((x) => x.key === key);
+      if (!e) {
+        const ghost = tile(key, 1.5, '#ced4da');
+        ghost.traverse((o) => { if (o.material) { o.material.transparent = true; o.material.opacity = 0.55; } });
+        group.add(K.at(ghost, KX, Y + 0.3, rowZ(Math.min(entries.length, rows - 1)) + (api.full ? RH * 0.55 : 0)));
+        await wait(750);
+        await vanish(K, ghost, 320);
+        return { val: null };
+      }
+      const bead = K.at(K.solid(new T.SphereGeometry(0.13, 16, 12), '#ff5c00', { edges: false, glow: 0.6 }), A0, Y + 0.2, e.k.position.z);
+      await play(K, 200, (k) => { e.k.position.y = Y + 0.3 * k; });
+      group.add(bead);
+      await play(K, 360, (k) => { bead.position.x = lerp(A0, A1 + 0.3, k); });
+      group.remove(bead);
+      await play(K, 200, (k) => { e.v.position.y = Y + 0.45 * k; });
+      await wait(650);
+      await play(K, 220, (k) => { e.k.position.y = Y + 0.3 * (1 - k); e.v.position.y = Y + 0.45 * (1 - k); });
+      return { val: e.val, row: entries.indexOf(e) };
     },
   };
   return api;
