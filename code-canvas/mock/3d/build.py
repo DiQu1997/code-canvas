@@ -77,11 +77,70 @@ def excerpt(repo, ref):
     return out
 
 
+def layered(data):
+    """把 scene.json 里的 layers 变成引擎认识的课程树：每个节点一课，带 parent；
+    一个节点合着的时候画成一块盖板（lid），打开了才看得到它里面的零件（members）和下一层的盖板。
+
+    layers = { snapshot: [旧课号, 步号],  always: [一直看得到的零件],  lids: [盖板零件…],  nodes: [节点…] }
+    节点   = { id, parent?, lid?: 合着时代表它的盖板, part?: 代表它的零件（模块这一层）, members?: 打开后露出的零件,
+               title, intro, take?, frame?: 镜头框住哪些零件（'all' = 全景）, steps: [{ thread?, at, title, text }] }
+    """
+    L = data["layers"]
+    nodes = {n["id"]: n for n in L["nodes"]}
+    kids = {i: [n["id"] for n in L["nodes"] if n.get("parent") == i] for i in nodes}
+    # 旧时间线上某一刻的零件状态，给打开后的零件一个"正在跑"的样子
+    li, si = L["snapshot"]
+    old = data["lessons"][li]
+    snap = {p["id"]: dict(p.get("state") or {}, **(old.get("state") or {}).get(p["id"], {})) for p in data["parts"]}
+    for st in old["steps"][:si]:
+        for fx in st.get("fx", []):
+            if fx[0] == "set":
+                snap[fx[1]].update(fx[2])
+    for lid in L["lids"]:
+        data["parts"].append(dict(lid, kind="lid", model="slab"))
+    for n in L["nodes"]:  # 点盖板 / 点零件进入哪个节点
+        for p in data["parts"]:
+            if p["id"] in (n.get("lid"), n.get("part")):
+                p["opens"] = n["id"]
+    all_ids = [p["id"] for p in data["parts"]]
+
+    def chain(i):
+        return chain(nodes[i]["parent"]) + [i] if nodes[i].get("parent") else [i]
+
+    def under(i):  # 这个节点连同它下面所有节点的零件
+        out = set(nodes[i].get("members", []))
+        for k in kids[i]:
+            out |= under(k) | {nodes[k].get("lid"), nodes[k].get("part")}
+        return out - {None}
+
+    lessons = []
+    for n in L["nodes"]:  # layers.nodes 已经是先根遍历的顺序
+        path = chain(n["id"])
+        visible = set(L.get("always", []))
+        for i in path:
+            visible |= set(nodes[i].get("members", []))
+            visible |= {nodes[k]["lid"] for k in kids[i] if k not in path and nodes[k].get("lid")}
+        homes = {}
+        for t, th in data["threads"].items():  # 线程的家被盖住时，站到盖着它的那块盖板上
+            if th["home"] not in visible:
+                cover = [nodes[k]["lid"] for i in path for k in kids[i] if k not in path and th["home"] in under(k) and nodes[k].get("lid")]
+                homes[t] = cover[0] if cover else None
+        lessons.append({
+            "id": n["id"], "parent": n.get("parent"), "title": n["title"], "intro": n["intro"], "take": n.get("take"),
+            "frame": n.get("frame"), "steps": n["steps"], "state": snap,
+            "absent": [i for i in all_ids if i not in visible] + ["@" + t for t, h in homes.items() if h is None],
+            "homes": {t: h for t, h in homes.items() if h},
+        })
+    data["lessons"] = lessons
+    del data["layers"]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("project")
     ap.add_argument("--repo", required=True)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--layers", action="store_true", help="用 scene.json 里的 layers（分层的课程树）代替 lessons")
     args = ap.parse_args()
 
     proj = Path(args.project).resolve()
@@ -92,6 +151,9 @@ def main():
     if not head.startswith(data["commit"]):
         sys.exit("仓库在 %s，数据写的是 %s" % (head[:7], data["commit"]))
 
+    if args.layers:
+        layered(data)
+    data.pop("layers", None)  # 平铺的页面用不到分层的数据
     ids = {p["id"] for p in data["parts"]}
     n = 0
     src = data["src"] = {}  # "文件:起-止" → 逐字取出的那几行，每行已是带高亮的 HTML
@@ -104,7 +166,7 @@ def main():
                 sys.exit("课的开头状态指向不存在的零件或线程: " + a)
         for st in lesson["steps"]:
             for mv in [st] + st.get("also", []):
-                if mv["thread"] not in data["threads"]:
+                if mv.get("thread") and mv["thread"] not in data["threads"]:
                     sys.exit("步骤里有不存在的线程: " + mv["thread"])
                 for at in mv["at"] if isinstance(mv["at"], list) else [mv["at"]]:
                     if at not in ids:
@@ -117,8 +179,9 @@ def main():
                 text = (models / ("%s.js" % model)).read_text(encoding="utf-8") if model else ""
                 if title not in re.findall(r"title:\s*['\"]([^'\"]+)['\"]", text):
                     sys.exit("步骤点名了不存在的图例: %s「%s」" % (pid, title))
-            src["%s:%d-%d" % tuple(st["code"])] = excerpt(repo, st["code"])
-            n += 1
+            if st.get("code"):  # 分层的课里，上面几层的步只有一句话，没有代码；代码在最底下的内部场景里
+                src["%s:%d-%d" % tuple(st["code"])] = excerpt(repo, st["code"])
+                n += 1
 
     # 零件模型目录：models/ 下每个文件一个模型，文件名就是模型名
     names = sorted(p.stem for p in models.glob("*.js") if not p.stem.startswith("_"))

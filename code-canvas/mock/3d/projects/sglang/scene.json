@@ -5642,5 +5642,876 @@
     }
    }
   }
- ]
+ ],
+ "layers": {
+  "snapshot": [
+   4,
+   13
+  ],
+  "always": [
+   "ipc_req",
+   "ipc_tok",
+   "ipc_str",
+   "pipe",
+   "gpu",
+   "disk"
+  ],
+  "lids": [
+   {
+    "id": "lid_M",
+    "on": "M",
+    "label": "你的进程",
+    "sub": "切 token · 等结果",
+    "x": 0.5,
+    "z": 0.5,
+    "w": 12.2,
+    "d": 15.0,
+    "h": 0.9,
+    "color": "#f08c4a"
+   },
+   {
+    "id": "lid_S",
+    "on": "S",
+    "label": "Scheduler",
+    "sub": "一轮一轮地排",
+    "x": 19.3,
+    "z": 0.5,
+    "w": 31.6,
+    "d": 15.0,
+    "h": 0.9,
+    "color": "#4c7fd0"
+   },
+   {
+    "id": "lid_D",
+    "on": "D",
+    "label": "Detokenizer",
+    "sub": "token → 文字",
+    "x": 0.5,
+    "z": -13.1,
+    "w": 12.2,
+    "d": 8.2,
+    "h": 0.9,
+    "color": "#4fa866"
+   },
+   {
+    "id": "lid_G",
+    "on": "gpu",
+    "label": "GPU 显存",
+    "sub": "权重 · 算过的 K/V · 几张表",
+    "x": 19.8,
+    "z": 19.5,
+    "w": 30.6,
+    "d": 9.5,
+    "h": 0.7,
+    "color": "#8fd19e"
+   },
+   {
+    "id": "g_sched",
+    "on": "libS",
+    "label": "调度",
+    "sub": "谁先谁后",
+    "x": 19.9,
+    "z": 1.1,
+    "w": 11.4,
+    "d": 14.0,
+    "h": 0.7,
+    "color": "#f59f00"
+   },
+   {
+    "id": "g_mem",
+    "on": "libS",
+    "label": "记忆",
+    "sub": "放哪 · 谁能借 · 删谁",
+    "x": 31.9,
+    "z": 1.1,
+    "w": 7.4,
+    "d": 14.0,
+    "h": 0.7,
+    "color": "#2f9e44"
+   },
+   {
+    "id": "g_model",
+    "on": "libS",
+    "label": "模型",
+    "sub": "一步前向怎么跑",
+    "x": 39.9,
+    "z": 1.1,
+    "w": 10.4,
+    "d": 8.6,
+    "h": 0.7,
+    "color": "#7048e8"
+   }
+  ],
+  "nodes": [
+   {
+    "id": "top",
+    "title": "SGLang",
+    "frame": "all",
+    "intro": "一个大模型推理引擎：你交一段提示，它在 GPU 上一个 token 一个 token 地生成文字。",
+    "take": [
+     "三个进程围成一圈",
+     "调度器一轮一轮地排，不等 GPU",
+     "算过的东西留在显存里，后来的请求直接用"
+    ],
+    "steps": [
+     {
+      "at": "lid_M",
+      "title": "交出提示",
+      "text": "你调 generate(提示)。你的进程把文字切成 token，交给 Scheduler。",
+      "cards": [],
+      "thread": "caller"
+     },
+     {
+      "at": "lid_S",
+      "title": "一轮一轮地排",
+      "text": "Scheduler 是一个转个不停的循环。每转一轮，它决定 GPU 下一步算什么。",
+      "cards": [],
+      "thread": "sched"
+     },
+     {
+      "at": "lid_G",
+      "title": "GPU 算一步",
+      "text": "GPU 每算一步，得到一个新 token；算过的中间结果留在显存里，下一步接着用。",
+      "cards": []
+     },
+     {
+      "at": "lid_S",
+      "title": "不等 GPU",
+      "text": "Scheduler 把一步交给 GPU 就不等，回头去排下一步；上一步的结果晚一轮才看。",
+      "cards": [],
+      "thread": "sched"
+     },
+     {
+      "at": "lid_D",
+      "title": "变回文字",
+      "text": "出够了，token 送到 Detokenizer 变回文字，再送回你的进程，generate 返回。",
+      "cards": [],
+      "thread": "detok"
+     },
+     {
+      "at": "lid_G",
+      "title": "开头相同不重算",
+      "text": "下一条请求的开头如果和之前的一样，那一段不用重算。",
+      "cards": []
+     }
+    ]
+   },
+   {
+    "id": "main",
+    "parent": "top",
+    "lid": "lid_M",
+    "members": [
+     "app",
+     "engine",
+     "tok_mgr"
+    ],
+    "frame": [
+     "M"
+    ],
+    "title": "你的进程",
+    "intro": "接你的调用，把文字变成 token 交出去，然后等结果回来。",
+    "steps": [
+     {
+      "at": "tok_mgr",
+      "title": "开一张等待单",
+      "text": "调 generate：给这条请求开一张\"等待单\"，上面挂一个铃。",
+      "cards": [],
+      "thread": "caller"
+     },
+     {
+      "at": "tok_mgr",
+      "title": "切成 token",
+      "text": "分词器把提示切成 token 编号。例：A 的提示切成 10 个。",
+      "cards": [],
+      "thread": "caller"
+     },
+     {
+      "at": "ipc_req",
+      "title": "交出去，等铃",
+      "text": "把编号推进管道交给 Scheduler，自己挂起等铃。",
+      "cards": [],
+      "thread": "caller"
+     },
+     {
+      "at": [
+       "tok_mgr",
+       "app"
+      ],
+      "title": "铃响，返回",
+      "text": "文字从另一根管道回来，铃响，generate 返回。",
+      "cards": [],
+      "thread": "caller"
+     }
+    ]
+   },
+   {
+    "id": "m_engine",
+    "parent": "main",
+    "part": "engine",
+    "frame": [
+     "engine"
+    ],
+    "title": "Engine",
+    "intro": "外壳。你写下 Engine(...) 的那一刻，它把整套东西开起来。",
+    "steps": [
+     {
+      "at": "engine",
+      "title": "起两个进程",
+      "text": "起 Scheduler、Detokenizer 两个进程，用三根单向管道连成一圈：你的进程 → Scheduler → Detokenizer → 你的进程。",
+      "cards": [],
+      "thread": "caller"
+     },
+     {
+      "at": "engine",
+      "title": "Scheduler 开机",
+      "text": "Scheduler 开机时把权重读进 GPU，建好放 K/V 的池子、几张表和一棵空的前缀树。",
+      "cards": [],
+      "thread": "caller"
+     },
+     {
+      "at": "engine",
+      "title": "就绪才返回",
+      "text": "Scheduler 报告就绪，Engine() 才返回。",
+      "cards": [],
+      "thread": "caller"
+     }
+    ]
+   },
+   {
+    "id": "m_tok",
+    "parent": "main",
+    "part": "tok_mgr",
+    "frame": [
+     "tok_mgr"
+    ],
+    "title": "TokenizerManager",
+    "intro": "管分词、管等待单、管收回包。",
+    "steps": [
+     {
+      "at": "tok_mgr",
+      "title": "分词",
+      "text": "分词：文字 → token 编号。",
+      "cards": [],
+      "thread": "caller"
+     },
+     {
+      "at": "tok_mgr",
+      "title": "等待单",
+      "text": "等待单：每条请求一张，结果回来就摇上面的铃。",
+      "cards": [],
+      "thread": "caller"
+     },
+     {
+      "at": "tok_mgr",
+      "title": "守在管口",
+      "text": "一个常驻的收包任务守在回文本的管口。",
+      "cards": [],
+      "thread": "caller"
+     }
+    ]
+   },
+   {
+    "id": "sched",
+    "parent": "top",
+    "lid": "lid_S",
+    "members": [],
+    "frame": [
+     "S"
+    ],
+    "title": "Scheduler",
+    "intro": "一个循环。每一轮：收新请求 → 决定放谁进来 → 排下一步交给 GPU → 回头处理上一步的结果。",
+    "steps": [
+     {
+      "at": "g_sched",
+      "title": "收",
+      "text": "把新到的请求取出来，放进等待队列。",
+      "cards": [],
+      "thread": "sched"
+     },
+     {
+      "at": [
+       "g_mem",
+       "g_sched"
+      ],
+      "title": "放",
+      "text": "显存够才放进来。放之前先查它的开头有没有算过，算过的可以借。",
+      "cards": [],
+      "thread": "sched"
+     },
+     {
+      "at": "g_mem",
+      "title": "排",
+      "text": "把这一轮要算的请求拼成一批，给每个新 token 找好放 K/V 的位置。",
+      "cards": [],
+      "thread": "sched"
+     },
+     {
+      "at": "g_model",
+      "title": "发射",
+      "text": "把这一批交给 GPU，不等它算完。",
+      "cards": [],
+      "thread": "sched"
+     },
+     {
+      "at": "g_sched",
+      "title": "处理",
+      "text": "回头处理上一轮发射的那一步：记下新 token；出够了就发给 Detokenizer。",
+      "cards": [],
+      "thread": "sched"
+     }
+    ]
+   },
+   {
+    "id": "grp_sched",
+    "parent": "sched",
+    "lid": "g_sched",
+    "members": [
+     "loop",
+     "admit",
+     "batch",
+     "result"
+    ],
+    "frame": [
+     "loop",
+     "admit",
+     "batch",
+     "result"
+    ],
+    "title": "调度",
+    "intro": "谁先谁后：每一轮算什么、放谁进来、结果怎么收。",
+    "steps": [
+     {
+      "at": "loop",
+      "title": "调度循环",
+      "text": "每一轮先发射下一步，再处理上一轮发射的那一步。",
+      "cards": [],
+      "thread": "sched"
+     },
+     {
+      "at": "admit",
+      "title": "准入与预算",
+      "text": "等待的请求要过一道闸：它要的比池子里剩的少，才放行。",
+      "cards": [],
+      "thread": "sched"
+     },
+     {
+      "at": "batch",
+      "title": "批",
+      "text": "放行的几条请求拼成一批：每个字段一排数组，第 i 项属于第 i 条。",
+      "cards": [],
+      "thread": "sched"
+     },
+     {
+      "at": "result",
+      "title": "结果处理",
+      "text": "处理上一轮发射的那一步：等结果拷回 CPU → 记下新 token → 结束没有 → 发不发。",
+      "cards": [],
+      "thread": "sched"
+     }
+    ]
+   },
+   {
+    "id": "m_loop",
+    "parent": "grp_sched",
+    "part": "loop",
+    "frame": [
+     "loop"
+    ],
+    "title": "调度循环",
+    "intro": "每一轮先发射下一步，再处理上一轮发射的那一步。",
+    "steps": [
+     {
+      "at": "loop",
+      "title": "结果晚一轮",
+      "text": "所以结果总是晚一轮才到 CPU：轮 1 发射 A 的第一步，轮 2 才拿到它的 token。",
+      "cards": [],
+      "thread": "sched"
+     },
+     {
+      "at": "loop",
+      "title": "输入不回 CPU",
+      "text": "下一步要用的输入 token 不回 CPU，留在 GPU 上的一排格子里，下一步直接取。",
+      "cards": [],
+      "thread": "sched"
+     },
+     {
+      "at": "loop",
+      "title": "例：A 的 8 步",
+      "text": "例：A 要出 8 个 token，共 8 次前向。轮 9 排之前数出\"已确认 7 个 + 还在算的 1 个 = 8\"，就不再发射。",
+      "cards": [],
+      "thread": "sched"
+     },
+     {
+      "at": "loop",
+      "title": "对照：每步都等",
+      "text": "对照：如果每一步都等 GPU 算完再排下一步，CPU 忙的那段时间 GPU 就空着。",
+      "cards": [],
+      "thread": "sched"
+     }
+    ]
+   },
+   {
+    "id": "m_admit",
+    "parent": "grp_sched",
+    "part": "admit",
+    "frame": [
+     "admit"
+    ],
+    "title": "准入与预算",
+    "intro": "等待的请求要过一道闸：它要的比池子里剩的少，才放行。",
+    "steps": [
+     {
+      "at": "admit",
+      "title": "要价",
+      "text": "要价 = 还要新算的 token + 最多还会输出的 + 一点余量。",
+      "cards": [],
+      "thread": "sched"
+     },
+     {
+      "at": "admit",
+      "title": "余额",
+      "text": "余额 = 空槽 + 前缀树里可以腾出来的 − 已经替别人留的。",
+      "cards": [],
+      "thread": "sched"
+     },
+     {
+      "at": "admit",
+      "title": "例：A、B、C",
+      "text": "例：A 要价 19，余额 32，放行。B、C 一起来：B 要价 11、余额 24；C 的余额要先扣掉替 B 留的 11，剩 13，也放行。",
+      "cards": [],
+      "thread": "sched"
+     },
+     {
+      "at": "admit",
+      "title": "用完就丢",
+      "text": "这本账只在挑请求时用，用完就丢。放进来之后槽不够，靠后面每一轮的检查去腾。",
+      "cards": [],
+      "thread": "sched"
+     },
+     {
+      "at": "admit",
+      "title": "对照：24 个槽",
+      "text": "对照：池子只有 24 个槽时，C 被拒，要等。【假设】",
+      "cards": [],
+      "thread": "sched"
+     }
+    ]
+   },
+   {
+    "id": "m_batch",
+    "parent": "grp_sched",
+    "part": "batch",
+    "frame": [
+     "batch"
+    ],
+    "title": "批",
+    "intro": "放行的几条请求拼成一批：每个字段一排数组，第 i 项属于第 i 条。",
+    "steps": [
+     {
+      "at": "batch",
+      "title": "只送新算的",
+      "text": "只把要新算的 token 送去算。例：B、C 各 10 个 token，借来的前 8 个不送，各送 2 个，共 4 个。",
+      "cards": [],
+      "thread": "sched"
+     },
+     {
+      "at": "batch",
+      "title": "换新数组",
+      "text": "发射之后同一个批接着用，但数组换新的、不在原地改：上一步的前向可能还在读旧的。",
+      "cards": [],
+      "thread": "sched"
+     }
+    ]
+   },
+   {
+    "id": "m_result",
+    "parent": "grp_sched",
+    "part": "result",
+    "frame": [
+     "result"
+    ],
+    "title": "结果处理",
+    "intro": "处理上一轮发射的那一步：等结果拷回 CPU → 记下新 token → 结束没有 → 发不发。",
+    "steps": [
+     {
+      "at": "result",
+      "title": "提示进树",
+      "text": "请求的第一步处理完，它的提示就登记进前缀树，后来的请求可以借。",
+      "cards": [],
+      "thread": "sched"
+     },
+     {
+      "at": "result",
+      "title": "先发，后放",
+      "text": "结束时先把 token 发给 Detokenizer，再释放：输出也登记进树、解锁、把表里那一行还回去。",
+      "cards": [],
+      "thread": "sched"
+     },
+     {
+      "at": "result",
+      "title": "例：A 占 17 个槽",
+      "text": "例：A 的第 8 个 token 到手就按长度结束。这第 8 个没再送进模型算，所以没有 K/V；A 一共占 17 个槽。",
+      "cards": [],
+      "thread": "sched"
+     }
+    ]
+   },
+   {
+    "id": "grp_mem",
+    "parent": "sched",
+    "lid": "g_mem",
+    "members": [
+     "radix",
+     "lru",
+     "kv"
+    ],
+    "frame": [
+     "radix",
+     "lru",
+     "kv"
+    ],
+    "title": "记忆",
+    "intro": "算过的东西放在哪、谁能借、不够了删谁。",
+    "steps": [
+     {
+      "at": "radix",
+      "title": "前缀树",
+      "text": "一棵树，按 token 序列记着\"哪一段已经算过、K/V 放在哪些槽\"。",
+      "cards": [],
+      "thread": "sched"
+     },
+     {
+      "at": "lru",
+      "title": "锁与逐出",
+      "text": "树里的 token 占着显存：正在用的不能删，不够时删最久没用的。",
+      "cards": [],
+      "thread": "sched"
+     },
+     {
+      "at": "kv",
+      "title": "KV 池与分配器",
+      "text": "两张表：KV 池里一个 token 占一个\"槽\"；另一张表一条请求一行，记着每个位置的槽号。",
+      "cards": [],
+      "thread": "sched"
+     }
+    ]
+   },
+   {
+    "id": "m_radix",
+    "parent": "grp_mem",
+    "part": "radix",
+    "frame": [
+     "radix"
+    ],
+    "title": "前缀树",
+    "intro": "一棵树，按 token 序列记着\"哪一段已经算过、K/V 放在哪些槽\"。",
+    "steps": [
+     {
+      "at": "radix",
+      "title": "先比，能借就借",
+      "text": "新请求先拿自己的 token 去树里比，开头相同的那一段直接借槽，不重算。",
+      "cards": [],
+      "thread": "sched"
+     },
+     {
+      "at": "radix",
+      "title": "例：B 命中 8",
+      "text": "例：B 和 A 的前 8 个 token 相同，命中 8，只用新算 2 个。",
+      "cards": [],
+      "thread": "sched"
+     },
+     {
+      "at": "radix",
+      "title": "整段借，要劈开",
+      "text": "节点只能整段借。A 的节点有 10 个 token，B 只对上前 8 个，就把节点在第 8 个处劈成两段；K/V 一个都不搬。",
+      "cards": [],
+      "thread": "sched"
+     },
+     {
+      "at": "radix",
+      "title": "至少留一个现算",
+      "text": "至少留一个 token 现算：全借走就没有东西可以用来算下一个词了。",
+      "cards": [],
+      "thread": "sched"
+     }
+    ]
+   },
+   {
+    "id": "m_lru",
+    "parent": "grp_mem",
+    "part": "lru",
+    "frame": [
+     "lru"
+    ],
+    "title": "锁与逐出",
+    "intro": "树里的 token 占着显存：正在用的不能删，不够时删最久没用的。",
+    "steps": [
+     {
+      "at": "lru",
+      "title": "锁是计数",
+      "text": "正在跑的请求给自己用到的那一段上锁。锁是计数：几条请求在用，计数就是几。",
+      "cards": [],
+      "thread": "sched"
+     },
+     {
+      "at": "lru",
+      "title": "删最久没用的叶子",
+      "text": "显存不够时，从没上锁的叶子里挑最久没用的删，够用就停。",
+      "cards": [],
+      "thread": "sched"
+     },
+     {
+      "at": "lru",
+      "title": "例：轮 17",
+      "text": "例：轮 17 要 2 个槽、只剩 1 个，删掉 A 的 7 个输出（那时没人锁它），腾出 7 个槽。",
+      "cards": [],
+      "thread": "sched"
+     }
+    ]
+   },
+   {
+    "id": "m_kv",
+    "parent": "grp_mem",
+    "part": "kv",
+    "frame": [
+     "kv"
+    ],
+    "title": "KV 池与分配器",
+    "intro": "两张表：KV 池里一个 token 占一个\"槽\"；另一张表一条请求一行，记着每个位置的槽号。",
+    "steps": [
+     {
+      "at": "kv",
+      "title": "查两级",
+      "text": "读一个 token 的 K/V 要查两级：先按\"哪一行、第几个位置\"查到槽号，再拿槽号去池子里取。",
+      "cards": [],
+      "thread": "sched"
+     },
+     {
+      "at": "kv",
+      "title": "借前缀就是抄槽号",
+      "text": "借前缀就是抄槽号。例：B、C 两行的前 8 个位置都写着槽 1–8，指向同一份 K/V，不复制。",
+      "cards": [],
+      "thread": "sched"
+     },
+     {
+      "at": "kv",
+      "title": "只还行，不还槽",
+      "text": "请求结束只还行、不还槽：槽留在前缀树里等别人借，不够时才靠逐出收回。",
+      "cards": [],
+      "thread": "sched"
+     }
+    ]
+   },
+   {
+    "id": "grp_model",
+    "parent": "sched",
+    "lid": "g_model",
+    "members": [
+     "worker",
+     "qwen3",
+     "sampler"
+    ],
+    "frame": [
+     "worker",
+     "qwen3",
+     "sampler"
+    ],
+    "title": "模型",
+    "intro": "一步前向怎么跑。",
+    "steps": [
+     {
+      "at": "worker",
+      "title": "模型执行",
+      "text": "把排好的一批变成一次 GPU 前向，取出每条请求的下一个 token。",
+      "cards": [],
+      "thread": "sched"
+     },
+     {
+      "at": "qwen3",
+      "title": "Qwen3 的一层",
+      "text": "一个 token 过一层：先把自己的 k、v 写进槽，再按表读出前面所有 token 的 K/V 做注意力。",
+      "cards": [],
+      "thread": "sched"
+     },
+     {
+      "at": "sampler",
+      "title": "采样",
+      "text": "从模型给每个词打的分里挑出下一个 token。本演示直接挑分数最高的。",
+      "cards": [],
+      "thread": "sched"
+     }
+    ]
+   },
+   {
+    "id": "m_worker",
+    "parent": "grp_model",
+    "part": "worker",
+    "frame": [
+     "worker"
+    ],
+    "title": "模型执行",
+    "intro": "把排好的一批变成一次 GPU 前向，取出每条请求的下一个 token。",
+    "steps": [
+     {
+      "at": "worker",
+      "title": "两种前向",
+      "text": "两种前向：prefill 把提示里没算过的 token 一次算完；decode 每条只算 1 个新 token。",
+      "cards": [],
+      "thread": "sched"
+     },
+     {
+      "at": "worker",
+      "title": "录好的图",
+      "text": "开机时把一连串 GPU 操作录成\"图\"，之后整串回放，省掉逐个下指令。",
+      "cards": [],
+      "thread": "sched"
+     },
+     {
+      "at": "worker",
+      "title": "结果留在 GPU",
+      "text": "结果留在 GPU 上给下一步当输入，另拷一份回 CPU。",
+      "cards": [],
+      "thread": "sched"
+     }
+    ]
+   },
+   {
+    "id": "m_qwen3",
+    "parent": "grp_model",
+    "part": "qwen3",
+    "frame": [
+     "qwen3"
+    ],
+    "title": "Qwen3 的一层",
+    "intro": "一个 token 过一层：先把自己的 k、v 写进槽，再按表读出前面所有 token 的 K/V 做注意力。",
+    "steps": [
+     {
+      "at": "qwen3",
+      "title": "例：B 读 11 个槽",
+      "text": "例：B 的第 11 个 token 要读 11 个槽：前 8 个是 A 当初写的，中间 2 个是 B 自己写的，最后 1 个刚写。",
+      "cards": [],
+      "thread": "sched"
+     },
+     {
+      "at": "qwen3",
+      "title": "28 层都这样",
+      "text": "28 层都这样，每层有自己的一份 KV 池，用同一套槽号。",
+      "cards": [],
+      "thread": "sched"
+     }
+    ]
+   },
+   {
+    "id": "m_sampler",
+    "parent": "grp_model",
+    "part": "sampler",
+    "frame": [
+     "sampler"
+    ],
+    "title": "采样",
+    "intro": "从模型给每个词打的分里挑出下一个 token。",
+    "steps": [
+     {
+      "at": "sampler",
+      "title": "挑最高的",
+      "text": "本演示直接挑分数最高的那个 token。",
+      "cards": [],
+      "thread": "sched"
+     }
+    ]
+   },
+   {
+    "id": "gpu",
+    "parent": "top",
+    "lid": "lid_G",
+    "members": [
+     "weights",
+     "kvbuf",
+     "r2t",
+     "fmap",
+     "graphs"
+    ],
+    "frame": [
+     "gpu"
+    ],
+    "title": "GPU 显存",
+    "intro": "不是进程，是放东西的地方：模型权重、算过的 K/V、几张小表。",
+    "steps": [
+     {
+      "at": "weights",
+      "title": "权重",
+      "text": "开机时从磁盘读进来，之后只读。",
+      "cards": []
+     },
+     {
+      "at": "kvbuf",
+      "title": "KV 池",
+      "text": "每个算过的 token 在每一层留下一份 K、V。存下来，后面的 token 直接读，不用把前面的重算一遍。",
+      "cards": []
+     },
+     {
+      "at": "r2t",
+      "title": "请求表",
+      "text": "一条请求一行，记着它每个位置的 K/V 在哪个槽。",
+      "cards": []
+     },
+     {
+      "at": "fmap",
+      "title": "中转格子",
+      "text": "放每条请求上一步算出的 token，下一步直接从这里取输入。",
+      "cards": []
+     },
+     {
+      "at": "graphs",
+      "title": "录好的图",
+      "text": "开机时录下的一串串 GPU 操作，前向时整串回放。",
+      "cards": []
+     }
+    ]
+   },
+   {
+    "id": "detok",
+    "parent": "top",
+    "lid": "lid_D",
+    "members": [
+     "detok"
+    ],
+    "frame": [
+     "D"
+    ],
+    "title": "Detokenizer",
+    "intro": "把 token 编号变回文字，送回你的进程。",
+    "steps": [
+     {
+      "at": "detok",
+      "title": "收一包",
+      "text": "收到 Scheduler 发来的一包 token 编号。",
+      "cards": [],
+      "thread": "detok"
+     },
+     {
+      "at": "detok",
+      "title": "接着上一段解",
+      "text": "新 token 不单独解：接在上一段后面一起解，再减掉上一段的文字，剩下的就是新文字。",
+      "cards": [],
+      "thread": "detok"
+     },
+     {
+      "at": "detok",
+      "title": "拆开的字先不交",
+      "text": "一个字被拆成两个 token 时先不交，等下一个 token 到了一起解。例：A 输出里的 ✨ 就是这样。",
+      "cards": [],
+      "thread": "detok"
+     },
+     {
+      "at": "ipc_str",
+      "title": "推回去",
+      "text": "文字推回你的进程。",
+      "cards": [],
+      "thread": "detok"
+     }
+    ]
+   }
+  ]
+ }
 }

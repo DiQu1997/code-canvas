@@ -27,7 +27,7 @@ const path = require('path'), fs = require('fs');
     for (let s = 0; s < n; s++) {
       await page.goto(url + `#${l + 1}-${s + 1}`); await page.reload();
       await page.waitForFunction(() => window.__stage && window.__stage.ready); await page.waitForTimeout(700);
-      if (D.lessons[l].steps.length && !(await page.evaluate(() => document.querySelectorAll('li.cur .code pre').length))) noCode.push(`${l}-${s + 1}`);
+      if (D.lessons[l].steps.length && D.lessons[l].steps[s].code && !(await page.evaluate(() => document.querySelectorAll('li.cur .code pre').length))) noCode.push(`${l}-${s + 1}`); // 分层的课里上面几层的步本来就没有代码
       if (shots) await page.screenshot({ path: path.join(out, 'outer', `so-${l}-${s + 1}.png`) });
       outer++;
     }

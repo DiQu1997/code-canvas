@@ -66,7 +66,7 @@ export function paint(mesh, color) {
 export const silks = [];
 export function silk(text, w, d, opt = {}) {
   const lw = opt.rot ? d : w, ld = opt.rot ? w : d;
-  const PX = 110, cw = Math.max(8, Math.round(lw * PX)), ch = Math.max(8, Math.round(ld * PX));
+  const PX = opt.px || 110, cw = Math.max(8, Math.round(lw * PX)), ch = Math.max(8, Math.round(ld * PX)); // px：每个单位长度画多少像素；很大的一块字（盖板）调小它，字就按比例变大、画布不变大
   const cv = document.createElement('canvas');
   cv.width = cw; cv.height = ch;
   const g = cv.getContext('2d');

@@ -87,6 +87,15 @@
   .pins b { display: block; }
   button.dive { display: block; margin: 10px 0 2px; padding: 8px 12px; font: inherit; font-weight: 600; color: #fff; background: var(--ink); border: 0; border-radius: 9px; cursor: pointer; }
   .kicker a { color: inherit; text-decoration: underline; cursor: pointer; }
+  /* 分层的课：要带走的几件事、这一层能点开的东西、回到上一层 */
+  .take { margin: 0 0 12px; padding: 8px 11px; background: #f6efe0; border-radius: 9px; font-size: 13.5px; }
+  .take b { display: block; margin-bottom: 2px; color: #c2410c; font-size: 12.5px; } .take span { display: block; }
+  .kids { display: grid; gap: 7px; }
+  .kids button { text-align: left; padding: 8px 11px; font: inherit; color: var(--ink); background: #fff; border: 1.5px solid var(--line); border-left: 4px solid var(--ink); border-radius: 9px; cursor: pointer; }
+  .kids button b { display: block; } .kids button span { display: block; font-size: 12.5px; color: var(--mute); }
+  #upl { margin: 14px 0 6px; padding: 8px 14px; font: inherit; color: var(--ink); background: var(--panel); border: 1.5px solid var(--line); border-radius: 9px; cursor: pointer; }
+  #lessons > span { flex: none; align-self: center; color: var(--mute); font-size: 13px; }
+  #lessons button.kid { border-style: dashed; }
   .lg small { display: block; font: 11px/1.5 ui-monospace, Menlo, monospace; color: #a39a86; }
   #nav { display: flex; gap: 8px; padding: 10px 14px; border-top: 1.5px solid var(--line); }
   #nav button { flex: 1; padding: 9px; font-size: 14px; }

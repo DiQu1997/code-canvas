@@ -56,7 +56,7 @@ function addPart(def) {
   } else {
     // rot：零件绕竖轴转 90° 的倍数（模型的 +x 转到世界的 +z 是 90）。w、d 写的是转完之后占的地方，所以转 90 / 270 时模型拿到的宽深要对调
     const quarter = (def.rot || 0) % 180 !== 0;
-    model = (MODELS[def.model] || MODELS.slab).default(K, { w: quarter ? def.d : def.w, d: quarter ? def.w : def.d, h: def.h, color: def.color, label: def.label, sub: def.sub, flat: def.flat, threads: threadColors });
+    model = (MODELS[def.model] || MODELS.slab).default(K, { w: quarter ? def.d : def.w, d: quarter ? def.w : def.d, h: def.h, color: def.color, label: def.label, sub: def.sub, flat: def.flat, lid: def.kind === 'lid', threads: threadColors });
     model.group.rotation.y = -(def.rot || 0) * Math.PI / 180;
     body.add(model.group);
     top = model.top;
@@ -205,6 +205,15 @@ const marks = new THREE.Group(); // 轨迹和落点光圈
 world.add(marks);
 let hops = [], applyGen = 0; // 正在跳的小人（一步里可能几个一起跳）
 const lesson = () => D.lessons[L];
+// 课可以是一棵树（分层的讲法）：最上面一课最宏观，课里的盖板 / 零件带 opens，点开就进到下一层的那一课；没有 parent 的课照旧平铺。
+const tree = D.lessons.some((l) => l.parent != null);
+const lessonAt = Object.fromEntries(D.lessons.filter((l) => l.id != null).map((l) => [l.id, D.lessons.indexOf(l)]));
+const parentOf = (l) => (D.lessons[l].parent != null ? lessonAt[D.lessons[l].parent] : -1);
+const kidsOf = (l) => D.lessons.map((x, i) => i).filter((i) => D.lessons[l].id != null && D.lessons[i].parent === D.lessons[l].id);
+const pathTo = (l) => (parentOf(l) < 0 ? [l] : [...pathTo(parentOf(l)), l]);
+const came = {}; // 点开某一层时，上一层停在第几步；回去时回到那一步
+const deepen = (hex, k = 0.5) => { const raw = new THREE.Color(hex); return '#' + (K.lum(raw) > 0.45 ? raw.lerp(new THREE.Color(K.INK), k) : raw).getHexString(); }; // 浅色压深，白字才读得出
+const stepColor = (st) => (st.thread ? D.threads[st.thread].color : deepen(P[way(st).slice(-1)[0]].def.color, 0.55)); // 没有线程的步（只是指着一样东西讲）用那个零件的颜色
 const way = (st) => (Array.isArray(st.at) ? st.at : [st.at]);
 const legendOf = (id) => ((P[id].model && P[id].model.legend) || []).map((l) => ({ part: P[id], l }));
 // 这一步讲哪几条图例：步骤里点了名就用点名的（可以指到旁边别的零件上），没点名就是落点零件的全部
@@ -256,12 +265,13 @@ function replay(upto) {
   const pos = {}, vis = {}, state = {}, legs = [], moves = [];
   const on = {}; // 每个线程此刻站在哪个零件上
   // 每课从时间线上不同的地方开始：课里可以给开头的状态（state），也可以列出这时还不存在的零件和线程（absent，线程写 @id）
-  const ls = lesson(), absent = ls.absent || [], init = ls.state || {};
-  threadIds.forEach((t) => { on[t] = D.threads[t].home; pos[t] = standAt(on[t], t); vis['@' + t] = !absent.includes('@' + t); });
+  const ls = lesson(), absent = ls.absent || [], init = ls.state || {}, homes = ls.homes || {};
+  threadIds.forEach((t) => { on[t] = homes[t] || D.threads[t].home; pos[t] = standAt(on[t], t); vis['@' + t] = !absent.includes('@' + t); });
   D.parts.forEach((p) => { vis[p.id] = !p.hidden && !absent.includes(p.id); state[p.id] = { ...(p.state || {}), ...(init[p.id] || {}) }; });
   ls.steps.slice(0, upto + 1).forEach((st, i) => {
     // 这一步的主角线程走一段；also 里的线程同一时刻也各走一段（比如两张卡上的进程一起算）。还没出现的线程第一次走就出现
     for (const mv of [st, ...(st.also || [])]) {
+      if (!mv.thread) { const land = way(mv).slice(-1)[0]; legs.push({ i, main: mv === st, thread: null, pts: [P[land].top.clone()], from: null, land }); continue; } // 没有线程：谁也不动，只是指着这个零件讲（步号圆圈落在零件上）
       vis['@' + mv.thread] = true;
       const pts = [pos[mv.thread].clone()];
       for (const id of way(mv)) pts.push(standAt(id, mv.thread));
@@ -325,7 +335,7 @@ function apply(animate) {
   }
   for (const g of now) {
     const d = P[g.land].def, halo = new THREE.Mesh(K.rbox(d.w + 0.36, 0.03, d.d + 0.36, 0.26),
-      new THREE.MeshBasicMaterial({ color: D.threads[g.thread].color }));
+      new THREE.MeshBasicMaterial({ color: g.thread ? D.threads[g.thread].color : stepColor(steps[S]) }));
     marks.add(K.at(halo, d.x + d.w / 2, (baseY[d.on] ?? 0) + 0.005, d.z + d.d / 2));
   }
   hops = [];
@@ -337,9 +347,11 @@ function apply(animate) {
     }
     // 镜头框住主角线程的落点和这一步讲到的零件。同时在动的别的线程不硬框进来（它们常在另一块板上，框进来零件就太小了）；
     // 要让读者看它，就在 cards 里点名它那边的零件
-    const shown = legendFor(steps[S]);
-    focus([...new Set([P[land], ...shown.map((x) => x.part)])].flatMap(partBox), animate ? 700 : 0);
-    cards(shown, [...lands, main.from]);
+    // 课里给了 frame 就整课用同一个取景（分层的课：'all' = 全景，或框住打开的那一块），小人在里面跳，镜头不跟着晃
+    const shown = legendFor(steps[S]), fr = lesson().frame;
+    if (fr === 'all') overview(animate ? 700 : 0);
+    else focus([...new Set([...(fr ? fr.map((id) => P[id]) : [P[land]]), ...shown.map((x) => x.part)])].flatMap(partBox), animate ? 700 : 0);
+    cards(shown, [...lands, main.from].filter(Boolean));
   } else {
     overview(animate ? 620 : 0);
     cards(null);
@@ -356,7 +368,7 @@ function visits(id) {
   const rows = D.lessons.flatMap((ls, l) => ls.steps.map((st, i) => ({ l, i, st }))
     .filter(({ st }) => [st, ...(st.also || [])].some((mv) => way(mv).slice(-1)[0] === id) || (st.cards || []).some(([p]) => p === id)));
   return rows.length ? '<h3>经过它的步骤</h3><ol class="steps">' + rows.map(({ l, i, st }) =>
-    `<li data-l="${l}" data-i="${i}"><span class="n" style="background:${D.threads[st.thread].color}">${i + 1}</span><div><b>${esc(D.lessons[l].title)} · ${esc(st.title)}</b></div></li>`).join('') + '</ol>' : '';
+    `<li data-l="${l}" data-i="${i}"><span class="n" style="background:${stepColor(st)}">${i + 1}</span><div><b>${esc(D.lessons[l].title)} · ${esc(st.title)}</b></div></li>`).join('') + '</ol>' : '';
 }
 const legendList = (items, cls) => (items.length ? `<ul class="lg ${cls}">${items.map(({ l }) => `<li><b>${esc(l.title)}</b>${esc(l.text)}<small>${esc(l.ref[0])}:${l.ref[1]}${l.ref[2] > l.ref[1] ? '–' + l.ref[2] : ''}</small></li>`).join('')}</ul>` : '');
 function panel() {
@@ -368,7 +380,7 @@ function panel() {
   const diveBtn = (id) => (hasDeep(id) ? `<button class="dive" data-id="${id}">进入 ${esc(P[id].def.label)} 内部，一步步看 →</button>` : '');
   if (deep) {
     const d = P[deep.id].def, m = deep.m;
-    const raw = new THREE.Color(d.color), badge = '#' + (K.lum(raw) > 0.45 ? raw.lerp(new THREE.Color(K.INK), 0.55) : raw).getHexString(); // 浅色零件的步号圈压深，白字才读得出
+    const badge = deepen(d.color, 0.55); // 浅色零件的步号圈压深，白字才读得出
     $('#body').innerHTML = `<div class="kicker"><a id="up">← ${esc(D.title)}</a> › ${esc(d.label)} 内部</div><h2>${esc(m.title)}</h2><p class="intro${deep.i ? ' folded' : ''}">${esc(m.intro || '')}</p>`
       + '<ol class="steps">' + m.steps.map((st, i) => `<li class="${i === deep.i ? 'cur' : i < deep.i ? 'done' : ''}" data-d="${i}"><span class="n" style="background:${badge}">${i + 1}</span><div><b>${esc(st.title)}</b>`
         + (i === deep.i ? `<p>${esc(st.text)}</p>` + ((st.notes || []).length ? '<ul class="pins">' + st.notes.map((nt, k) =>
@@ -390,29 +402,44 @@ function panel() {
       + (legendList(legendOf(inspecting), 'open') || '<p class="scope">这个零件还没有图例。</p>') + diveBtn(inspecting) + visits(inspecting) + '<button id="back">← 回到步骤</button>';
     return;
   }
-  let h = `<div class="kicker">第 ${L + 1} 课 / 共 ${D.lessons.length} 课</div><h2>${esc(ls.title)}</h2><p class="intro${n && S ? ' folded' : ''}">${esc(ls.intro)}</p>`; // 开场白只在这一课的第 1 步完整显示；之后收成一行（点一下展开），右栏留给当前这一步
+  const up = parentOf(L), kids = kidsOf(L);
+  const kicker = !tree ? `第 ${L + 1} 课 / 共 ${D.lessons.length} 课`
+    : up < 0 ? '最上面一层' : pathTo(L).slice(0, -1).map((i) => `<a class="crumb" data-l="${i}">${esc(D.lessons[i].title)}</a>`).join(' › ') + ' ›';
+  let h = `<div class="kicker">${kicker}</div><h2>${esc(ls.title)}</h2><p class="intro${n && S ? ' folded' : ''}">${esc(ls.intro)}</p>`
+    + (ls.take && !S ? `<p class="take"><b>要带走的三件事</b>${ls.take.map((t, i) => `<span>${'①②③④'[i]} ${esc(t)}</span>`).join('')}</p>` : ''); // 开场白只在这一课的第 1 步完整显示；之后收成一行（点一下展开），右栏留给当前这一步
   if (!n) {
     h += `<h3>这块板子怎么看</h3><dl class="howto">${D.howto.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`;
     h += `<p class="scope">${esc(D.not_covered)}</p>`;
   } else {
     h += '<ol class="steps">' + ls.steps.map((st, i) => {
-      const c = D.threads[st.thread].color, cur = i === S;
+      const c = stepColor(st), cur = i === S;
       let li = `<li class="${cur ? 'cur' : i < S ? 'done' : ''}" data-i="${i}"><span class="n" style="background:${c}">${i + 1}</span><div><b>${esc(st.title)}</b>`;
       if (cur) {
         li += `<p>${esc(st.text)}</p>`;
         li += codeBox(st.code);
         // 手机上图例卡只放得下标题，正文和出处列在这里
-        li += legendList(legendFor(st), '') + diveBtn(way(st).slice(-1)[0]);
+        const at = way(st).slice(-1)[0], to = lessonAt[P[at].def.opens]; // 落在一块盖板 / 一个能点开的零件上：给一个"点开"的按钮；已经在它那一层了才是"进入内部"
+        li += legendList(legendFor(st), '') + (to !== undefined && to !== L ? `<button class="dive openk" data-l="${to}">点开 ${esc(P[at].def.label)} →</button>` : diveBtn(at));
       }
       return li + '</div></li>';
     }).join('') + '</ol>';
+    if (kids.length) h += `<h3>${up < 0 ? '哪一块都可以点开' : '这一层里可以点开'}</h3><div class="kids">${kids.map((i) => `<button class="openk" data-l="${i}"><b>${esc(D.lessons[i].title)}</b><span>${esc(D.lessons[i].intro)}</span></button>`).join('')}</div>`;
+    if (up >= 0) h += `<button id="upl">← 回到 ${esc(D.lessons[up].title)}</button>`;
   }
   $('#body').innerHTML = h;
   const last = S >= n - 1;
-  $('#prev').disabled = L === 0 && S === 0;
-  $('#next').textContent = last ? (L < D.lessons.length - 1 ? '下一课 →' : '到头了') : '下一步 →';
-  $('#next').disabled = last && L === D.lessons.length - 1;
-  document.querySelectorAll('#lessons button').forEach((b, i) => b.classList.toggle('on', i === L));
+  if (tree) { // 一层讲完：回到上一层；最上面一层讲完就等读者自己点开一块
+    $('#prev').disabled = S === 0 && up < 0;
+    $('#next').textContent = last ? (up < 0 ? '点开一块往下看' : '回到上一层 ↑') : '下一步 →';
+    $('#next').disabled = last && up < 0;
+    $('#lessons').innerHTML = pathTo(L).map((i) => `<button data-l="${i}"${i === L ? ' class="on"' : ''}>${esc(D.lessons[i].title)}</button>`).join('<span>›</span>')
+      + (kids.length ? '<span>点开 ▸</span>' + kids.map((i) => `<button data-l="${i}" class="kid">${esc(D.lessons[i].title)}</button>`).join('') : '');
+  } else {
+    $('#prev').disabled = L === 0 && S === 0;
+    $('#next').textContent = last ? (L < D.lessons.length - 1 ? '下一课 →' : '到头了') : '下一步 →';
+    $('#next').disabled = last && L === D.lessons.length - 1;
+    document.querySelectorAll('#lessons button').forEach((b, i) => b.classList.toggle('on', i === L));
+  }
   const cur = $('#body li.cur');
   if (S === 0) $('#body').scrollTop = 0;
   else if (cur && !small()) cur.scrollIntoView({ block: 'nearest' });
@@ -422,10 +449,18 @@ function go(l, s, animate) {
   S = Math.max(0, Math.min(Math.max(0, lesson().steps.length - 1), s));
   apply(animate);
 }
+// 分层的课：跳到树上的另一课。往下点开时记住这一层停在哪一步；回到上面某一层时回到当初离开的那一步
+function jump(l, animate = true) {
+  const path = pathTo(L), k = path.indexOf(l);
+  if (k >= 0 && k < path.length - 1) return go(l, came[path[k + 1]] ?? 0, false);
+  if (parentOf(l) === L) came[l] = S;
+  go(l, 0, animate);
+}
+const upLevel = () => parentOf(L) >= 0 && jump(parentOf(L));
 const next = () => (deep ? (deep.i < deep.m.steps.length - 1 ? enter(deep.id, deep.i + 1, true) : apply(false))
-  : S < lesson().steps.length - 1 ? go(L, S + 1, true) : go(L + 1, 0, true));
+  : S < lesson().steps.length - 1 ? go(L, S + 1, true) : tree ? upLevel() : go(L + 1, 0, true));
 const prev = () => (deep ? (deep.i > 0 ? enter(deep.id, deep.i - 1, false) : apply(false))
-  : S > 0 ? go(L, S - 1, false) : L > 0 && go(L - 1, D.lessons[L - 1].steps.length - 1, false));
+  : S > 0 ? go(L, S - 1, false) : tree ? upLevel() : L > 0 && go(L - 1, D.lessons[L - 1].steps.length - 1, false));
 
 // ---------- 标注卡 + 引线 ----------
 let cardEls = [];
@@ -534,7 +569,7 @@ function layout() {
   for (const leg of [...Object.values(last), ...now]) {
     const cur = leg.i === S, end = leg.pts[leg.pts.length - 1];
     const [x, y] = toScreen(end.clone().setY(end.y + (cur ? 1.3 : 0.3)));
-    svg += `<g opacity="${cur ? 1 : 0.45}"><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(cur ? 11 : 7.5) * (sm ? 0.75 : 1)}" fill="${D.threads[leg.thread].color}" stroke="#fff" stroke-width="2"/><text x="${x.toFixed(1)}" y="${(y + 4).toFixed(1)}"${cur ? '' : ' style="font-size:9px"'}>${leg.i + 1}</text></g>`;
+    svg += `<g opacity="${cur ? 1 : 0.45}"><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(cur ? 11 : 7.5) * (sm ? 0.75 : 1)}" fill="${leg.thread ? D.threads[leg.thread].color : stepColor(lesson().steps[leg.i])}" stroke="#fff" stroke-width="2"/><text x="${x.toFixed(1)}" y="${(y + 4).toFixed(1)}"${cur ? '' : ' style="font-size:9px"'}>${leg.i + 1}</text></g>`;
   }
   if (deep) svg += pinsSvg(W, H);
   $('#leads').setAttribute('viewBox', `0 0 ${W} ${H}`);
@@ -721,8 +756,9 @@ gl.addEventListener('pointermove', (e) => {
 ['pointerup', 'pointercancel'].forEach((t) => gl.addEventListener(t, (e) => { ptrs.delete(e.pointerId); pinch = 0; }));
 gl.addEventListener('pointerup', (e) => { // 没拖动的一次点按 = 点零件
   if (deep || !downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 6) return;
-  const id = pick(e.clientX, e.clientY);
-  if (id) inspect(id); else if (inspecting) apply(false);
+  const id = pick(e.clientX, e.clientY), to = id ? lessonAt[P[id].def.opens] : undefined;
+  if (to !== undefined && to !== L) jump(to); // 点一块盖板 / 一个能点开的零件：进到它那一层
+  else if (id) inspect(id); else if (inspecting) apply(false);
 });
 gl.addEventListener('wheel', (e) => { e.preventDefault(); zoomBy(Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
 window.addEventListener('keydown', (e) => {
@@ -744,6 +780,8 @@ $('#home').onclick = () => (deep ? focus(deepBox(deep.m), 420, true) : overview(
 $('#body').addEventListener('click', (e) => {
   const folded = e.target.closest('.intro.folded'); if (folded) { folded.classList.toggle('open'); return; }
   if (e.target.closest('#back') || e.target.closest('#up')) return apply(false);
+  if (e.target.closest('#upl')) return upLevel();
+  const ok = e.target.closest('.openk, .crumb'); if (ok) return jump(+ok.dataset.l);
   const dive = e.target.closest('button.dive'), ds = e.target.closest('li[data-d]');
   if (dive) return enter(dive.dataset.id);
   if (ds) return enter(deep.id, +ds.dataset.d, false);
@@ -756,8 +794,8 @@ $('#title').innerHTML = `<b>${esc(D.title)}</b><span>${esc(D.subtitle)}</span>`;
 $('#keys').innerHTML = [[D.threads.caller.color, '这一步在读或写'], ['#ffc9a8', '前几步动过'], ['#e0b34a', '已算定、不再变'], ['#1b1f27', '比较 / 计算结果'], ['#495057', '变量名牌']]
   .map(([c, t]) => `<span><i style="background:${c}"></i>${t}</span>`).join('') + '<span><i class="dash"></i>假设 / 不存在</span>';
 $('#legend').innerHTML = threadIds.map((t) => `<span><i style="background:${D.threads[t].color}"></i>${esc(D.threads[t].label)}</span>`).join('');
-$('#lessons').innerHTML = D.lessons.map((l, i) => `<button data-l="${i}"><em>${i + 1}</em>${esc(l.title)}</button>`).join('');
-$('#lessons').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) go(+b.dataset.l, 0, false); });
+if (!tree) $('#lessons').innerHTML = D.lessons.map((l, i) => `<button data-l="${i}"><em>${i + 1}</em>${esc(l.title)}</button>`).join(''); // 分层的课：这一栏是"从顶层到这里的路 + 这一层能点开的"，每次由 panel() 重画
+$('#lessons').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) (tree ? jump(+b.dataset.l) : go(+b.dataset.l, 0, false)); });
 
 fit();
 target.copy(home);
