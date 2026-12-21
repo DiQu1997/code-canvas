@@ -9,6 +9,7 @@ ok three "$CANVAS_THREE/build/three.module.js"
 ok esbuild "$CANVAS_ESBUILD"
 ok playwright "$NODE_PATH/playwright/package.json"
 ok chromium "$CANVAS_TEST_CHROMIUM"
+python3 -c "import pygments" 2>/dev/null && echo "OK    pygments $(python3 -c 'import pygments;print(pygments.__version__)')" || { echo "缺    pygments（代码框的语法高亮）：pip install pygments"; bad=1; }
 command -v node >/dev/null && echo "OK    node $(node --version)" || { echo "缺    node"; bad=1; }
 for p in "$HERE"/projects/*/; do
   name=$(basename "$p"); want=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['commit'])" "$p/scene.json" 2>/dev/null) || continue

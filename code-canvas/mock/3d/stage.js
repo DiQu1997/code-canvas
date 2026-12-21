@@ -361,9 +361,9 @@ function visits(id) {
 const legendList = (items, cls) => (items.length ? `<ul class="lg ${cls}">${items.map(({ l }) => `<li><b>${esc(l.title)}</b>${esc(l.text)}<small>${esc(l.ref[0])}:${l.ref[1]}${l.ref[2] > l.ref[1] ? '–' + l.ref[2] : ''}</small></li>`).join('')}</ul>` : '');
 function panel() {
   const ls = lesson(), n = ls.steps.length;
-  const codeBox = (code) => { // 代码由构建脚本按 [文件, 起, 止] 从仓库逐字取好，放在 D.src 里
+  const codeBox = (code) => { // 代码由构建脚本按 [文件, 起, 止] 从仓库逐字取好、做好语法高亮（每行一段 HTML），放在 D.src 里
     const src = code && D.src[`${code[0]}:${code[1]}-${code[2]}`];
-    return src ? `<div class="code"><div class="ref" title="${esc(code[0])}"><b>${esc(code[0].split('/').pop())}:${code[1]}–${code[2]}</b><span>${esc(code[0].split('/').slice(0, -1).join('/'))}</span></div><pre>${src.map((ln, k) => `<i>${code[1] + k}</i>${esc(ln) || ' '}`).join('\n')}</pre></div>` : '';
+    return src ? `<div class="code"><div class="ref" title="${esc(code[0])}"><b>${esc(code[0].split('/').pop())}:${code[1]}–${code[2]}</b><span>${esc(code[0].split('/').slice(0, -1).join('/'))}</span></div><pre>${src.map((ln, k) => `<i>${code[1] + k}</i>${ln || ' '}`).join('\n')}</pre></div>` : '';
   };
   const diveBtn = (id) => (hasDeep(id) ? `<button class="dive" data-id="${id}">进入 ${esc(P[id].def.label)} 内部，一步步看 →</button>` : '');
   if (deep) {

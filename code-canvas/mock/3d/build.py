@@ -9,6 +9,7 @@
 three.js 和 esbuild 用本机已有的：CANVAS_THREE 指到 three 包目录，CANVAS_ESBUILD 指到 esbuild。
 """
 import argparse
+import html
 import json
 import os
 import re
@@ -17,15 +18,63 @@ import sys
 import textwrap
 from pathlib import Path
 
+from pygments.lexers import TextLexer, get_lexer_for_filename
+from pygments.token import Token
+from pygments.util import ClassNotFound
+
 HERE = Path(__file__).resolve().parent
 
 
+# 语法高亮：Pygments 的记号类型归成几组，每组一个 class（颜色在 page.html 的 .code pre 下）。
+HL = [(Token.Comment, "c"), (Token.Literal.String.Doc, "c"), (Token.Literal.String, "s"), (Token.Literal.Number, "m"),
+      (Token.Keyword, "k"), (Token.Operator.Word, "k"), (Token.Name.Function, "f"), (Token.Name.Class, "f"),
+      (Token.Name.Decorator, "d"), (Token.Name.Builtin, "b"), (Token.Name.Exception, "b")]
+_files = {}
+
+
+def tokens_by_line(repo, f):
+    """整个文件交给 Pygments 分词，再按行切开：一行是一串 (class, 文字)。
+    整个文件一起分词，代码框从 docstring 或多行字符串中间起头时颜色才对。"""
+    if f not in _files:
+        text = (repo / f).read_text(encoding="utf-8")
+        try:
+            lexer = get_lexer_for_filename(f, stripnl=False, ensurenl=False)
+        except ClassNotFound:
+            lexer = TextLexer(stripnl=False, ensurenl=False)
+        rows = [[]]
+        for ttype, value in lexer.get_tokens(text):
+            cls = next((c for t, c in HL if ttype in t), "")
+            for i, piece in enumerate(value.split("\n")):
+                if i:
+                    rows.append([])
+                if piece:
+                    rows[-1].append((cls, piece))
+        if ["".join(v for _, v in r) for r in rows] != text.split("\n"):  # 高亮不许改动一个字
+            sys.exit("高亮后的文字和原文件对不上: " + f)
+        _files[f] = rows
+    return _files[f]
+
+
 def excerpt(repo, ref):
+    """按 [文件, 起, 止] 逐字取出那几行，去掉公共缩进，每行是一段带高亮 span 的 HTML。"""
     f, a, b = ref
-    lines = (repo / f).read_text(encoding="utf-8").split("\n")
-    if not (1 <= a <= b <= len(lines)):
+    rows = tokens_by_line(repo, f)
+    if not (1 <= a <= b <= len(rows)):
         sys.exit("行号超出文件范围: %s:%d-%d" % (f, a, b))
-    return textwrap.dedent("\n".join(lines[a - 1:b])).split("\n")
+    rows = rows[a - 1:b]
+    plain = ["".join(v for _, v in r) for r in rows]
+    margin = min((len(ln) - len(ln.lstrip()) for ln in plain if ln.strip()), default=0)
+    out = []
+    for r, ln in zip(rows, plain):
+        cut, html_line = (margin if ln.strip() else len(ln)), ""
+        for cls, v in r:
+            v, cut = v[cut:], max(0, cut - len(v))
+            if v:
+                html_line += '<span class="%s">%s</span>' % (cls, html.escape(v, quote=False)) if cls else html.escape(v, quote=False)
+        out.append(html_line)
+    if [html.unescape(re.sub(r"<[^>]+>", "", ln)) for ln in out] != textwrap.dedent("\n".join(plain)).split("\n"):
+        sys.exit("高亮后的那几行和原文对不上: %s:%d-%d" % (f, a, b))
+    return out
 
 
 def main():
@@ -45,7 +94,7 @@ def main():
 
     ids = {p["id"] for p in data["parts"]}
     n = 0
-    src = data["src"] = {}  # "文件:起-止" → 逐字取出的那几行
+    src = data["src"] = {}  # "文件:起-止" → 逐字取出的那几行，每行已是带高亮的 HTML
     for lesson in data["lessons"]:
         for c in lesson.get("callouts", []):
             if c["at"][0] != "@" and c["at"] not in ids:
