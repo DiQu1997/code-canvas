@@ -1,0 +1,1311 @@
+{
+ "title": "调度循环：错开一轮，每轮换一份新数组",
+ "subtitle": "Scheduler 先发射这一轮，再处理上一轮；GPU 还在看的数组不动，另建新的再换指针",
+ "intro": "上面是准入：请求要的槽够不够。中间是 Scheduler、GPU 和它们共用的长度数组 seq_lens。下面的时间线记着谁在哪一轮做了什么。跟着请求 A 走。设定：KV 池 32 个槽，A 出到第 3 个 token 就结束。",
+ "items": {
+  "A": {
+   "label": "A",
+   "color": "c1"
+  },
+  "C": {
+   "label": "C",
+   "color": "c3"
+  },
+  "f1": {
+   "label": "第 1 次",
+   "color": "c2"
+  },
+  "f2": {
+   "label": "第 2 次",
+   "color": "c4"
+  },
+  "f3": {
+   "label": "第 3 次",
+   "color": "c2"
+  },
+  "f4": {
+   "label": "第 4 次",
+   "color": "c4"
+  },
+  "f5": {
+   "label": "第 5 次",
+   "color": "c2"
+  }
+ },
+ "entities": [
+  {
+   "id": "wait",
+   "type": "queue",
+   "x": 40,
+   "y": 85,
+   "w": 205,
+   "h": 46,
+   "title": "等待队列",
+   "sub": "先来的在右边",
+   "module": "sched"
+  },
+  {
+   "id": "gate",
+   "type": "gate",
+   "x": 315,
+   "y": 50,
+   "w": 280,
+   "h": 104,
+   "title": "准入",
+   "rules": [
+    {
+     "id": "price",
+     "a": "要价",
+     "cmp": "<",
+     "b": "余额"
+    }
+   ],
+   "module": "sched"
+  },
+  {
+   "id": "kv",
+   "type": "capacity",
+   "x": 670,
+   "y": 90,
+   "w": 340,
+   "h": 32,
+   "title": "KV 池 32 个槽",
+   "total": 32
+  },
+  {
+   "id": "sched",
+   "type": "thread",
+   "x": 44,
+   "y": 226,
+   "w": 200,
+   "h": 135,
+   "title": "Scheduler",
+   "kind": "main loop",
+   "sub": "发射这一轮，处理上一轮",
+   "state": "run",
+   "module": "sched"
+  },
+  {
+   "id": "gpu",
+   "type": "external",
+   "x": 335,
+   "y": 234,
+   "w": 180,
+   "h": 120,
+   "title": "GPU",
+   "kind": "device",
+   "sub": "按发射的先后算"
+  },
+  {
+   "id": "lens",
+   "type": "version",
+   "x": 650,
+   "y": 230,
+   "w": 360,
+   "h": 130,
+   "title": "seq_lens：每条请求现在多长",
+   "versions": [
+    {
+     "id": "v1",
+     "label": "[10]",
+     "note": "v1 · 轮 1 建"
+    }
+   ],
+   "current": "v1",
+   "module": "sched"
+  },
+  {
+   "id": "rounds",
+   "type": "timeline",
+   "x": 60,
+   "y": 462,
+   "w": 934,
+   "h": 150,
+   "title": "谁在哪一轮做什么",
+   "lanes": [
+    {
+     "id": "cpu",
+     "label": "Scheduler"
+    },
+    {
+     "id": "gpu",
+     "label": "GPU"
+    }
+   ],
+   "cols": 6,
+   "split": 2,
+   "colLabels": [
+    "轮 1",
+    "轮 2",
+    "轮 3",
+    "轮 4",
+    "轮 5",
+    "轮 6"
+   ]
+  }
+ ],
+ "wires": [
+  {
+   "id": "w_ask",
+   "a": [
+    "wait",
+    "r"
+   ],
+   "b": [
+    "gate",
+    "l",
+    0.45
+   ],
+   "kind": "data",
+   "label": "要价"
+  },
+  {
+   "id": "w_left",
+   "a": [
+    "kv",
+    "l"
+   ],
+   "b": [
+    "gate",
+    "r",
+    0.54
+   ],
+   "kind": "data",
+   "label": "余额"
+  },
+  {
+   "id": "w_in",
+   "a": [
+    "wait",
+    "b",
+    0.5
+   ],
+   "b": [
+    "sched",
+    "t",
+    0.5
+   ],
+   "kind": "queue",
+   "label": "放行",
+   "lt": 0.6
+  },
+  {
+   "id": "w_fwd",
+   "a": [
+    "sched",
+    "r",
+    0.25
+   ],
+   "b": [
+    "gpu",
+    "l",
+    0.22
+   ],
+   "kind": "queue",
+   "label": "发射"
+  },
+  {
+   "id": "w_ret",
+   "a": [
+    "gpu",
+    "l",
+    0.78
+   ],
+   "b": [
+    "sched",
+    "r",
+    0.75
+   ],
+   "kind": "ret",
+   "label": "结果"
+  },
+  {
+   "id": "w_read",
+   "a": [
+    "gpu",
+    "r",
+    0.5
+   ],
+   "b": [
+    "lens",
+    "l",
+    0.5
+   ],
+   "kind": "data",
+   "label": "读长度"
+  }
+ ],
+ "setup": [
+  {
+   "op": "spawn",
+   "item": "A",
+   "at": [
+    "wait"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "text": "请求 A 在等待队列里。提示 10 个 token，最多再出 9 个，要价 19 个槽。KV 池空着 32 个：19 < 32，放行。",
+   "value": "19 < 32 → 放行",
+   "tick": "轮 1",
+   "focus": [
+    "wait",
+    "gate",
+    "kv"
+   ],
+   "at": {
+    "card": "admit",
+    "line": 34,
+    "line2": 35
+   },
+   "beats": [
+    [
+     {
+      "op": "now",
+      "ent": "rounds",
+      "col": 1
+     }
+    ],
+    [
+     {
+      "op": "check",
+      "ent": "gate",
+      "rule": "price",
+      "a": 19,
+      "b": 32,
+      "expect": true
+     }
+    ]
+   ]
+  },
+  {
+   "text": "A 离开队列，交给 Scheduler。先按要价把 19 个槽记在它名下，池子还剩 13 个。",
+   "value": "剩 32 − 19 = 13",
+   "tick": "轮 1",
+   "focus": [
+    "wait",
+    "sched",
+    "kv"
+   ],
+   "at": {
+    "card": "admit",
+    "line": 37,
+    "line2": 38
+   },
+   "beats": [
+    [
+     {
+      "op": "move",
+      "item": "A",
+      "to": [
+       "sched"
+      ],
+      "via": "w_in"
+     },
+     {
+      "op": "segs",
+      "ent": "kv",
+      "segs": [
+       [
+        "A",
+        19
+       ]
+      ]
+     }
+    ]
+   ]
+  },
+  {
+   "text": "Scheduler 发射第 1 次前向：把活排给 GPU 就返回，不等结果。GPU 从轮 1 的后半开始算。",
+   "value": "发射 ≠ 算完",
+   "tick": "轮 1",
+   "focus": [
+    "sched",
+    "gpu",
+    "rounds"
+   ],
+   "at": {
+    "card": "launch",
+    "line": 15
+   },
+   "beats": [
+    [
+     {
+      "op": "spawn",
+      "item": "f1",
+      "at": [
+       "sched"
+      ]
+     },
+     {
+      "op": "fill",
+      "ent": "rounds",
+      "id": "c1",
+      "lane": "cpu",
+      "col": [
+       1,
+       1
+      ],
+      "label": "发射 1",
+      "who": "f1"
+     }
+    ],
+    [
+     {
+      "op": "move",
+      "item": "f1",
+      "to": [
+       "gpu"
+      ],
+      "via": "w_fwd"
+     },
+     {
+      "op": "msg",
+      "ent": "rounds",
+      "id": "m1",
+      "from": [
+       "cpu",
+       [
+        1,
+        1
+       ]
+      ],
+      "to": [
+       "gpu",
+       [
+        1,
+        2
+       ]
+      ],
+      "label": "发射"
+     }
+    ],
+    [
+     {
+      "op": "fill",
+      "ent": "rounds",
+      "id": "g1",
+      "lane": "gpu",
+      "col": [
+       1,
+       2
+      ],
+      "label": "算第 1 次",
+      "who": "f1"
+     }
+    ]
+   ]
+  },
+  {
+   "text": "第 1 次前向要一直读长度数组 v1 = [10]，算完之前都在看。给 v1 挂上“第 1 次”的牌子：有牌子就不能丢，也不能改。",
+   "value": "v1 有人在看",
+   "tick": "轮 1",
+   "focus": [
+    "gpu",
+    "lens"
+   ],
+   "at": {
+    "card": "launch",
+    "line": 16
+   },
+   "beats": [
+    [
+     {
+      "op": "pulse",
+      "wire": "w_read"
+     },
+     {
+      "op": "pin",
+      "ent": "lens",
+      "id": "v1",
+      "who": "f1"
+     }
+    ]
+   ]
+  },
+  {
+   "text": "轮 2。GPU 还在算第 1 次，可 A 的长度该写成 11 了。v1 正被看着，不能原地改：先从 v1 拷一份 v2，在 v2 上改成 [11]。",
+   "value": "旧的 [10] 不动",
+   "tick": "轮 2",
+   "focus": [
+    "lens",
+    "gpu",
+    "rounds"
+   ],
+   "at": {
+    "card": "step",
+    "line": 6,
+    "line2": 7
+   },
+   "beats": [
+    [
+     {
+      "op": "now",
+      "ent": "rounds",
+      "col": 2
+     },
+     {
+      "op": "fill",
+      "ent": "rounds",
+      "id": "g1",
+      "to": [
+       2,
+       1
+      ]
+     }
+    ],
+    [
+     {
+      "op": "fork",
+      "ent": "lens",
+      "id": "v2",
+      "from": "v1",
+      "label": "[10]",
+      "note": "v2 · 轮 2 建"
+     }
+    ],
+    [
+     {
+      "op": "edit",
+      "ent": "lens",
+      "id": "v2",
+      "label": "[11]"
+     }
+    ]
+   ]
+  },
+  {
+   "text": "改好了，把“当前”指到 v2。只是换一个指针；v1 变成旧的，但牌子还在，所以还留着。",
+   "value": "当前 = v2",
+   "tick": "轮 2",
+   "focus": [
+    "sched",
+    "lens"
+   ],
+   "at": {
+    "card": "step",
+    "line": 8
+   },
+   "beats": [
+    [
+     {
+      "op": "swap",
+      "ent": "lens",
+      "to": "v2"
+     }
+    ]
+   ]
+  },
+  {
+   "text": "发射第 2 次，它看的是 v2 = [11]。第 1 次还没算完，第 2 次在 GPU 里排在它后面。GPU 不用等 Scheduler，中间没有空当。",
+   "value": "GPU 手里有 2 次",
+   "tick": "轮 2",
+   "focus": [
+    "sched",
+    "gpu",
+    "lens",
+    "rounds"
+   ],
+   "at": {
+    "card": "launch",
+    "line": 15,
+    "line2": 16
+   },
+   "beats": [
+    [
+     {
+      "op": "spawn",
+      "item": "f2",
+      "at": [
+       "sched"
+      ]
+     },
+     {
+      "op": "fill",
+      "ent": "rounds",
+      "id": "c2",
+      "lane": "cpu",
+      "col": [
+       2,
+       1
+      ],
+      "label": "发射 2",
+      "who": "f2"
+     }
+    ],
+    [
+     {
+      "op": "move",
+      "item": "f2",
+      "to": [
+       "gpu"
+      ],
+      "via": "w_fwd"
+     },
+     {
+      "op": "msg",
+      "ent": "rounds",
+      "id": "m2",
+      "from": [
+       "cpu",
+       [
+        2,
+        1
+       ]
+      ],
+      "to": [
+       "gpu",
+       [
+        2,
+        2
+       ]
+      ],
+      "label": "发射"
+     }
+    ],
+    [
+     {
+      "op": "pin",
+      "ent": "lens",
+      "id": "v2",
+      "who": "f2"
+     }
+    ]
+   ]
+  },
+  {
+   "text": "第 1 次算完，Scheduler 处理结果：A 得到第 1 个 token。v1 的牌子摘掉，没人看了，这时才能丢。GPU 接着算第 2 次。",
+   "value": "v1 可以丢了",
+   "tick": "轮 2",
+   "focus": [
+    "sched",
+    "gpu",
+    "lens",
+    "rounds"
+   ],
+   "at": {
+    "card": "process",
+    "line": 21,
+    "line2": 22
+   },
+   "beats": [
+    [
+     {
+      "op": "move",
+      "item": "f1",
+      "to": [
+       "sched"
+      ],
+      "via": "w_ret"
+     },
+     {
+      "op": "fill",
+      "ent": "rounds",
+      "id": "g2",
+      "lane": "gpu",
+      "col": [
+       2,
+       2
+      ],
+      "label": "算第 2 次",
+      "who": "f2"
+     }
+    ],
+    [
+     {
+      "op": "fill",
+      "ent": "rounds",
+      "id": "p1",
+      "lane": "cpu",
+      "col": [
+       2,
+       2
+      ],
+      "label": "处理 1",
+      "who": "f1"
+     },
+     {
+      "op": "unpin",
+      "ent": "lens",
+      "id": "v1",
+      "who": "f1"
+     },
+     {
+      "op": "var",
+      "ent": "sched",
+      "k": "A 已出",
+      "v": "1 个"
+     }
+    ],
+    [
+     {
+      "op": "drop",
+      "ent": "lens",
+      "id": "v1"
+     },
+     {
+      "op": "gone",
+      "item": "f1"
+     }
+    ]
+   ]
+  },
+  {
+   "text": "轮 3，同样再来一次：拷出 v3，改成 [12]，换指针，发射第 3 次。v2 还被第 2 次看着，留着。",
+   "value": "当前 = v3 = [12]",
+   "tick": "轮 3",
+   "focus": [
+    "sched",
+    "gpu",
+    "lens",
+    "rounds"
+   ],
+   "at": {
+    "card": "step",
+    "line": 6,
+    "line2": 9
+   },
+   "beats": [
+    [
+     {
+      "op": "now",
+      "ent": "rounds",
+      "col": 3
+     },
+     {
+      "op": "fill",
+      "ent": "rounds",
+      "id": "g2",
+      "to": [
+       3,
+       1
+      ]
+     }
+    ],
+    [
+     {
+      "op": "fork",
+      "ent": "lens",
+      "id": "v3",
+      "from": "v2",
+      "label": "[12]",
+      "note": "v3 · 轮 3 建"
+     }
+    ],
+    [
+     {
+      "op": "swap",
+      "ent": "lens",
+      "to": "v3"
+     }
+    ],
+    [
+     {
+      "op": "spawn",
+      "item": "f3",
+      "at": [
+       "sched"
+      ]
+     },
+     {
+      "op": "fill",
+      "ent": "rounds",
+      "id": "c3",
+      "lane": "cpu",
+      "col": [
+       3,
+       1
+      ],
+      "label": "发射 3",
+      "who": "f3"
+     }
+    ],
+    [
+     {
+      "op": "move",
+      "item": "f3",
+      "to": [
+       "gpu"
+      ],
+      "via": "w_fwd"
+     },
+     {
+      "op": "msg",
+      "ent": "rounds",
+      "id": "m3",
+      "from": [
+       "cpu",
+       [
+        3,
+        1
+       ]
+      ],
+      "to": [
+       "gpu",
+       [
+        3,
+        2
+       ]
+      ],
+      "label": "发射"
+     }
+    ],
+    [
+     {
+      "op": "pin",
+      "ent": "lens",
+      "id": "v3",
+      "who": "f3"
+     }
+    ]
+   ]
+  },
+  {
+   "text": "再处理第 2 次的结果，丢掉 v2。规律出来了：每一轮，发射的是这一轮的，处理的是上一轮的，正好错开一轮。",
+   "value": "发射 3，处理 2",
+   "tick": "轮 3",
+   "focus": [
+    "sched",
+    "lens",
+    "rounds"
+   ],
+   "at": {
+    "card": "process",
+    "line": 21,
+    "line2": 22
+   },
+   "beats": [
+    [
+     {
+      "op": "move",
+      "item": "f2",
+      "to": [
+       "sched"
+      ],
+      "via": "w_ret"
+     },
+     {
+      "op": "fill",
+      "ent": "rounds",
+      "id": "g3",
+      "lane": "gpu",
+      "col": [
+       3,
+       2
+      ],
+      "label": "算第 3 次",
+      "who": "f3"
+     }
+    ],
+    [
+     {
+      "op": "fill",
+      "ent": "rounds",
+      "id": "p2",
+      "lane": "cpu",
+      "col": [
+       3,
+       2
+      ],
+      "label": "处理 2",
+      "who": "f2"
+     },
+     {
+      "op": "unpin",
+      "ent": "lens",
+      "id": "v2",
+      "who": "f2"
+     },
+     {
+      "op": "var",
+      "ent": "sched",
+      "k": "A 已出",
+      "v": "2 个"
+     }
+    ],
+    [
+     {
+      "op": "drop",
+      "ent": "lens",
+      "id": "v2"
+     },
+     {
+      "op": "gone",
+      "item": "f2"
+     }
+    ]
+   ]
+  },
+  {
+   "text": "轮 4，请求 C 来了：提示 12 个，最多再出 3 个，要价 15。池子只剩 13：15 < 13 不成立，C 留在队列里。",
+   "value": "15 < 13 → 不放",
+   "tick": "轮 4",
+   "focus": [
+    "wait",
+    "gate",
+    "kv"
+   ],
+   "at": {
+    "card": "admit",
+    "line": 35,
+    "line2": 36
+   },
+   "beats": [
+    [
+     {
+      "op": "now",
+      "ent": "rounds",
+      "col": 4
+     },
+     {
+      "op": "fill",
+      "ent": "rounds",
+      "id": "g3",
+      "to": [
+       4,
+       1
+      ]
+     },
+     {
+      "op": "spawn",
+      "item": "C",
+      "at": [
+       "wait"
+      ]
+     },
+     {
+      "op": "reset",
+      "ent": "gate"
+     }
+    ],
+    [
+     {
+      "op": "check",
+      "ent": "gate",
+      "rule": "price",
+      "a": 15,
+      "b": 13,
+      "expect": false
+     }
+    ]
+   ]
+  },
+  {
+   "text": "轮 4 照常：v4 = [13]，换指针，发射第 4 次。这时第 3 次的结果还没看到，Scheduler 是按“A 还没完”来发射的。",
+   "value": "先发射，后知道结果",
+   "tick": "轮 4",
+   "focus": [
+    "sched",
+    "gpu",
+    "lens",
+    "rounds"
+   ],
+   "at": {
+    "card": "step",
+    "line": 6,
+    "line2": 9
+   },
+   "beats": [
+    [
+     {
+      "op": "fork",
+      "ent": "lens",
+      "id": "v4",
+      "from": "v3",
+      "label": "[13]",
+      "note": "v4 · 轮 4 建"
+     }
+    ],
+    [
+     {
+      "op": "swap",
+      "ent": "lens",
+      "to": "v4"
+     }
+    ],
+    [
+     {
+      "op": "spawn",
+      "item": "f4",
+      "at": [
+       "sched"
+      ]
+     },
+     {
+      "op": "fill",
+      "ent": "rounds",
+      "id": "c4",
+      "lane": "cpu",
+      "col": [
+       4,
+       1
+      ],
+      "label": "发射 4",
+      "who": "f4"
+     }
+    ],
+    [
+     {
+      "op": "move",
+      "item": "f4",
+      "to": [
+       "gpu"
+      ],
+      "via": "w_fwd"
+     },
+     {
+      "op": "msg",
+      "ent": "rounds",
+      "id": "m4",
+      "from": [
+       "cpu",
+       [
+        4,
+        1
+       ]
+      ],
+      "to": [
+       "gpu",
+       [
+        4,
+        2
+       ]
+      ],
+      "label": "发射"
+     }
+    ],
+    [
+     {
+      "op": "pin",
+      "ent": "lens",
+      "id": "v4",
+      "who": "f4"
+     }
+    ]
+   ]
+  },
+  {
+   "text": "处理第 3 次的结果：A 的第 3 个 token 是结束符，A 完了。可第 4 次已经发出去了，还在写 A 的槽，所以 19 个槽先不还。",
+   "value": "A 结束，槽还占着",
+   "tick": "轮 4",
+   "focus": [
+    "sched",
+    "gpu",
+    "kv",
+    "rounds"
+   ],
+   "at": {
+    "card": "process",
+    "line": 27,
+    "line2": 28
+   },
+   "beats": [
+    [
+     {
+      "op": "move",
+      "item": "f3",
+      "to": [
+       "sched"
+      ],
+      "via": "w_ret"
+     },
+     {
+      "op": "fill",
+      "ent": "rounds",
+      "id": "g4",
+      "lane": "gpu",
+      "col": [
+       4,
+       2
+      ],
+      "label": "算第 4 次",
+      "who": "f4"
+     }
+    ],
+    [
+     {
+      "op": "fill",
+      "ent": "rounds",
+      "id": "p3",
+      "lane": "cpu",
+      "col": [
+       4,
+       2
+      ],
+      "label": "处理 3",
+      "who": "f3"
+     },
+     {
+      "op": "unpin",
+      "ent": "lens",
+      "id": "v3",
+      "who": "f3"
+     },
+     {
+      "op": "var",
+      "ent": "sched",
+      "k": "A 已出",
+      "v": "3 个，结束"
+     }
+    ],
+    [
+     {
+      "op": "drop",
+      "ent": "lens",
+      "id": "v3"
+     },
+     {
+      "op": "gone",
+      "item": "f3"
+     }
+    ]
+   ]
+  },
+  {
+   "text": "轮 5 没有可发射的。第 4 次算完，结果直接丢掉：这是错开一轮的代价。现在没人写 A 的槽了，19 个还回池子，剩 32。",
+   "value": "多算 1 次，还回 19",
+   "tick": "轮 5",
+   "focus": [
+    "sched",
+    "gpu",
+    "kv",
+    "rounds"
+   ],
+   "at": {
+    "card": "process",
+    "line": 24,
+    "line2": 26
+   },
+   "beats": [
+    [
+     {
+      "op": "now",
+      "ent": "rounds",
+      "col": 5
+     },
+     {
+      "op": "fill",
+      "ent": "rounds",
+      "id": "g4",
+      "to": [
+       5,
+       1
+      ]
+     }
+    ],
+    [
+     {
+      "op": "move",
+      "item": "f4",
+      "to": [
+       "sched"
+      ],
+      "via": "w_ret"
+     }
+    ],
+    [
+     {
+      "op": "fill",
+      "ent": "rounds",
+      "id": "p4",
+      "lane": "cpu",
+      "col": [
+       5,
+       2
+      ],
+      "label": "丢掉 4",
+      "who": "f4"
+     },
+     {
+      "op": "unpin",
+      "ent": "lens",
+      "id": "v4",
+      "who": "f4"
+     },
+     {
+      "op": "segs",
+      "ent": "kv",
+      "segs": []
+     }
+    ],
+    [
+     {
+      "op": "gone",
+      "item": "f4"
+     },
+     {
+      "op": "gone",
+      "item": "A"
+     }
+    ]
+   ]
+  },
+  {
+   "text": "轮 6 再查一次 C：要价还是 15，余额变成 32。15 < 32，放行，池子剩 17。",
+   "value": "15 < 32 → 放行",
+   "tick": "轮 6",
+   "focus": [
+    "wait",
+    "gate",
+    "kv",
+    "sched"
+   ],
+   "at": {
+    "card": "admit",
+    "line": 35,
+    "line2": 38
+   },
+   "beats": [
+    [
+     {
+      "op": "now",
+      "ent": "rounds",
+      "col": 6
+     },
+     {
+      "op": "check",
+      "ent": "gate",
+      "rule": "price",
+      "a": 15,
+      "b": 32,
+      "expect": true
+     }
+    ],
+    [
+     {
+      "op": "move",
+      "item": "C",
+      "to": [
+       "sched"
+      ],
+      "via": "w_in"
+     },
+     {
+      "op": "segs",
+      "ent": "kv",
+      "segs": [
+       [
+        "C",
+        15
+       ]
+      ]
+     }
+    ]
+   ]
+  },
+  {
+   "text": "为 C 再建一份 v5 = [12]，换指针，发射第 5 次。v4 已经没人看，直接丢掉。下一轮处理它的结果，又错开一轮。",
+   "value": "当前 = v5 = [12]",
+   "tick": "轮 6",
+   "focus": [
+    "sched",
+    "gpu",
+    "lens",
+    "rounds"
+   ],
+   "at": {
+    "card": "step",
+    "line": 6,
+    "line2": 9
+   },
+   "beats": [
+    [
+     {
+      "op": "fork",
+      "ent": "lens",
+      "id": "v5",
+      "from": "v4",
+      "label": "[12]",
+      "note": "v5 · 轮 6 建"
+     }
+    ],
+    [
+     {
+      "op": "swap",
+      "ent": "lens",
+      "to": "v5"
+     }
+    ],
+    [
+     {
+      "op": "drop",
+      "ent": "lens",
+      "id": "v4"
+     }
+    ],
+    [
+     {
+      "op": "spawn",
+      "item": "f5",
+      "at": [
+       "sched"
+      ]
+     },
+     {
+      "op": "fill",
+      "ent": "rounds",
+      "id": "c5",
+      "lane": "cpu",
+      "col": [
+       6,
+       1
+      ],
+      "label": "发射 5",
+      "who": "f5"
+     }
+    ],
+    [
+     {
+      "op": "move",
+      "item": "f5",
+      "to": [
+       "gpu"
+      ],
+      "via": "w_fwd"
+     },
+     {
+      "op": "msg",
+      "ent": "rounds",
+      "id": "m5",
+      "from": [
+       "cpu",
+       [
+        6,
+        1
+       ]
+      ],
+      "to": [
+       "gpu",
+       [
+        6,
+        2
+       ]
+      ],
+      "label": "发射"
+     }
+    ],
+    [
+     {
+      "op": "pin",
+      "ent": "lens",
+      "id": "v5",
+      "who": "f5"
+     },
+     {
+      "op": "fill",
+      "ent": "rounds",
+      "id": "g5",
+      "lane": "gpu",
+      "col": [
+       6,
+       2
+      ],
+      "label": "算第 5 次",
+      "who": "f5"
+     }
+    ]
+   ]
+  }
+ ]
+}

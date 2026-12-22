@@ -8,7 +8,7 @@ cards[].code with the real lines (dedented, tabs expanded, ⋯ between ranges),
 validates every cross-reference, and injects the data into template/zoom.html.
 Exit code 1 if any ERROR. See zoom-spec.md for the format.
 """
-import argparse, json, re, sys
+import argparse, json, operator, re, sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -292,8 +292,8 @@ def place_ok(e, at):
     return bool(e.get("range")) and is_num(at) and e["range"][0] <= at <= e["range"][1]
 
 
-# waiting and synchronising: op -> the entity type it works on (None: it works on a future, which is an item)
-WAIT_OPS = {"acquire": "lock", "release": "lock", "wait": "bell", "ring": "bell", "reset": "bell",
+# waiting and synchronising: op -> the entity type (or types) it works on (None: it works on a future, which is an item)
+WAIT_OPS = {"acquire": "lock", "release": "lock", "wait": "bell", "ring": "bell", "reset": ("bell", "gate"),
             "await": None, "then": None, "resolve": None, "reject": None,
             "send": "channel", "recv": "channel", "close": "channel",
             "arm": "timer", "tick": "timer", "fire": "timer", "cancel": "timer"}
@@ -302,7 +302,7 @@ WAIT_MIN = {"lock": (160, 92), "bell": (130, 80), "channel": (210, 60), "timer":
 
 
 def as_list(v):
-    return v if isinstance(v, list) else [v]
+    return v if isinstance(v, (list, tuple)) else [v]
 
 
 def is_count(v, low):
@@ -354,6 +354,14 @@ class Waits:
     def is_thread(self, who):
         return self.E.get(who, {}).get("type") == "thread"
 
+    def nobody(self, op, who):
+        """What is wrong with who, if it cannot be somebody who does things."""
+        if who in self.E and who in self.items:
+            return [f"who {who} is both an entity and an item; rename one"]
+        if not (who in self.alive or self.E.get(who, {}).get("type") in ("thread", "external")):
+            return [f"{op} needs who: a thread, an external or an item that exists at this point, got {who}"]
+        return []
+
     def block(self, who, on):
         if self.is_thread(who):
             self.asleep[who] = self.name(on)
@@ -375,7 +383,7 @@ class Waits:
             if waiters:
                 out.append(f"future {i} is gone while {', '.join(waiters)} still await it")
             for eid, x in self.ent.items():
-                if i in [q["who"] for k in ("held", "waitq") for q in x.get(k, [])]:
+                if i in [q["who"] for k in ("held", "waitq", "pins") for q in x.get(k, [])]:
                     out.append(f"{i} is gone while it still holds or waits for {eid}")
             for fid, f in self.fut.items():
                 if i in f["waiters"]:
@@ -408,8 +416,8 @@ class Waits:
             e = self.E.get(o.get("ent"))
             if e is None:
                 return [] if "ent" in o else [f"{op} needs ent"]   # an unknown entity is reported by the caller
-            if e.get("type") != typ:
-                return [f"{op} needs ent to be {typ}, and {o['ent']} is a {e.get('type')}"]
+            if e.get("type") not in as_list(typ):
+                return [f"{op} needs ent to be {typ if isinstance(typ, str) else ' or '.join(typ)}, and {o['ent']} is a {e.get('type')}"]
             x, ent = self.ent[o["ent"]], o["ent"]
         else:
             if self.items.get(o.get("item"), {}).get("kind") != "future":
@@ -426,10 +434,9 @@ class Waits:
             if who not in ends:
                 return [f"{who} is not at the {'sending' if op == 'send' else 'receiving'} end of {ent} {ends}"]
         if op in ("acquire", "release", "wait", "await", "send", "recv"):
-            if who in self.E and who in self.items:
-                return [f"who {who} is both an entity and an item; rename one"]
-            if not (who in self.alive or self.E.get(who, {}).get("type") in ("thread", "external")):
-                return [f"{op} needs who: a thread, an external or an item that exists at this point, got {who}"]
+            bad = self.nobody(op, who)
+            if bad:
+                return bad
             if any(who == (q["who"] if isinstance(q, dict) else q) for k in ("waitq", "sendq", "recvq", "waiters") for q in x.get(k, [])):
                 return [f"{who} already waits for {ent}"]
         if op == "release" and who not in [q["who"] for q in x["held"]]:
@@ -602,9 +609,254 @@ class Waits:
         return bad
 
 
+# time, gates and versions: op -> the entity type it works on (reset, shared with the bell, is in WAIT_OPS)
+RECORD_OPS = {"fill": "timeline", "unfill": "timeline", "now": "timeline", "msg": "timeline", "check": "gate", "vote": "gate",
+              "fork": "version", "edit": "version", "swap": "version", "pin": "version", "unpin": "version", "drop": "version"}
+CMP = {"<": operator.lt, "<=": operator.le, "==": operator.eq, "!=": operator.ne, ">=": operator.ge, ">": operator.gt}
+
+
+def has_text(v):
+    return isinstance(v, (str, int, float)) and bool(str(v).strip())
+
+
+def parts(e, p):
+    """A place on a timeline, a column or [column, part], as [first part, one past the last]. None when there is no such place."""
+    n, cols = e.get("split", 1), e.get("cols")
+    c, k = p if isinstance(p, list) and len(p) == 2 else (p, None)
+    if type(c) is not int or not 1 <= c <= cols:
+        return None
+    if k is None:
+        return (c - 1) * n, c * n
+    return ((c - 1) * n + k - 1, (c - 1) * n + k) if type(k) is int and 1 <= k <= n else None
+
+
+def check_record_tool(e, R):
+    """The fields of a timeline, a gate or a version. False when it is too broken to replay."""
+    typ, before = e.get("type"), len(R.err)
+    name = f"scene entity {e['id']}: {typ}"
+
+    def rows(key, need):
+        L = e.get(key)
+        ok = isinstance(L, list) and L and all(isinstance(q, dict) and all(has_text(q.get(k)) for k in need) for q in L)
+        if not ok or len({q["id"] for q in L}) < len(L):
+            R.e(f"{name} needs {key}: a list of {{{', '.join(need)}}}, each with its own id")
+            return []
+        return L
+
+    low = None
+    if typ == "timeline":
+        lanes = rows("lanes", ("id", "label"))
+        if not is_count(e.get("cols"), 1) or not is_count(e.get("split", 1), 1):
+            R.e(f"{name}: cols (and split, when given) must be a whole number >= 1")
+        elif "colLabels" in e and len(as_list(e["colLabels"])) != e["cols"]:
+            R.e(f"{name}: colLabels has {len(as_list(e['colLabels']))} labels for {e['cols']}")
+        else:
+            low = (120 + 24 * e["cols"] * e.get("split", 1), 20 + 40 * len(lanes))
+    elif typ == "gate":
+        if ("rules" in e) == ("votes" in e):
+            R.e(f"{name} needs either rules or votes, and not both")
+        elif "votes" in e:
+            v = e["votes"] if isinstance(e["votes"], dict) else {}
+            if not is_count(v.get("of"), 1) or not is_count(v.get("need"), 1) or v["need"] > v["of"]:
+                R.e(f"{name}: votes needs of and need, whole numbers with 1 <= need <= of")
+            low = (200, 100)
+        else:
+            rules = rows("rules", ("id", "a", "cmp", "b"))
+            for q in rules:
+                if q["cmp"] not in CMP:
+                    R.e(f"{name}: rule {q['id']}: cmp must be one of {list(CMP)}, got {q['cmp']}")
+            low = (220, max(90, 56 + 26 * len(rules)))
+    elif typ == "version":
+        vs = rows("versions", ("id", "label"))
+        if vs and e.get("current") not in [v["id"] for v in vs]:
+            R.e(f"{name}: current must name one of the versions, got {e.get('current')}")
+        low = (200, 130)
+    sound = len(R.err) == before
+    if low and is_num(e.get("w")) and is_num(e.get("h")) and (e["w"] < low[0] or e["h"] < low[1]):
+        R.e(f"{name} needs at least {low[0]} x {low[1]}, got {e['w']} x {e['h']}")
+    return sound
+
+
+class Records:
+    """What happened when (timeline), what may pass (gate), what is current and who still looks at the old one (version).
+    The scene gives the numbers; whether they pass follows here. Same rules as in apply() of template/zoom.html: change both together."""
+
+    def __init__(self, waits):
+        self.w, self.E = waits, waits.E
+        for i, e in self.E.items():
+            waits.ent[i].update({"timeline": {"now": 0, "blocks": {}, "msgs": {}},
+                                 "gate": {"res": {}, "votes": [], "verdict": "wait"},
+                                 "version": {"vs": {v.get("id"): dict(v, s="cur" if v.get("id") == e.get("current") else "old")
+                                                    for v in e.get("versions") or [] if isinstance(v, dict)}, "pins": []}}.get(e.get("type"), {}))
+
+    def apply(self, o):
+        """One op. Returns what is wrong with it (and then changes nothing)."""
+        op, ent = o["op"], o.get("ent")
+        e = self.E.get(ent)
+        if e is None:
+            return [] if "ent" in o else [f"{op} needs ent"]       # an unknown entity is reported by the caller
+        typ = RECORD_OPS.get(op, "gate")
+        if e.get("type") != typ:
+            return [f"{op} needs ent to be {typ}, and {ent} is a {e.get('type')}"]
+        if op in ("vote", "pin", "unpin") or (op == "fill" and "who" in o):
+            bad = self.w.nobody(op, o.get("who"))
+            if bad:
+                return bad
+        return getattr(self, "do_" + op)(o, self.w.ent[ent], e) or []
+
+    # timeline
+    def do_fill(self, o, x, e):
+        if not has_text(o.get("id")):
+            return ["fill needs an id"]
+        b = dict(x["blocks"].get(o["id"]) or {}, **o)
+        if b.get("lane") not in [q["id"] for q in e["lanes"]]:
+            return [f"fill {o['id']}: {o['ent']} has no lane {b.get('lane')}"]
+        if not has_text(b.get("label")):
+            return [f"fill {o['id']} needs a label"]
+        a, z = parts(e, b.get("col")), parts(e, b.get("to", b.get("col")))
+        if a is None or z is None:
+            return [f"fill {o['id']}: {b.get('col')} to {b.get('to', b.get('col'))} is outside the {e['cols']} columns of {o['ent']}"]
+        if z[1] <= a[0]:
+            return [f"fill {o['id']}: to {b['to']} is before col {b['col']}"]
+        for i, q in x["blocks"].items():
+            if i != o["id"] and q["lane"] == b["lane"] and q["span"][0] < z[1] and a[0] < q["span"][1]:
+                return [f"fill {o['id']} overlaps {i} on lane {b['lane']}"]
+        x["blocks"][o["id"]] = dict(b, span=(a[0], z[1]))
+
+    def do_unfill(self, o, x, e):
+        if x["blocks"].pop(o.get("id"), None) is None:
+            return [f"unfill: {o['ent']} has no block {o.get('id')}"]
+
+    def do_now(self, o, x, e):
+        if type(o.get("col")) is not int or parts(e, o["col"]) is None:
+            return [f"now: {o.get('col')} is outside the {e['cols']} columns of {o['ent']}"]
+        if o["col"] < x["now"]:
+            return [f"now only moves forward: it is at {x['now']}, and cannot go back to {o['col']}"]
+        x["now"] = o["col"]
+
+    def do_msg(self, o, x, e):
+        if not has_text(o.get("id")):
+            return ["msg needs an id"]
+        if o.get("off"):
+            return [] if x["msgs"].pop(o["id"], None) else [f"msg {o['id']} is not on {o['ent']}"]
+        m, mid = dict(x["msgs"].get(o["id"]) or {}, **o), {}
+        for k in ("from", "to"):
+            at = m.get(k)
+            if not (isinstance(at, list) and len(at) == 2 and at[0] in [q["id"] for q in e["lanes"]]):
+                return [f"msg {o['id']}: {k} must be [lane, column] with a lane of {o['ent']}, got {at}"]
+            if parts(e, at[1]) is None:
+                return [f"msg {o['id']}: {k} {at[1]} is outside the {e['cols']} columns of {o['ent']}"]
+            mid[k] = sum(parts(e, at[1]))
+        if m["from"][0] == m["to"][0]:
+            return [f"msg {o['id']} starts and ends on the same lane {m['to'][0]}"]
+        if mid["to"] < mid["from"]:
+            return [f"msg {o['id']} arrives before it is sent: {m['from'][1]} -> {m['to'][1]}"]
+        x["msgs"][o["id"]] = m
+
+    # gate
+    def verdict(self, x, e):
+        if "votes" in e:
+            yes = sum(v["yes"] for v in x["votes"])
+            left = e["votes"]["of"] - len(x["votes"])
+            return "open" if yes >= e["votes"]["need"] else "shut" if yes + left < e["votes"]["need"] else "wait"
+        got = [x["res"][q["id"]]["ok"] for q in e["rules"] if q["id"] in x["res"]]
+        return "shut" if not all(got) else "open" if len(got) == len(e["rules"]) else "wait"
+
+    def do_check(self, o, x, e):
+        if "rules" not in e:
+            return [f"check needs a gate with rules, and {o['ent']} counts votes"]
+        if "rule" not in o and len(e["rules"]) > 1:
+            return [f"check on {o['ent']} needs rule: one of {[q['id'] for q in e['rules']]}"]
+        q = next((q for q in e["rules"] if q["id"] == o.get("rule", q["id"])), None)
+        if q is None:
+            return [f"check: {o['ent']} has no rule {o['rule']}"]
+        a, b = o.get("a"), o.get("b")
+        if q["cmp"] in ("==", "!="):
+            if not all(is_num(v) or (isinstance(v, str) and v.strip()) for v in (a, b)):
+                return [f"check {q['id']}: a and b must be numbers or texts, got {a} and {b}"]
+        elif not (is_num(a) and is_num(b)):
+            return [f"check {q['id']}: both sides of {q['cmp']} must be numbers, got {a} and {b}"]
+        ok = CMP[q["cmp"]](a, b)
+        if "expect" in o and o["expect"] is not ok:
+            return [f"check {q['id']}: {a} {q['cmp']} {b} is {ok}, and the scene expects {o['expect']}"]
+        x["res"][q["id"]] = {"a": a, "b": b, "ok": ok}
+        x["verdict"] = self.verdict(x, e)
+
+    def do_vote(self, o, x, e):
+        if "votes" not in e:
+            return [f"vote needs a gate with votes, and {o['ent']} has rules"]
+        if not isinstance(o.get("yes"), bool):
+            return ["vote needs yes: true or false"]
+        if o["who"] in [v["who"] for v in x["votes"]]:
+            return [f"{o['who']} already voted on {o['ent']}"]
+        if len(x["votes"]) == e["votes"]["of"]:
+            return [f"all {e['votes']['of']} votes on {o['ent']} are in"]
+        x["votes"].append({"who": o["who"], "yes": o["yes"]})
+        x["verdict"] = self.verdict(x, e)
+
+    def do_reset(self, o, x, e):
+        x.update(res={}, votes=[], verdict="wait")
+
+    # version
+    def missing(self, o, x, key="id"):
+        return [] if o.get(key) in x["vs"] else [f"{o['op']}: {o['ent']} has no version {o.get(key)}"]
+
+    def do_fork(self, o, x, e):
+        if not has_text(o.get("id")) or not has_text(o.get("label")):
+            return ["fork needs id and label"]
+        if o["id"] in x["vs"]:
+            return [f"fork: {o['ent']} already has a version {o['id']}"]
+        bad = self.missing(o, x, "from")
+        if not bad:
+            x["vs"][o["id"]] = {"id": o["id"], "label": o["label"], "note": o.get("note"), "s": "new"}
+        return bad
+
+    def do_edit(self, o, x, e):
+        bad = self.missing(o, x)
+        if bad:
+            return bad
+        v, new = x["vs"][o["id"]], {k: o[k] for k in ("label", "note") if k in o}
+        if v["s"] != "new":
+            return [f"edit: version {o['id']} {'is current' if v['s'] == 'cur' else 'has been current'} and does not change any more; fork a new one"]
+        if not new or not has_text(new.get("label", v["label"])):
+            return ["edit needs a label or a note"]
+        v.update(new)
+
+    def do_swap(self, o, x, e):
+        bad = self.missing(o, x, "to")
+        if not bad:
+            for v in x["vs"].values():
+                v["s"] = "cur" if v["id"] == o["to"] else "old" if v["s"] == "cur" else v["s"]
+        return bad
+
+    def do_pin(self, o, x, e):
+        bad, pin = self.missing(o, x), {"id": o.get("id"), "who": o["who"]}
+        if not bad and pin in x["pins"]:
+            bad = [f"{o['who']} already pins {o['id']}"]
+        if not bad:
+            x["pins"].append(pin)
+        return bad
+
+    def do_unpin(self, o, x, e):
+        pin = {"id": o.get("id"), "who": o["who"]}
+        if pin not in x["pins"]:
+            return self.missing(o, x) or [f"{o['who']} does not pin {o['id']}"]
+        x["pins"].remove(pin)
+
+    def do_drop(self, o, x, e):
+        bad, pins = self.missing(o, x), [q["who"] for q in x["pins"] if q["id"] == o.get("id")]
+        if not bad and x["vs"][o["id"]]["s"] == "cur":
+            bad = [f"drop: version {o['id']} is current"]
+        if not bad and pins:
+            bad = [f"drop: version {o['id']} is still pinned by {', '.join(pins)}"]
+        if not bad:
+            del x["vs"][o["id"]]
+        return bad
+
+
 def replay_scene(sc, R, upto=None):
     """Play every op, reporting the ones that meet a state they cannot. Stops after step `upto` (0: after the setup; None: all).
-    Returns {"ent": {id: state}, "fut": {item: state}, "hand": {item: the entity it is in}} as it is at that point."""
+    Returns {"ent": {id: state}, "counts": {counter: value}, "fut": {item: state}, "hand": {item: the entity it is in}} as it is at that point."""
     E = {e["id"]: e for e in sc.get("entities") or []}
     # a tree's nodes come and go while the scene runs: replay them, so every op meets the tree it expects
     trees = {e["id"]: {n["id"]: n.get("parent") for n in e.get("nodes") or [] if isinstance(n, dict) and "id" in n}
@@ -630,9 +882,10 @@ def replay_scene(sc, R, upto=None):
 
     items, alive = sc.get("items") or {}, set()
     waits = Waits(E, items, alive)
+    records = Records(waits)
     OPS = {"spawn", "move", "gone", "set", "state", "var", "wire", "segs", "batch", "alloc", "free", "hash", "pulse", "flash", "run", "node", "unnode",
-           "put", "clear", "cursor", "span", "point", "lookup", "count", "transfer"} | set(WAIT_OPS)
-    NEEDS = {"put": ("array",), "clear": ("array",), "cursor": ("array", "log"), "span": ("array", "log"), "count": ("counter",)}
+           "put", "clear", "cursor", "span", "point", "lookup", "count", "transfer", "cas"} | set(WAIT_OPS) | set(RECORD_OPS)
+    NEEDS = {"put": ("array",), "clear": ("array",), "cursor": ("array", "log"), "span": ("array", "log"), "count": ("counter",), "cas": ("counter",)}
     def chk(o, where):
         op = o.get("op")
         if op not in OPS:
@@ -653,7 +906,7 @@ def replay_scene(sc, R, upto=None):
             if not (isinstance(loc, list) and loc and loc[0] in E): R.e(f"{where}: {k} must be [entity] or [map, row]; got {loc}")
             elif E[loc[0]].get("type") == "map" and (len(loc) < 2 or loc[1] not in {r["id"] for r in E[loc[0]].get("rows") or []}): R.e(f"{where}: map {loc[0]} needs a row id, got {loc}")
             elif E[loc[0]].get("type") == "tree" and (len(loc) < 2 or loc[1] not in trees[loc[0]]): R.e(f"{where}: tree {loc[0]} needs a node that exists at this point, got {loc}")
-            elif E[loc[0]].get("type") in ("group", "log", "array", "capacity", "counter", "lock", "bell", "timer"): R.e(f"{where}: items cannot sit in a {E[loc[0]]['type']} ({loc[0]})")
+            elif E[loc[0]].get("type") in ("group", "log", "array", "capacity", "counter", "lock", "bell", "timer", "timeline", "gate", "version"): R.e(f"{where}: items cannot sit in a {E[loc[0]]['type']} ({loc[0]})")
             elif loc[0] in stacks:
                 if o.get("front"): R.e(f"{where}: front does not apply to a stack ({loc[0]}); a new item always goes on top")
                 stacks[loc[0]].append(o.get("item"))
@@ -685,7 +938,9 @@ def replay_scene(sc, R, upto=None):
         if op == "state":
             if o.get("s") not in ("run", "blocked", "idle"): R.e(f"{where}: state s must be run / blocked / idle")
             elif o.get("ent") in E: waits.ent[o["ent"]].update(state=o["s"], on=o.get("on") or "")
-        if op in WAIT_OPS:
+        if op in RECORD_OPS or (op == "reset" and E.get(o.get("ent"), {}).get("type") == "gate"):
+            for m in records.apply(o): R.e(f"{where}: {m}")
+        elif op in WAIT_OPS:
             for m in waits.apply(o): R.e(f"{where}: {m}")
         if op in NEEDS and "ent" not in o: R.e(f"{where}: {op} needs ent")
         elif op in NEEDS and o["ent"] not in E: pass   # reported above
@@ -724,6 +979,11 @@ def replay_scene(sc, R, upto=None):
         elif op == "count":
             if ("by" in o) == ("set" in o) or not is_num(o.get("by", o.get("set"))): R.e(f"{where}: count needs a number, either by or set")
             else: counts[o["ent"]] = o["set"] if "set" in o else counts[o["ent"]] + o["by"]
+        elif op == "cas":
+            hit = counts[o["ent"]] == o.get("expect")
+            if not is_num(o.get("expect")) or not is_num(o.get("set")): R.e(f"{where}: cas needs expect and set, both numbers")
+            elif "ok" in o and o["ok"] is not hit: R.e(f"{where}: cas on {o['ent']}: it holds {counts[o['ent']]}, so expecting {o['expect']} {'succeeds' if hit else 'fails'}, and the scene says ok: {o['ok']}")
+            elif hit: counts[o["ent"]] = o["set"]
         elif op == "transfer":
             a, b, n = o.get("from"), o.get("to"), o.get("n")
             if a not in counts or b not in counts: R.e(f"{where}: transfer goes from one counter to another, got {a} -> {b}")
@@ -738,7 +998,7 @@ def replay_scene(sc, R, upto=None):
         for bi, beat in enumerate(st.get("beats") or []):
             for o in (beat if isinstance(beat, list) else [beat]):
                 chk(o, f"scene step {i + 1} beat {bi + 1}")
-    return {"ent": waits.ent, "fut": waits.fut, "hand": waits.hand}
+    return {"ent": waits.ent, "counts": counts, "fut": waits.fut, "hand": waits.hand}
 
 
 def validate_scene(spec, R):
@@ -770,8 +1030,9 @@ def validate_scene(spec, R):
                     R.e(f"scene step {i + 1}: focus on unknown entity {f}")
         # every op must refer to things that exist, in an order that makes sense (replay the scene)
         ET = {"thread", "external", "queue", "map", "log", "array", "capacity", "group", "tree", "stack", "counter",
-              "lock", "bell", "channel", "timer"}
+              "lock", "bell", "channel", "timer", "timeline", "gate", "version"}
         E = {e["id"]: e for e in sc.get("entities") or []}
+        playable = True
         for e in E.values():
             if e.get("type") not in ET:
                 R.e(f"scene entity {e['id']}: type must be one of {sorted(ET)}")
@@ -801,6 +1062,7 @@ def validate_scene(spec, R):
             if e.get("type") == "tree" and not isinstance(e.get("nodes"), list):
                 R.e(f"scene entity {e['id']}: tree needs nodes (the nodes it starts with; [] for an empty tree)")
             check_waiting_tool(e, E, R)
+            playable = check_record_tool(e, R) and playable
         # the lanes for cursors and span labels take their room out of an array's h (arrayGeom in zoom.html): cells must stay readable
         all_ops = list(sc.get("setup") or []) + [o for st in sc.get("steps") or [] for b in st.get("beats") or [] for o in (b if isinstance(b, list) else [b])]
         for e in E.values():
@@ -823,7 +1085,8 @@ def validate_scene(spec, R):
             for q in boxes[i + 1:]:
                 if p["x"] < q["x"] + q["w"] and q["x"] < p["x"] + p["w"] and p["y"] < q["y"] + q["h"] and q["y"] < p["y"] + p["h"]:
                     R.e(f"scene: entities {p['id']} and {q['id']} overlap")
-        replay_scene(sc, R)
+        if playable:   # a timeline without lanes or a gate without rules has nothing to replay against
+            replay_scene(sc, R)
         steps = sc.get("steps") or []
         if not (8 <= len(steps) <= 24):
             R.w(f"scene has {len(steps)} steps (aim 10-20)")

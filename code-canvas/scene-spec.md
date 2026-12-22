@@ -7,7 +7,7 @@
 - **每一步都从上一个画面动画过去**，并且带着这一步的代码：侧栏显示对应的伪代码和源码，可以一键放大到那几行。
 - **放大某个实体** → 进到它对应模块的内部结构图 → 函数卡 → 伪代码 / 源码。
 
-渲染器 `template/zoom.html`，构建和检查 `build_zoom.py`，截图 `zoom_shot.js`。完整例子：`scenes/kafka.json`（一个请求穿过线程和队列）、`scenes/vllm.json`（调度循环的一拍）、`scenes/radix.json`（一棵树被匹配、分裂、插入、淘汰）、`scenes/toolbox.json`（一次两级查表：格子里的值、游标、区间、指针、查表、计数、栈都用到）、`scenes/toolbox-wait.json`（一次会超时的异步调用：锁、铃、Future、通道、定时器都用到）——**先读和你这次故事形态最接近的那个再动手**。
+渲染器 `template/zoom.html`，构建和检查 `build_zoom.py`，截图 `zoom_shot.js`。完整例子：`scenes/kafka.json`（一个请求穿过线程和队列）、`scenes/vllm.json`（调度循环的一拍）、`scenes/radix.json`（一棵树被匹配、分裂、插入、淘汰）、`scenes/toolbox.json`（一次两级查表：格子里的值、游标、区间、指针、查表、计数、栈都用到）、`scenes/toolbox-wait.json`（一次会超时的异步调用：锁、铃、Future、通道、定时器都用到）、`scenes/toolbox-time.json`（错开一轮的调度循环：时间线、关卡、版本都用到）——**先读和你这次故事形态最接近的那个再动手**。
 
 ---
 
@@ -84,9 +84,12 @@
 | `bell` | 一个铃，等着的人排在下面 | `kind`: `cond`（默认，条件变量：摇过不留痕迹）/ `event`（摇过就一直响着，后来的直接过，直到 `reset`）/ `latch`（要写 `count: n`，摇一次减 1，到 0 才放行：WaitGroup / Barrier） | 170 × 96–110 |
 | `channel` | 一根管子，入口在左、出口在右，中间是缓冲的格子；到两头的连线**自动画**，不用写 `wires` | `from` / `to`: 发送方 / 接收方的实体 id，或 id 数组；`cap`: 缓冲几格，0 或不写 = 无缓冲；`kind`: `chan`（默认）/ `pipe`（跨进程）/ `net`（网络） | 260 × 64 |
 | `timer` | 一只秒表，圆环是剩余时间，空闲时是灰的 | `kind`: `once`（默认）/ `every`（周期，旁边显示触发过几次） | 130 × 110 |
+| `timeline` | 几条道 × 时间：谁在什么时候做了什么。左边一列道名，上面一行栏名 | `lanes: [{"id": "cpu", "label": "Scheduler"}]`；`cols`: 几栏；`colLabels`: 栏名（省了标 1、2、3…）；`split: 2`: 每栏再分成先后几份（一栏里有先后两件事时用，见下面的 COL） | 560 × (40 + 46 × 道数)；要写消息的标签时每条道给到 60 高 |
+| `gate` | 关卡：两个数放上去比，每条规则一盏灯，右边一根栏杆是总的结论（抬起 = 通过，放下 = 不通过，半抬 = 还没查完） | 二选一。`rules: [{"id": "mem", "a": "要价", "cmp": "<", "b": "余额"}]`，`cmp` 是 `<` `<=` `==` `!=` `>=` `>`；或 `votes: {"of": 5, "need": 3}`（数票，画成 `of` 个圆点） | 280 × (60 + 40 × 规则数)；数票 260 × 110 |
+| `version` | 旧的不动，另建新的，指针一换：几个版本横着排，“当前”的标签指着其中一个；在建的是虚线，旧的变淡，谁还在看就把谁的牌子挂在下面 | `versions: [{"id": "v1", "label": "[10]", "note": "v1 · 轮 1 建"}]`；`current`: 开场时的当前版本（其余的算旧的） | 380 × 130；放不下时最早的缩成“…+n”，当前的不会被缩掉 |
 | `group` | 包住几个实体的虚线框：线程池、进程边界 | | 比里面的实体每边多 20，上边多 30 |
 
-`queue` / `stack` / `array` / `capacity` / `channel` 的标题画在框的**上方**（占 ~34 高），`sub` 和 `vars` 画在框的**下方**——排位置时把这两条空间留出来。`thread` 的 `vars` 也在框下方。
+`queue` / `stack` / `array` / `capacity` / `channel` / `timeline` 的标题画在框的**上方**（占 ~34 高），`sub` 和 `vars` 画在框的**下方**——排位置时把这两条空间留出来。`thread` 的 `vars` 也在框下方。
 
 `array` 的行列名、游标和区间的标签都画在 `h` **以内**：列名占 15；会有游标经过的行，游标那一侧多占 28；会有区间的行，下面多占 15。
 `h` ≥ 行数 × 每行格子的高 + 这几项（格子剩不到 16 高时报 ERROR）。指针从上方落到第一行时停在列名上面；它会穿过框上方的标题，
@@ -94,8 +97,9 @@
 
 **位置**。`AT` 是 `array` 里的一格：平铺下标（整数，行优先），或 `[行, 列]`。`REF` 是画面上任何一个位置：
 `[array, AT]`、`[map, 行id]`、`[tree, 节点id]`，或 `[任意实体]`（指整个实体）。
+`COL` 是 `timeline` 的一栏，从 1 数：`2` 是第 2 栏整栏；写了 `split` 时 `[2, 1]` 是第 2 栏的第 1 份、`[2, 2]` 是第 2 份。
 
-Item 可以放在 `thread` `external`（槽里）、`queue`、`stack`、`map`（要写行：`["purg", "w"]`）、`tree`（要写节点：`["tree", "n2"]`，贴在节点右上角——表示"谁正指着 / 锁着这个节点"）、`channel`（只能用 `send` 进、`recv` 出；`spawn` 可以摆开场就在缓冲里的）里；不能放在 `log` `array` `capacity` `counter` `group` `lock` `bell` `timer` 里（要让 `array` 的一格属于某个 Item，用 `put` 的 `who` 或 `alloc`）。
+Item 可以放在 `thread` `external`（槽里）、`queue`、`stack`、`map`（要写行：`["purg", "w"]`）、`tree`（要写节点：`["tree", "n2"]`，贴在节点右上角——表示"谁正指着 / 锁着这个节点"）、`channel`（只能用 `send` 进、`recv` 出；`spawn` 可以摆开场就在缓冲里的）里；不能放在 `log` `array` `capacity` `counter` `group` `lock` `bell` `timer` `timeline` `gate` `version` 里（要让 `array` 的一格属于某个 Item，用 `put` 的 `who` 或 `alloc`）。
 
 ### 等待和同步
 
@@ -107,6 +111,15 @@ Item 可以放在 `thread` `external`（槽里）、`queue`、`stack`、`map`（
 - 锁：放掉之后队首自动拿到；`rw` 队首连着的几个读者一起进，写者在排队时后来的读者排在它后面。
 - 通道：有人等在出口 → 直接交到第一个手里；缓冲有空 → 进缓冲；否则发送方带着 Item 停在入口。收走一个，等得最久的那个自动进去。关上之后剩下的还能取完；还有人等在入口时不能关；等在出口的人在关上时醒来，两手空空。
 - Future 是 Item，像别的 Item 一样 `spawn` / `move` / `gone`。把它放在等它的人的正上方或正下方，或者左边，虚线不会压住行名。有值时挂着的回调亮一下消失；失败时回调不触发，直接撤掉。
+
+### 时间、关卡和版本
+
+**过不过、换没换成、能不能丢由规矩算出来，场景里不写。** `who` 的约定同上一节。
+
+- 时间线：同一条道上的块不能重叠；“现在”只能往后挪；消息不能到得比发得早，也不能发给自己那条道。同一栏里先后两件事用 `split`，比如 `split: 2` 时先 `"col": [2, 1]`、后 `"col": [2, 2]`；跨着栏的块写 `"col": [1, 2], "to": [2, 1]`。同一件事（发射、计算、处理）用同一个 `who`，颜色就把它串起来了。
+- 关卡：数填进去，过不过由 `cmp` 算。文字里说了结论就写上 `expect`，数和文字对不上会报 ERROR。有一条不过就放下；全查过且全过才抬起。数票：赞成 ≥ `need` 抬起；赞成 + 还没投的 < `need` 放下。
+- 版本：只有还没当过“当前”的能 `edit`；当前的、或者还有人 `pin` 着的不能 `drop`。`label` 是内容，版本的名字（v1、v2）写进 `note`。
+- 关卡里的数是手填的，不会自动去读 `capacity` / `counter`：自己保证和画面上的那个数一致。
 
 ### 连线
 
@@ -132,13 +145,14 @@ Item 可以放在 `thread` `external`（槽里）、`queue`、`stack`、`map`（
 | `{"op":"lookup","path":[REF, REF, REF],"color":"c1"}` | 一个亮点沿路径一站一站走，每站闪一下；两站之间已经有同向的指针就沿着它走。走完不留痕迹 |
 | `{"op":"count","ent":E,"by":1}` / `{"op":"count","ent":E,"set":3}` | `counter` 加减 / 直接改成 |
 | `{"op":"transfer","from":E1,"to":E2,"n":8}` | 挪账：写着 8 的小块从 E1 飞到 E2，一个减 8、一个加 8；不够减是 ERROR |
+| `{"op":"cas","ent":E,"expect":5,"set":6}` | 比较再换：`counter` 此刻等于 `expect` 才改成 `set`，闪绿；不等就不变，闪红并短暂显示“看到的是 5，其实是 7”。成不成由重放算；可选 `"ok": true｜false` 是你的断言，和算出来的不一样报 ERROR |
 | `{"op":"segs","ent":E,"segs":[["A",1],["B",2047]]}` | `capacity` 被谁占了多少（`[]` 清空） |
 | `{"op":"batch","ent":E,"segs":[["A",1],["B",63]]}` | `array` 从头按顺序填格子（`[]` 清空） |
 | `{"op":"alloc","ent":E,"who":"C","n":8}` | `array` 里给 who 分 n 个空格；`"hashed": true` 只取带标记的空格；`"hash": true` 分到的格子打上标记 |
 | `{"op":"free","ent":E,"who":"C"}` / `{"op":"hash","ent":E,"who":"C"}` | 释放 who 的格子（标记保留）/ 给 who 的格子打标记 |
 | `{"op":"acquire","ent":L,"who":W}` / `{"op":"release","ent":L,"who":W}` | 来拿锁（`rw` 必须加 `"mode":"r"` 或 `"w"`）/ 放锁（必须正拿着） |
 | `{"op":"wait","ent":B,"who":W}` | 到铃边等；`event` 正响着、`latch` 已到 0 时直接通过 |
-| `{"op":"ring","ent":B}` / `{"op":"reset","ent":B}` | 摇铃：`cond` 叫醒等得最久的一个，加 `"all": true` 全叫醒；`event` 全叫醒并一直响着；`latch` 减 1 / 让 `event` 不再响 |
+| `{"op":"ring","ent":B}` / `{"op":"reset","ent":B}` | 摇铃：`cond` 叫醒等得最久的一个，加 `"all": true` 全叫醒；`event` 全叫醒并一直响着；`latch` 减 1 / 让 `event` 不再响；`reset` 用在 `gate` 上是清空（灯灭，数字和票清掉） |
 | `{"op":"await","item":F,"who":W}` | 等一个 Future：从 W 到它画一根虚线。已经有值或失败就直接通过 |
 | `{"op":"then","item":F,"label":"记日志"}` | 往 Future 上挂一个回调 |
 | `{"op":"resolve","item":F,"v":"13"}` / `{"op":"reject","item":F,"v":"超时"}` | 有值 / 失败，等它的人都醒。只能发生一次 |
@@ -146,6 +160,14 @@ Item 可以放在 `thread` `external`（槽里）、`queue`、`stack`、`map`（
 | `{"op":"close","ent":C}` | 关上通道 |
 | `{"op":"arm","ent":T,"for":"5 s"}` / `{"op":"tick","ent":T,"left":0.4}` | 上弦（再来一次 = 重新计时）/ 走到还剩 40%（示意，只能变少） |
 | `{"op":"fire","ent":T}` / `{"op":"cancel","ent":T}` | 到点：`once` 回到空闲，`every` 自动重新上弦 / 取消。到点触发的事（如 `reject`）另写一个 op |
+| `{"op":"fill","ent":T,"id":"a1","lane":"cpu","col":COL,"to":COL,"label":"发射 1","who":X,"color":"c2"}` | `timeline` 的一条道上放一块，从 `col` 到 `to`（含两端；`to` 省略 = 只占 `col`）。`who` 是 Item 时按它的颜色，否则按 `color`。同一个 `id` 再发就是改它，只写要改的字段（把 `to` 延长 = 还在算） |
+| `{"op":"unfill","ent":T,"id":"a1"}` / `{"op":"now","ent":T,"col":2}` | 去掉一块 / “现在”挪到第 2 栏（整栏，不分份） |
+| `{"op":"msg","ent":T,"id":"m1","from":["cpu",COL],"to":["gpu",COL],"label":"发射"}` | 从一条道到另一条道的一根箭头。`"lost": true` 半路断掉带 ✕；同一个 `id` 再发就是改它；`"off": true` 去掉 |
+| `{"op":"check","ent":G,"rule":"mem","a":19,"b":32,"expect":true}` | 把两个数填进 `gate` 的一条规则，亮绿 / 亮红。只有一条规则时 `rule` 可省；`expect` 可省 |
+| `{"op":"vote","ent":G,"who":X,"yes":true}` | 给数票的 `gate` 投一票，每人一次 |
+| `{"op":"fork","ent":V,"id":"v2","from":"v1","label":"[11]","note":"…"}` / `{"op":"edit","ent":V,"id":"v2","label":"[11, 11]"}` | `version` 从 `from` 长出一个在建的 / 改在建的那个的 `label`、`note` |
+| `{"op":"swap","ent":V,"to":"v2"}` / `{"op":"drop","ent":V,"id":"v1"}` | “当前”换到 v2，原来那个变旧 / 丢掉一个旧的 |
+| `{"op":"pin","ent":V,"id":"v1","who":X}` / `{"op":"unpin","ent":V,"id":"v1","who":X}` | X 还看着 / 不看了这个版本 |
 | `{"op":"node","ent":E,"id":N,"parent":P,"label":"…"}` | `tree` 里新增一个节点（从父节点长出来）。`parent` 省略 = 根。可带 `note` `tag` `color` |
 | `{"op":"node","ent":E,"id":N,"set":{"label":"…","tag":"ref 2"}}` | 改一个已有的节点：`label` `note` `tag` `color`，或 `parent`（换父节点）。**分裂** = 同一拍里新增上半截节点 + 把原节点 `set` 到它下面并改 `label` |
 | `{"op":"unnode","ent":E,"id":N}` | 删掉一个节点（必须已经没有孩子） |
@@ -175,15 +197,17 @@ Item 可以放在 `thread` `external`（槽里）、`queue`、`stack`、`map`（
 | `counter` | `counter` 实体，`count`；几个数之间挪账用 `transfer`；是一条会被吃掉的预算用 `capacity`。顺带一提的数放在实体的 `vars` 里 | 字段图标 `scalar` |
 | `log` | `log` 实体，游标用 `cursor`，一段范围用 `span` | 字段图标 `array` |
 | `thread` `coroutine` | `thread` 实体；挂起 = 在 `lock` / `bell` / `channel` 上等，或 `await` 一个 Future（状态自动变）；等的东西不在画面上才手写 `state: blocked` + `on` | `loop` 或 `statemachine` |
-| `loop` `pipeline` `dispatch` `statemachine` | 执行它的那个 `thread` 实体；循环走到哪一站写在 `vars` 里 | 同名的 primitive |
+| `loop` | 执行它的那个 `thread` 实体；要看先后、看哪一圈和哪一圈错开，用 `timeline`：一栏一圈，一条道一个执行者，一圈里的几站用 `split`。不比先后的，走到哪一站写在 `vars` 里 | `loop` |
+| `pipeline` `dispatch` `statemachine` | 执行它的那个 `thread` 实体；走到哪一站写在 `vars` 里。`pipeline` 要看几件活同时在不同的站上，用 `timeline`：一条道一站 | 同名的 primitive |
 | `call` | `pulse` + `back` | 边 |
 | `enqueue` | 两次 `move`：放进队列，另一个执行者取走 | 边连到字段 |
 | `callback` | 挂在 Future 上的用 `then`；单独存起来、由另一个执行者调用的用 `closure` 类 Item + 先隐藏的 `cb` 连线 | 虚线边 |
-| `refcount` | `counter` 实体，`count` 加减；计数的是树节点时用节点的 `tag` | 字段图标 `scalar` |
+| `refcount` | `counter` 实体，`count` 加减；计数的是树节点时用节点的 `tag`；数的是“谁还看着这个旧版本”时用 `version` 的 `pin` / `unpin`（归零才能 `drop`） | 字段图标 `scalar` |
 | `lock` | `lock` 实体，放在被保护的东西旁边，用一根 `data` 连线连过去；`acquire` / `release`。锁的是树的一个节点时用节点的 `tag` | 字段图标 `lock` |
-| `evict` | `unnode`（树）/ `gone`（Item）+ `free`（把格子还回 `array`） | `flow` |
-| `retry` | 等多久再试用 `timer`（`arm` → `fire`），第几次用 `counter` 或 `vars`，重发用 `send` / `move` 再走一遍；"一次重试"本身没有固定画法 | 没有固定画法 |
-| `switch` `linked` `other` | 没有固定画法 | 没有固定画法 |
+| `evict` | `unnode`（树）/ `gone`（Item）+ `free`（把格子还回 `array`）/ `drop`（丢掉没人看的旧版本） | `flow` |
+| `retry` | 等多久再试用 `timer`（`arm` → `fire`），第几次用 `counter` 或 `vars`，重发用 `send` / `move` 再走一遍；要看每次隔多久、哪次丢了，用 `timeline` 的 `msg`（`lost`）。比较再换失败后重来 = 两次 `cas` | 没有固定画法 |
+| `switch` | “够不够 / 是不是才放行”用 `gate`；其余的分支没有固定画法 | 没有固定画法 |
+| `linked` `other` | 没有固定画法（`other` 里属于“另建一份再换指针”的——写时复制、快照发布、冻结——用 `version`；数票过半的用 `gate` 的 `votes`） | 没有固定画法 |
 
 ## 4. 检查
 
@@ -192,7 +216,7 @@ python3 build_zoom.py zoom.json --repo <仓库根> --out zoom.html   # scene.jso
 node zoom_shot.js zoom.html shots/                                # s-step-N.png：每一步结束时的画面，逐张看
 ```
 
-`build_zoom.py` 会重放整个场景：未知的实体 / 连线 / Item、还没 spawn 就用的 Item、不存在的格子 / 行 / 节点 / 游标、从栈的中间拿、不够减的 `transfer`、没拿着锁就放、睡着的线程又做事、Future 有值之后再给值、往关上的通道里发、没上弦就触发、实体重叠、`at` 指向不存在的卡或行，都报 ERROR。
+`build_zoom.py` 会重放整个场景：未知的实体 / 连线 / Item、还没 spawn 就用的 Item、不存在的格子 / 行 / 节点 / 游标、从栈的中间拿、不够减的 `transfer`、没拿着锁就放、睡着的线程又做事、Future 有值之后再给值、往关上的通道里发、没上弦就触发、时间线上的块重叠或消息倒流、关卡的数和 `expect` 不符、改已经发布的版本、丢还有人看的版本、`cas` 的结果和 `ok` 不符、实体重叠、`at` 指向不存在的卡或行，都报 ERROR。
 
 看截图时查：Item 是不是停在该停的地方；连线和标签有没有压在实体上或互相重叠（调 `a` / `b` 的边和位置、`lt`、实体间距）；`vars` 有没有和下方的实体撞上；每一步点亮的实体是不是就是文字在讲的那几个；线程状态和文字是否一致（文字说"阻塞在队列上"，徽标就得是 blocked）。
 

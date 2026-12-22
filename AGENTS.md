@@ -49,6 +49,8 @@ python3 tests/toolbox_test.py                           # 46 PASS（第一批工
 node tests/toolbox.mjs                                  # 33 PASS（第一批工具在页面上：值写进格子、游标、区间、指针、计数、栈顶；往回跳画面回到那一步；手机）
 python3 tests/toolbox_wait_test.py                      # 91 PASS（等待和同步的校验契约：lock / bell / Future / channel / timer 的规矩由重放算出来——排队、自动拿到、只叫醒一个、通道满了等在入口、给两次值报错）
 node tests/toolbox_wait.mjs                             # 39 PASS（等待和同步在页面上：持有者和排队者、自动阻塞的线程、Future 的三种样子、通道缓冲、定时器；往回跳画面回到那一步；手机）
+python3 tests/toolbox_time_test.py                      # 104 PASS（时间线 / 关卡 / 版本 / cas 的校验契约：关卡过不过按比较符算、数票的三种结局；改当前的或旧的版本报错、还被看着的不能丢；时间线上重叠、时间倒流报错）
+node tests/toolbox_time.mjs                             # 40 PASS（时间线 / 关卡 / 版本在页面上：块和箭头的位置、“现在”线、灯和栏杆、当前 / 在建 / 旧的版本；往回跳画面回到那一步；手机）
 ```
 
 ## 工具链（code-canvas/）
