@@ -1,0 +1,1070 @@
+{
+ "meta": {
+  "mode": "zoom",
+  "title": "工具箱示范：一次会超时的异步调用",
+  "short": "超时的异步调用",
+  "subtitle": "调用方交出任务，先拿到一个还没有值的 Future；两个工人抢锁写结果；慢的那个被定时器判了超时",
+  "overview": [
+   "示意性的小例子：代码是为测试写的，不来自真实仓库。"
+  ],
+  "judgment": {
+   "scope": "工具箱第二批里等待和同步 5 样的示范和测试夹具",
+   "shape": "flow",
+   "protagonist": "任务 J1、J2 和它们的 Future",
+   "parts": [],
+   "cut": "没有真实仓库"
+  }
+ },
+ "modules": [
+  {
+   "id": "pool",
+   "title": "异步工作池",
+   "kind": "component",
+   "pos": [
+    0,
+    0
+   ],
+   "span": [
+    1,
+    1
+   ],
+   "oneliner": "提交任务 → 工人算 → 交结果或超时",
+   "anatomy": {
+    "primitive": "pipeline",
+    "items": [
+     {
+      "id": "s1",
+      "label": "提交",
+      "card": "submit"
+     },
+     {
+      "id": "s2",
+      "label": "干活",
+      "card": "worker"
+     },
+     {
+      "id": "s3",
+      "label": "等结果",
+      "card": "wait_result"
+     }
+    ]
+   }
+  }
+ ],
+ "channels": [],
+ "cards": [
+  {
+   "id": "submit",
+   "title": "Pool.submit()",
+   "file": "async_pool.py",
+   "ranges": [
+    [
+     2,
+     8
+    ]
+   ],
+   "blocks": [
+    [
+     2,
+     5,
+     "先给一个还没有值的 Future"
+    ],
+    [
+     6,
+     8,
+     "任务进通道，摇一次铃"
+    ]
+   ],
+   "code": [
+    [
+     2,
+     "    def submit(self, job):"
+    ],
+    [
+     3,
+     "        fut = Future()                    # 现在还没有值"
+    ],
+    [
+     4,
+     "        fut.then(self.log)"
+    ],
+    [
+     5,
+     "        job.future = fut"
+    ],
+    [
+     6,
+     "        self.jobs.send(job)               # 满了就等在这里"
+    ],
+    [
+     7,
+     "        self.has_work.notify()            # 只叫醒一个"
+    ],
+    [
+     8,
+     "        return fut"
+    ]
+   ]
+  },
+  {
+   "id": "wait_result",
+   "title": "wait_result()",
+   "file": "async_pool.py",
+   "ranges": [
+    [
+     11,
+     17
+    ]
+   ],
+   "blocks": [
+    [
+     11,
+     13,
+     "上定时器"
+    ],
+    [
+     14,
+     17,
+     "等结果；等到了就取消定时器"
+    ]
+   ],
+   "code": [
+    [
+     11,
+     "def wait_result(fut, seconds):"
+    ],
+    [
+     12,
+     "    timer = Timer(seconds, lambda: fut.reject(\"超时\"))"
+    ],
+    [
+     13,
+     "    timer.arm()"
+    ],
+    [
+     14,
+     "    try:"
+    ],
+    [
+     15,
+     "        return fut.wait()                 # 没有值就睡在它上面"
+    ],
+    [
+     16,
+     "    finally:"
+    ],
+    [
+     17,
+     "        timer.cancel()                    # 已经响过就什么也不做"
+    ]
+   ]
+  },
+  {
+   "id": "worker",
+   "title": "worker()",
+   "file": "async_pool.py",
+   "ranges": [
+    [
+     20,
+     31
+    ]
+   ],
+   "blocks": [
+    [
+     20,
+     24,
+     "没活就睡，醒来取一个"
+    ],
+    [
+     25,
+     27,
+     "拿着锁写结果表"
+    ],
+    [
+     28,
+     31,
+     "交结果；没人要就丢掉"
+    ]
+   ],
+   "code": [
+    [
+     20,
+     "def worker(pool):"
+    ],
+    [
+     21,
+     "    while True:"
+    ],
+    [
+     22,
+     "        while pool.jobs.empty():"
+    ],
+    [
+     23,
+     "            pool.has_work.wait()          # 睡在铃上"
+    ],
+    [
+     24,
+     "        job = pool.jobs.recv()"
+    ],
+    [
+     25,
+     "        value = compute(job)"
+    ],
+    [
+     26,
+     "        with pool.table_lock:             # 同一时刻只有一个能写"
+    ],
+    [
+     27,
+     "            pool.table[job.id] = value"
+    ],
+    [
+     28,
+     "        if job.future.pending():"
+    ],
+    [
+     29,
+     "            job.future.resolve(value)"
+    ],
+    [
+     30,
+     "        else:"
+    ],
+    [
+     31,
+     "            drop(value)                   # 没人要了"
+    ]
+   ]
+  }
+ ],
+ "stories": [],
+ "scene": {
+  "title": "一次会超时的异步调用",
+  "subtitle": "调用方交出任务，先拿到一个还没有值的 Future；两个工人抢锁写结果；慢的那个被定时器判了超时",
+  "intro": "左边调用方提交任务、手里留着 Future；右边工作池里两个工人。没活时工人睡在铃上，写结果表要先拿锁。跟着 J1 和 J2 走。设定：通道缓冲 2 格，每次最多等 5 秒，J2 算得特别慢。",
+  "items": {
+   "J1": {
+    "label": "J1",
+    "color": "c1"
+   },
+   "J2": {
+    "label": "J2",
+    "color": "c2"
+   },
+   "J3": {
+    "label": "J3",
+    "color": "c4"
+   },
+   "J4": {
+    "label": "J4",
+    "color": "c4"
+   },
+   "J5": {
+    "label": "J5",
+    "color": "c4"
+   },
+   "F1": {
+    "label": "F1",
+    "kind": "future",
+    "color": "c1"
+   },
+   "F2": {
+    "label": "F2",
+    "kind": "future",
+    "color": "c2"
+   },
+   "R1": {
+    "label": "13",
+    "color": "c1"
+   },
+   "R2": {
+    "label": "21",
+    "color": "c2"
+   }
+  },
+  "entities": [
+   {
+    "id": "caller",
+    "type": "thread",
+    "kind": "caller",
+    "x": 20,
+    "y": 60,
+    "w": 200,
+    "h": 135,
+    "title": "调用方",
+    "sub": "提交任务，等结果",
+    "state": "run"
+   },
+   {
+    "id": "futs",
+    "type": "map",
+    "kind": "map",
+    "x": 20,
+    "y": 285,
+    "w": 280,
+    "h": 180,
+    "title": "Future",
+    "sub": "还没等到的结果",
+    "rows": [
+     {
+      "id": "j1",
+      "label": "J1 的结果"
+     },
+     {
+      "id": "j2",
+      "label": "J2 的结果"
+     }
+    ]
+   },
+   {
+    "id": "timeout",
+    "type": "timer",
+    "kind": "once",
+    "x": 70,
+    "y": 520,
+    "w": 130,
+    "h": 110,
+    "title": "超时"
+   },
+   {
+    "id": "jobs",
+    "type": "channel",
+    "kind": "chan",
+    "x": 350,
+    "y": 95,
+    "w": 260,
+    "h": 64,
+    "title": "jobs",
+    "from": "caller",
+    "to": [
+     "w1",
+     "w2"
+    ],
+    "cap": 2,
+    "module": "pool"
+   },
+   {
+    "id": "work",
+    "type": "bell",
+    "kind": "cond",
+    "x": 390,
+    "y": 270,
+    "w": 170,
+    "h": 96,
+    "title": "有活了",
+    "module": "pool"
+   },
+   {
+    "id": "pool",
+    "type": "group",
+    "x": 700,
+    "y": 40,
+    "w": 240,
+    "h": 400,
+    "title": "工作池"
+   },
+   {
+    "id": "w1",
+    "type": "thread",
+    "kind": "worker",
+    "x": 720,
+    "y": 70,
+    "w": 200,
+    "h": 135,
+    "title": "W1",
+    "sub": "取任务，算，写结果",
+    "state": "run",
+    "module": "pool"
+   },
+   {
+    "id": "w2",
+    "type": "thread",
+    "kind": "worker",
+    "x": 720,
+    "y": 280,
+    "w": 200,
+    "h": 135,
+    "title": "W2",
+    "sub": "取任务，算，写结果",
+    "state": "run",
+    "module": "pool"
+   },
+   {
+    "id": "lock",
+    "type": "lock",
+    "kind": "mutex",
+    "x": 1050,
+    "y": 70,
+    "w": 190,
+    "h": 100,
+    "title": "表锁",
+    "module": "pool"
+   },
+   {
+    "id": "table",
+    "type": "map",
+    "kind": "shared map",
+    "x": 1040,
+    "y": 270,
+    "w": 220,
+    "h": 150,
+    "title": "结果表",
+    "sub": "写之前先拿表锁",
+    "rows": [
+     {
+      "id": "j1",
+      "label": "J1"
+     },
+     {
+      "id": "j2",
+      "label": "J2"
+     }
+    ],
+    "module": "pool"
+   }
+  ],
+  "wires": [
+   {
+    "id": "w_ring",
+    "a": [
+     "caller",
+     "r",
+     0.85
+    ],
+    "b": [
+     "work",
+     "l",
+     0.4
+    ],
+    "kind": "call",
+    "label": "摇铃"
+   },
+   {
+    "id": "w_guard",
+    "a": [
+     "lock",
+     "b"
+    ],
+    "b": [
+     "table",
+     "t",
+     0.477
+    ],
+    "kind": "data",
+    "label": "保护",
+    "lt": 0.6
+   },
+   {
+    "id": "w_t1",
+    "a": [
+     "w1",
+     "r",
+     0.75
+    ],
+    "b": [
+     "table",
+     "l",
+     0.35
+    ],
+    "kind": "data",
+    "label": "写"
+   },
+   {
+    "id": "w_t2",
+    "a": [
+     "w2",
+     "r",
+     0.6
+    ],
+    "b": [
+     "table",
+     "l",
+     0.75
+    ],
+    "kind": "data",
+    "label": "写"
+   },
+   {
+    "id": "w_done",
+    "a": [
+     "pool",
+     "b",
+     0.35
+    ],
+    "b": [
+     "futs",
+     "r",
+     0.62
+    ],
+    "kind": "ret",
+    "label": "resolve"
+   },
+   {
+    "id": "w_late",
+    "a": [
+     "timeout",
+     "t"
+    ],
+    "b": [
+     "futs",
+     "b",
+     0.411
+    ],
+    "kind": "cb",
+    "label": "到点"
+   }
+  ],
+  "steps": [
+   {
+    "text": "开场没有活：W1 先到，通道是空的，睡在铃上；W2 后到，也睡下。睡着的线程不占 CPU。",
+    "value": "W1、W2 都在等",
+    "tick": "准备",
+    "focus": [
+     "w1",
+     "w2",
+     "work"
+    ],
+    "at": {
+     "card": "worker",
+     "line": 23
+    },
+    "beats": [
+     [
+      {
+       "op": "wait",
+       "ent": "work",
+       "who": "w1"
+      }
+     ],
+     [
+      {
+       "op": "wait",
+       "ent": "work",
+       "who": "w2"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "调用方要算 J1。它先造一个 Future F1：现在是空心的，还没有值。再往 F1 上挂一个回调“记日志”，等有值时再调用。",
+    "value": "F1 = 还没有值",
+    "tick": "J1",
+    "focus": [
+     "caller",
+     "futs"
+    ],
+    "at": {
+     "card": "submit",
+     "line": 3,
+     "line2": 4
+    },
+    "beats": [
+     [
+      {
+       "op": "spawn",
+       "item": "J1",
+       "at": [
+        "caller"
+       ]
+      },
+      {
+       "op": "spawn",
+       "item": "F1",
+       "at": [
+        "futs",
+        "j1"
+       ]
+      }
+     ],
+     [
+      {
+       "op": "then",
+       "item": "F1",
+       "label": "记日志"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "J1 送进通道 jobs。这时没有人在出口等（两个工人都睡在铃上），缓冲有 2 格空着：J1 停进第一格，调用方不用等。",
+    "value": "缓冲 1 / 2",
+    "tick": "J1",
+    "focus": [
+     "caller",
+     "jobs"
+    ],
+    "at": {
+     "card": "submit",
+     "line": 6
+    },
+    "beats": [
+     [
+      {
+       "op": "send",
+       "ent": "jobs",
+       "item": "J1"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "摇一次铃，只叫醒等得最久的 W1；W2 接着睡。一个任务只需要一个工人。",
+    "value": "醒 1 个，还睡 1 个",
+    "tick": "J1",
+    "focus": [
+     "caller",
+     "work",
+     "w1",
+     "w2"
+    ],
+    "at": {
+     "card": "submit",
+     "line": 7
+    },
+    "beats": [
+     [
+      {
+       "op": "pulse",
+       "wire": "w_ring"
+      },
+      {
+       "op": "ring",
+       "ent": "work"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "W1 醒来再看一眼通道，不空，就从出口取走 J1。缓冲又空了。",
+    "value": "W1 拿到 J1",
+    "tick": "J1",
+    "focus": [
+     "jobs",
+     "w1"
+    ],
+    "at": {
+     "card": "worker",
+     "line": 24
+    },
+    "beats": [
+     [
+      {
+       "op": "recv",
+       "ent": "jobs",
+       "who": "w1"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "调用方接着提交 J2，拿到 F2，再摇一次铃：这回轮到 W2 醒，它取走 J2。",
+    "value": "W2 拿到 J2",
+    "tick": "J2",
+    "focus": [
+     "caller",
+     "jobs",
+     "work",
+     "w2"
+    ],
+    "at": {
+     "card": "submit",
+     "line": 3,
+     "line2": 7
+    },
+    "beats": [
+     [
+      {
+       "op": "spawn",
+       "item": "J2",
+       "at": [
+        "caller"
+       ]
+      },
+      {
+       "op": "spawn",
+       "item": "F2",
+       "at": [
+        "futs",
+        "j2"
+       ]
+      }
+     ],
+     [
+      {
+       "op": "send",
+       "ent": "jobs",
+       "item": "J2"
+      }
+     ],
+     [
+      {
+       "op": "pulse",
+       "wire": "w_ring"
+      },
+      {
+       "op": "ring",
+       "ent": "work"
+      }
+     ],
+     [
+      {
+       "op": "recv",
+       "ent": "jobs",
+       "who": "w2"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "调用方要 J1 的结果：先上一个 5 秒的定时器，再去等 F1。F1 还没有值，调用方睡在它上面。",
+    "value": "最多等 5 s",
+    "tick": "等 F1",
+    "focus": [
+     "caller",
+     "futs",
+     "timeout"
+    ],
+    "at": {
+     "card": "wait_result",
+     "line": 13,
+     "line2": 15
+    },
+    "beats": [
+     [
+      {
+       "op": "arm",
+       "ent": "timeout",
+       "for": "5 s"
+      }
+     ],
+     [
+      {
+       "op": "await",
+       "item": "F1",
+       "who": "caller"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "两个工人都算完了，都要写结果表。W1 先到，拿到表锁；W2 晚一步，锁被占着，只能排队，自动进入阻塞。",
+    "value": "持有 W1，排队 W2",
+    "tick": "写表",
+    "focus": [
+     "w1",
+     "w2",
+     "lock"
+    ],
+    "at": {
+     "card": "worker",
+     "line": 26
+    },
+    "beats": [
+     [
+      {
+       "op": "spawn",
+       "item": "R1",
+       "at": [
+        "w1"
+       ]
+      },
+      {
+       "op": "acquire",
+       "ent": "lock",
+       "who": "w1"
+      }
+     ],
+     [
+      {
+       "op": "spawn",
+       "item": "R2",
+       "at": [
+        "w2"
+       ]
+      },
+      {
+       "op": "acquire",
+       "ent": "lock",
+       "who": "w2"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "W1 把 13 写进 J1 那一行，放掉锁。排在最前面的 W2 随即拿到锁，不用再抢一次。",
+    "value": "锁：W1 → W2",
+    "tick": "写表",
+    "focus": [
+     "w1",
+     "w2",
+     "lock",
+     "table"
+    ],
+    "at": {
+     "card": "worker",
+     "line": 26,
+     "line2": 27
+    },
+    "beats": [
+     [
+      {
+       "op": "move",
+       "item": "R1",
+       "to": [
+        "table",
+        "j1"
+       ],
+       "via": "w_t1"
+      }
+     ],
+     [
+      {
+       "op": "release",
+       "ent": "lock",
+       "who": "w1"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "W1 给 F1 填上值 13：等着的调用方醒来，挂着的“记日志”被调用。结果来得及，定时器取消。",
+    "value": "F1 = 13",
+    "tick": "等 F1",
+    "focus": [
+     "caller",
+     "futs",
+     "timeout",
+     "w1"
+    ],
+    "at": {
+     "card": "worker",
+     "line": 29
+    },
+    "beats": [
+     [
+      {
+       "op": "pulse",
+       "wire": "w_done"
+      }
+     ],
+     [
+      {
+       "op": "resolve",
+       "item": "F1",
+       "v": "13"
+      }
+     ],
+     [
+      {
+       "op": "cancel",
+       "ent": "timeout"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "再要 J2 的结果：重新上 5 秒，去等 F2。W2 拿着锁，可是写得特别慢，5 秒只剩下 1 秒。",
+    "value": "还剩 1 s",
+    "tick": "等 F2",
+    "focus": [
+     "caller",
+     "futs",
+     "timeout",
+     "w2"
+    ],
+    "at": {
+     "card": "wait_result",
+     "line": 13,
+     "line2": 15
+    },
+    "beats": [
+     [
+      {
+       "op": "arm",
+       "ent": "timeout",
+       "for": "5 s"
+      },
+      {
+       "op": "await",
+       "item": "F2",
+       "who": "caller"
+      }
+     ],
+     [
+      {
+       "op": "tick",
+       "ent": "timeout",
+       "left": 0.2
+      }
+     ]
+    ]
+   },
+   {
+    "text": "到点了，F2 还是没有值。定时器把它判成失败“超时”；调用方照样醒来，只是醒来看到的是失败。",
+    "value": "F2 失败：超时",
+    "tick": "等 F2",
+    "focus": [
+     "caller",
+     "futs",
+     "timeout"
+    ],
+    "at": {
+     "card": "wait_result",
+     "line": 12
+    },
+    "beats": [
+     [
+      {
+       "op": "fire",
+       "ent": "timeout"
+      }
+     ],
+     [
+      {
+       "op": "pulse",
+       "wire": "w_late"
+      },
+      {
+       "op": "reject",
+       "item": "F2",
+       "v": "超时"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "W2 这时才写完 21，放掉锁。回头一看 F2 已经失败，没人要这个结果了，它什么也不再交。",
+    "value": "21 来晚了",
+    "tick": "收尾",
+    "focus": [
+     "w2",
+     "lock",
+     "table",
+     "futs"
+    ],
+    "at": {
+     "card": "worker",
+     "line": 31
+    },
+    "beats": [
+     [
+      {
+       "op": "move",
+       "item": "R2",
+       "to": [
+        "table",
+        "j2"
+       ],
+       "via": "w_t2"
+      }
+     ],
+     [
+      {
+       "op": "release",
+       "ent": "lock",
+       "who": "w2"
+      }
+     ],
+     [
+      {
+       "op": "gone",
+       "item": "J2"
+      },
+      {
+       "op": "flash",
+       "ent": "futs",
+       "color": "c5"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "两个工人都还在收拾上一个任务，没人来收，调用方又连发三个：J3、J4 占满缓冲，J5 进不去，调用方等在入口。（它们的 Future 略去不画。）",
+    "value": "缓冲 2 / 2，J5 在门外",
+    "tick": "通道",
+    "focus": [
+     "caller",
+     "jobs"
+    ],
+    "at": {
+     "card": "submit",
+     "line": 6
+    },
+    "beats": [
+     [
+      {
+       "op": "spawn",
+       "item": "J3",
+       "at": [
+        "caller"
+       ]
+      },
+      {
+       "op": "spawn",
+       "item": "J4",
+       "at": [
+        "caller"
+       ]
+      },
+      {
+       "op": "spawn",
+       "item": "J5",
+       "at": [
+        "caller"
+       ]
+      },
+      {
+       "op": "gone",
+       "item": "J1"
+      }
+     ],
+     [
+      {
+       "op": "send",
+       "ent": "jobs",
+       "item": "J3"
+      }
+     ],
+     [
+      {
+       "op": "send",
+       "ent": "jobs",
+       "item": "J4"
+      }
+     ],
+     [
+      {
+       "op": "send",
+       "ent": "jobs",
+       "item": "J5"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "W1 忙完了，通道不空，不用再睡，直接收走最早的 J3。空出一格，门外的 J5 自动进去，调用方醒来。",
+    "value": "J3 出，J5 进",
+    "tick": "通道",
+    "focus": [
+     "caller",
+     "jobs",
+     "w1"
+    ],
+    "at": {
+     "card": "worker",
+     "line": 24
+    },
+    "beats": [
+     [
+      {
+       "op": "recv",
+       "ent": "jobs",
+       "who": "w1"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

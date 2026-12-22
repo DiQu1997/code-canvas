@@ -292,6 +292,455 @@ def place_ok(e, at):
     return bool(e.get("range")) and is_num(at) and e["range"][0] <= at <= e["range"][1]
 
 
+# waiting and synchronising: op -> the entity type it works on (None: it works on a future, which is an item)
+WAIT_OPS = {"acquire": "lock", "release": "lock", "wait": "bell", "ring": "bell", "reset": "bell",
+            "await": None, "then": None, "resolve": None, "reject": None,
+            "send": "channel", "recv": "channel", "close": "channel",
+            "arm": "timer", "tick": "timer", "fire": "timer", "cancel": "timer"}
+WAIT_KINDS = {"lock": ("mutex", "rw", "spin"), "bell": ("cond", "event", "latch"), "channel": ("chan", "pipe", "net"), "timer": ("once", "every")}
+WAIT_MIN = {"lock": (160, 92), "bell": (130, 80), "channel": (210, 60), "timer": (100, 100)}   # smaller, and the plates or the dial no longer fit
+
+
+def as_list(v):
+    return v if isinstance(v, list) else [v]
+
+
+def is_count(v, low):
+    return type(v) is int and v >= low
+
+
+def check_waiting_tool(e, E, R):
+    """The fields of a lock, a bell, a channel or a timer."""
+    typ, kind = e.get("type"), e.get("kind")
+    if typ not in WAIT_KINDS:
+        return
+    name = f"scene entity {e['id']}: {typ}"
+    if kind is not None and kind not in WAIT_KINDS[typ]:
+        R.e(f"{name} kind must be one of {list(WAIT_KINDS[typ])}, got {kind}")
+    w, h = WAIT_MIN[typ]
+    if is_num(e.get("w")) and is_num(e.get("h")) and (e["w"] < w or e["h"] < h):
+        R.e(f"{name} needs at least {w} x {h}, got {e['w']} x {e['h']}")
+    if "permits" in e and (typ != "lock" or kind not in (None, "mutex") or not is_count(e["permits"], 1)):
+        R.e(f"{name}: permits is a whole number >= 1 on a mutex")
+    if typ == "bell" and ((kind == "latch") != ("count" in e) or not is_count(e.get("count", 1), 1)):
+        R.e(f"{name}: a latch, and only a latch, has a count >= 1")
+    if typ == "channel":
+        if not is_count(e.get("cap", 0), 0):
+            R.e(f"{name}: cap must be a whole number >= 0 (0 = no buffer)")
+        for k in ("from", "to"):
+            ends = as_list(e.get(k))
+            if not ends or any(not isinstance(i, str) or E.get(i, {}).get("type") not in ("thread", "external") for i in ends):
+                R.e(f"{name}: {k} must name a thread or an external (or a list of them), got {e.get(k)}")
+
+
+class Waits:
+    """Who holds, who waits and who is woken. The scene only says "W2 goes for the lock"; whether it gets it follows
+    from the state here. The page plays the same rules in apply() of template/zoom.html: change both together."""
+
+    def __init__(self, E, items, alive):
+        self.E, self.items, self.alive = E, items, alive
+        self.ent, self.fut, self.hand = {}, {}, {}   # hand: item -> the entity it is in
+        self.asleep = {}                             # thread -> what it waits for
+        for i, e in E.items():
+            x = self.ent[i] = {"state": e.get("state") or "idle", "on": e.get("on") or ""}
+            x.update({"lock": {"held": [], "waitq": []},
+                      "bell": {"waitq": [], "rung": False, "left": e.get("count") if e.get("kind") == "latch" else None},
+                      "channel": {"buf": [], "sendq": [], "recvq": [], "closed": False},
+                      "timer": {"armed": False, "left": 0, "for": "", "fired": 0}}.get(e.get("type"), {}))
+
+    def name(self, i):
+        return self.E[i].get("title") or i if i in self.E else self.items[i].get("label") or i
+
+    def is_thread(self, who):
+        return self.E.get(who, {}).get("type") == "thread"
+
+    def block(self, who, on):
+        if self.is_thread(who):
+            self.asleep[who] = self.name(on)
+            self.ent[who].update(state="blocked", on=self.name(on))
+
+    def wake(self, who):
+        if self.is_thread(who):
+            self.asleep.pop(who, None)
+            self.ent[who].update(state="run", on="")
+
+    def leave(self, o):
+        """An item is about to be somewhere else, or nowhere."""
+        i, op, out = o["item"], o["op"], []
+        for cid, x in self.ent.items():
+            if i in x.get("buf", []) or i in [q["item"] for q in x.get("sendq", [])]:
+                out.append(f"{i} is in channel {cid}; it can only leave through recv")
+        if op == "gone":
+            waiters = self.fut.pop(i, {}).get("waiters")
+            if waiters:
+                out.append(f"future {i} is gone while {', '.join(waiters)} still await it")
+            for eid, x in self.ent.items():
+                if i in [q["who"] for k in ("held", "waitq") for q in x.get(k, [])]:
+                    out.append(f"{i} is gone while it still holds or waits for {eid}")
+            for fid, f in self.fut.items():
+                if i in f["waiters"]:
+                    out.append(f"{i} is gone while it still awaits {fid}")
+            self.hand.pop(i, None)
+        return out
+
+    def arrive(self, o, loc):
+        """spawn / move put an item somewhere."""
+        i = o.get("item")
+        if self.items.get(i, {}).get("kind") == "future":
+            self.fut.setdefault(i, {"s": "wait", "v": "", "waiters": [], "then": []})
+        if not (isinstance(loc, list) and loc and loc[0] in self.E):
+            return []
+        self.hand[i] = loc[0]
+        x = self.ent[loc[0]]
+        if "buf" not in x:
+            return []
+        if o["op"] != "spawn":
+            return [f"an item enters channel {loc[0]} through send, not move"]
+        if x["closed"] or x["recvq"] or len(x["buf"]) >= (self.E[loc[0]].get("cap") or 0):
+            return [f"channel {loc[0]} has no free place to spawn {i} in (or somebody waits to receive: use send)"]
+        x["buf"].append(i)
+        return []
+
+    def apply(self, o):
+        """One op. Returns what is wrong with it (and then changes nothing)."""
+        op, typ = o["op"], WAIT_OPS[o["op"]]
+        if typ:
+            e = self.E.get(o.get("ent"))
+            if e is None:
+                return [] if "ent" in o else [f"{op} needs ent"]   # an unknown entity is reported by the caller
+            if e.get("type") != typ:
+                return [f"{op} needs ent to be {typ}, and {o['ent']} is a {e.get('type')}"]
+            x, ent = self.ent[o["ent"]], o["ent"]
+        else:
+            if self.items.get(o.get("item"), {}).get("kind") != "future":
+                return [f"{op} needs item to be a future, and {o.get('item')} is not one"]
+            if o["item"] not in self.fut:
+                return []                                          # not spawned: reported by the caller
+            x, ent = self.fut[o["item"]], o["item"]
+        who = o.get("who")
+        if op in ("send", "recv"):
+            ends = as_list(e.get("from" if op == "send" else "to"))
+            if who is None and isinstance(e.get("from" if op == "send" else "to"), list):
+                return [f"{op} on {ent} needs who: one of {ends}"]
+            who = ends[0] if who is None else who
+            if who not in ends:
+                return [f"{who} is not at the {'sending' if op == 'send' else 'receiving'} end of {ent} {ends}"]
+        if op in ("acquire", "release", "wait", "await", "send", "recv"):
+            if who in self.E and who in self.items:
+                return [f"who {who} is both an entity and an item; rename one"]
+            if not (who in self.alive or self.E.get(who, {}).get("type") in ("thread", "external")):
+                return [f"{op} needs who: a thread, an external or an item that exists at this point, got {who}"]
+            if any(who == (q["who"] if isinstance(q, dict) else q) for k in ("waitq", "sendq", "recvq", "waiters") for q in x.get(k, [])):
+                return [f"{who} already waits for {ent}"]
+        if op == "release" and who not in [q["who"] for q in x["held"]]:
+            return [f"{who} does not hold {ent}, so it cannot release it"]
+        if op == "acquire" and who in [q["who"] for q in x["held"]]:
+            return [f"{who} already holds {ent}"]
+        if op in ("acquire", "release", "wait", "await", "send", "recv") and who in self.asleep:
+            return [f"{who} is blocked on {self.asleep[who]}; it cannot {op} until it is let go"]
+        return getattr(self, "do_" + op.replace("await", "await_"))(o, x, ent, who) or []
+
+    # lock
+    def lock_open(self, ent, x, mode):
+        if self.E[ent].get("kind") != "rw":
+            return len(x["held"]) < self.E[ent].get("permits", 1)
+        return not x["held"] if mode == "w" else all(q["mode"] != "w" for q in x["held"])
+
+    def do_acquire(self, o, x, ent, who):
+        mode = o.get("mode")
+        if (mode in ("r", "w")) != (self.E[ent].get("kind") == "rw") or mode not in (None, "r", "w"):
+            return [f"acquire on {ent}: mode is r or w on a rw lock, and only there; got {mode}"]
+        if not x["waitq"] and self.lock_open(ent, x, mode):
+            x["held"].append({"who": who, "mode": mode})
+            self.wake(who)
+        else:
+            x["waitq"].append({"who": who, "mode": mode})
+            self.block(who, ent)
+
+    def do_release(self, o, x, ent, who):
+        x["held"] = [q for q in x["held"] if q["who"] != who]
+        while x["waitq"] and self.lock_open(ent, x, x["waitq"][0]["mode"]):
+            x["held"].append(x["waitq"].pop(0))
+            self.wake(x["held"][-1]["who"])
+
+    # bell
+    def do_wait(self, o, x, ent, who):
+        if x["rung"] or x["left"] == 0:
+            self.wake(who)
+        else:
+            x["waitq"].append({"who": who})
+            self.block(who, ent)
+
+    def do_ring(self, o, x, ent, who):
+        kind = self.E[ent].get("kind") or "cond"
+        if "all" in o and kind != "cond":
+            return [f"ring on {ent}: all is for a cond; {'an' if kind == 'event' else 'a'} {kind} always wakes everybody"]
+        if x["left"] == 0:
+            return [f"latch {ent} is already at 0"]
+        n = len(x["waitq"])
+        if kind == "event":
+            x["rung"] = True
+        elif kind == "latch":
+            x["left"] -= 1
+            n = 0 if x["left"] else n
+        elif not o.get("all"):
+            n = 1
+        woken, x["waitq"] = x["waitq"][:n], x["waitq"][n:]
+        for q in woken:
+            self.wake(q["who"])
+
+    def do_reset(self, o, x, ent, who):
+        if self.E[ent].get("kind") != "event":
+            return [f"reset is for an event, and {ent} is a {self.E[ent].get('kind') or 'cond'}"]
+        x["rung"] = False
+
+    # future
+    def do_await_(self, o, x, ent, who):
+        if x["s"] == "wait":
+            x["waiters"].append(who)
+            self.block(who, ent)
+        else:
+            self.wake(who)
+
+    def do_then(self, o, x, ent, who):
+        if not str(o.get("label") or "").strip():
+            return ["then needs a label"]
+        if x["s"] == "wait":
+            x["then"].append(o["label"])
+
+    def settle(self, o, x, ent, s):
+        if x["s"] != "wait":
+            return [f"future {ent} already has its {'value' if x['s'] == 'ok' else 'failure'}; it cannot {o['op']} again"]
+        if not str(o.get("v", "")).strip():
+            return [f"{o['op']} needs v: the {'value' if s == 'ok' else 'reason'} to show"]
+        for w in x["waiters"]:
+            self.wake(w)
+        x.update(s=s, v=o["v"], waiters=[], then=[])
+
+    def do_resolve(self, o, x, ent, who):
+        return self.settle(o, x, ent, "ok")
+
+    def do_reject(self, o, x, ent, who):
+        return self.settle(o, x, ent, "err")
+
+    # channel
+    def do_send(self, o, x, ent, who):
+        i = o.get("item")
+        if i not in self.alive:
+            return [] if "item" in o else ["send needs an item"]
+        if x["closed"]:
+            return [f"channel {ent} is closed; nothing can be sent"]
+        if any(i in y.get("buf", []) or i in [q["item"] for q in y.get("sendq", [])] for y in self.ent.values()):
+            return []                                              # still in a channel: reported by leave()
+        if x["recvq"]:
+            r = x["recvq"].pop(0)["who"]
+            self.hand[i] = r
+            self.wake(r)
+            self.wake(who)
+            return
+        self.hand[i] = ent
+        if len(x["buf"]) < (self.E[ent].get("cap") or 0):
+            x["buf"].append(i)
+            self.wake(who)
+        else:
+            x["sendq"].append({"who": who, "item": i})
+            self.block(who, ent)
+
+    def do_recv(self, o, x, ent, who):
+        if x["closed"] and not x["buf"]:
+            return [f"channel {ent} is closed and empty; nothing will ever arrive"]
+        if x["sendq"]:                                             # the freed place goes to the sender who has waited longest
+            q = x["sendq"].pop(0)
+            x["buf"].append(q["item"])
+            self.wake(q["who"])
+        if x["buf"]:
+            self.hand[x["buf"].pop(0)] = who
+            self.wake(who)
+        else:
+            x["recvq"].append({"who": who})
+            self.block(who, ent)
+
+    def do_close(self, o, x, ent, who):
+        if x["closed"]:
+            return [f"channel {ent} is already closed"]
+        if x["sendq"]:
+            return [f"channel {ent} cannot close while {', '.join(q['who'] for q in x['sendq'])} still waits to send"]
+        x["closed"] = True
+        for q in x["recvq"]:
+            self.wake(q["who"])
+        x["recvq"] = []
+
+    # timer
+    def do_arm(self, o, x, ent, who):
+        if not str(o.get("for") or "").strip():
+            return ["arm needs for: how long, as text"]
+        x.update(armed=True, left=1, **{"for": o["for"]})
+
+    def not_armed(self, o, x, ent):
+        return [] if x["armed"] else [f"timer {ent} is not armed; it cannot {o['op']}"]
+
+    def do_tick(self, o, x, ent, who):
+        left = o.get("left")
+        bad = self.not_armed(o, x, ent)
+        if not bad and not (is_num(left) and 0 <= left <= x["left"]):
+            bad = [f"tick needs left between 0 and what is left now ({x['left']}), got {left}"]
+        if not bad:
+            x["left"] = left
+        return bad
+
+    def do_fire(self, o, x, ent, who):
+        bad = self.not_armed(o, x, ent)
+        if not bad:
+            every = self.E[ent].get("kind") == "every"
+            x.update(armed=every, left=1 if every else 0, fired=x["fired"] + 1)
+        return bad
+
+    def do_cancel(self, o, x, ent, who):
+        bad = self.not_armed(o, x, ent)
+        if not bad:
+            x.update(armed=False, left=0)
+        return bad
+
+
+def replay_scene(sc, R, upto=None):
+    """Play every op, reporting the ones that meet a state they cannot. Stops after step `upto` (0: after the setup; None: all).
+    Returns {"ent": {id: state}, "fut": {item: state}, "hand": {item: the entity it is in}} as it is at that point."""
+    E = {e["id"]: e for e in sc.get("entities") or []}
+    # a tree's nodes come and go while the scene runs: replay them, so every op meets the tree it expects
+    trees = {e["id"]: {n["id"]: n.get("parent") for n in e.get("nodes") or [] if isinstance(n, dict) and "id" in n}
+             for e in E.values() if e.get("type") == "tree"}
+    for tid, nodes in trees.items():
+        for nid, par in nodes.items():
+            if par is not None and par not in nodes:
+                R.e(f"scene entity {tid}: node {nid} has unknown parent {par}")
+    W = {w["id"] for w in sc.get("wires") or []}
+    stacks = {e["id"]: [] for e in E.values() if e.get("type") == "stack"}
+    counts = {e["id"]: e.get("value", 0) for e in E.values() if e.get("type") == "counter"}
+    spans, points = {}, {}   # (entity, span id) / pointer id -> what it covers / joins right now
+
+    def ref_ok(ref):
+        """[array, cell] / [map, row] / [tree, node] / [entity]"""
+        if not (isinstance(ref, list) and ref and ref[0] in E): return False
+        e = E[ref[0]]
+        if len(ref) == 1: return True
+        if len(ref) != 2: return False
+        if e.get("type") == "array": return cell_index(e, ref[1]) is not None
+        if e.get("type") == "map": return ref[1] in [r["id"] for r in e.get("rows") or []]
+        return e.get("type") == "tree" and ref[1] in list(trees[e["id"]])
+
+    items, alive = sc.get("items") or {}, set()
+    waits = Waits(E, items, alive)
+    OPS = {"spawn", "move", "gone", "set", "state", "var", "wire", "segs", "batch", "alloc", "free", "hash", "pulse", "flash", "run", "node", "unnode",
+           "put", "clear", "cursor", "span", "point", "lookup", "count", "transfer"} | set(WAIT_OPS)
+    NEEDS = {"put": ("array",), "clear": ("array",), "cursor": ("array", "log"), "span": ("array", "log"), "count": ("counter",)}
+    def chk(o, where):
+        op = o.get("op")
+        if op not in OPS:
+            R.e(f"{where}: unknown op {op}"); return
+        if "item" in o:
+            if o["item"] not in items: R.e(f"{where}: unknown item {o['item']}")
+            elif op == "spawn": alive.add(o["item"])
+            elif o["item"] not in alive: R.e(f"{where}: item {o['item']} used before spawn (or after gone)")
+            if op in ("spawn", "move", "gone", "send"):
+                for m in waits.leave(o): R.e(f"{where}: {m}")
+            if op == "gone": alive.discard(o["item"])
+            for sid, pile in stacks.items():   # wherever the item was, it leaves now; a stack only gives up its top
+                if op in ("spawn", "move", "gone", "send") and o["item"] in pile:
+                    if pile[-1] != o["item"]: R.e(f"{where}: {o['item']} is not on top of stack {sid} (top is {pile[-1]}); only the top can leave")
+                    pile.remove(o["item"])
+        for k in ({"spawn": ["at"], "move": ["to"]}.get(op) or []):
+            loc = o.get(k)
+            if not (isinstance(loc, list) and loc and loc[0] in E): R.e(f"{where}: {k} must be [entity] or [map, row]; got {loc}")
+            elif E[loc[0]].get("type") == "map" and (len(loc) < 2 or loc[1] not in {r["id"] for r in E[loc[0]].get("rows") or []}): R.e(f"{where}: map {loc[0]} needs a row id, got {loc}")
+            elif E[loc[0]].get("type") == "tree" and (len(loc) < 2 or loc[1] not in trees[loc[0]]): R.e(f"{where}: tree {loc[0]} needs a node that exists at this point, got {loc}")
+            elif E[loc[0]].get("type") in ("group", "log", "array", "capacity", "counter", "lock", "bell", "timer"): R.e(f"{where}: items cannot sit in a {E[loc[0]]['type']} ({loc[0]})")
+            elif loc[0] in stacks:
+                if o.get("front"): R.e(f"{where}: front does not apply to a stack ({loc[0]}); a new item always goes on top")
+                stacks[loc[0]].append(o.get("item"))
+            for m in waits.arrive(o, loc): R.e(f"{where}: {m}")
+        if "ent" in o and o["ent"] not in E: R.e(f"{where}: unknown entity {o['ent']}")
+        for k in ("via", "wire"):
+            if k in o and o[k] not in W: R.e(f"{where}: unknown wire {o[k]}")
+        if op == "wire" and o.get("id") not in W: R.e(f"{where}: unknown wire {o.get('id')}")
+        if op in ("node", "unnode"):
+            nodes = trees.get(o.get("ent"))
+            if nodes is None: R.e(f"{where}: {op} needs ent to be a tree")
+            elif op == "unnode":
+                if o.get("id") not in nodes: R.e(f"{where}: node {o.get('id')} is not in the tree")
+                elif o["id"] in nodes.values(): R.e(f"{where}: node {o['id']} still has children; remove or move them first")
+                else:
+                    del nodes[o["id"]]
+                    for pid, p in points.items():
+                        if [o["ent"], o["id"]] in (p.get("from"), p.get("to")): R.e(f"{where}: pointer {pid} still points at node {o['id']}; take it off first")
+            elif o.get("id") in nodes:   # change a node that exists
+                st_ = o.get("set")
+                if not isinstance(st_, dict): R.e(f"{where}: node {o['id']} exists; change it with \"set\": {{label / note / tag / color / parent}}")
+                elif "parent" in st_:
+                    if st_["parent"] is not None and (st_["parent"] not in nodes or st_["parent"] == o["id"]): R.e(f"{where}: node {o['id']}: unknown parent {st_['parent']}")
+                    else: nodes[o["id"]] = st_["parent"]
+            else:                        # a new node
+                if not o.get("id") or not str(o.get("label") or "").strip(): R.e(f"{where}: a new node needs id and label")
+                elif o.get("parent") is not None and o["parent"] not in nodes: R.e(f"{where}: node {o['id']}: unknown parent {o.get('parent')}")
+                else: nodes[o["id"]] = o.get("parent")
+        if op == "state":
+            if o.get("s") not in ("run", "blocked", "idle"): R.e(f"{where}: state s must be run / blocked / idle")
+            elif o.get("ent") in E: waits.ent[o["ent"]].update(state=o["s"], on=o.get("on") or "")
+        if op in WAIT_OPS:
+            for m in waits.apply(o): R.e(f"{where}: {m}")
+        if op in NEEDS and "ent" not in o: R.e(f"{where}: {op} needs ent")
+        elif op in NEEDS and o["ent"] not in E: pass   # reported above
+        elif op in NEEDS and E[o["ent"]].get("type") not in NEEDS[op]: R.e(f"{where}: {op} needs ent to be {' or '.join(NEEDS[op])}, and {o['ent']} is a {E[o['ent']].get('type')}")
+        elif op in ("put", "clear"):
+            if not place_ok(E[o["ent"]], o.get("at")): R.e(f"{where}: {o['ent']} has no cell {o.get('at')}")
+            if op == "put" and not str(o.get("v", "")).strip(): R.e(f"{where}: put needs a value v (use clear to empty a cell)")
+            if o.get("who") and o["who"] != "other" and o["who"] not in items: R.e(f"{where}: unknown item {o['who']}")
+        elif op == "cursor":
+            if o.get("id") not in [c.get("id") for c in E[o["ent"]].get("cursors") or []]: R.e(f"{where}: unknown cursor {o.get('id')}")
+            if not place_ok(E[o["ent"]], o.get("at")): R.e(f"{where}: cursor {o.get('id')} cannot go to {o.get('at')}: outside {o['ent']}")
+        elif op == "span":
+            e, key = E[o["ent"]], (o["ent"], o.get("id"))
+            if not o.get("id"): R.e(f"{where}: span needs an id")
+            elif o.get("off"):
+                if spans.pop(key, None) is None: R.e(f"{where}: span {o['id']} is not on {o['ent']}")
+            else:
+                s = spans[key] = dict(spans.get(key) or {}, **o)
+                a, b, row = s.get("from"), s.get("to"), s.get("row", 0)
+                if not (is_num(a) and is_num(b)): R.e(f"{where}: span {o['id']} needs from and to")
+                elif a > b: R.e(f"{where}: span {o['id']}: from {a} is after to {b}")
+                elif not all(place_ok(e, [row, v] if e.get("type") == "array" else v) for v in (a, b)): R.e(f"{where}: span {o['id']}: {a}-{b} (row {row}) is outside {o['ent']}")
+        elif op == "point":
+            if not o.get("id"): R.e(f"{where}: point needs an id")
+            elif o.get("off"):
+                if points.pop(o["id"], None) is None: R.e(f"{where}: pointer {o['id']} is not there")
+            else:
+                p = points[o["id"]] = dict(points.get(o["id"]) or {}, **o)
+                for k in ("from", "to"):
+                    if not ref_ok(p.get(k)): R.e(f"{where}: pointer {o['id']}: {k} names no cell, row, node or entity that exists at this point: {p.get(k)}")
+        elif op == "lookup":
+            if not isinstance(o.get("path"), list) or len(o["path"]) < 2: R.e(f"{where}: lookup needs a path of at least two places")
+            else:
+                for ref in o["path"]:
+                    if not ref_ok(ref): R.e(f"{where}: lookup goes through a cell, row, node or entity that does not exist at this point: {ref}")
+        elif op == "count":
+            if ("by" in o) == ("set" in o) or not is_num(o.get("by", o.get("set"))): R.e(f"{where}: count needs a number, either by or set")
+            else: counts[o["ent"]] = o["set"] if "set" in o else counts[o["ent"]] + o["by"]
+        elif op == "transfer":
+            a, b, n = o.get("from"), o.get("to"), o.get("n")
+            if a not in counts or b not in counts: R.e(f"{where}: transfer goes from one counter to another, got {a} -> {b}")
+            elif not is_num(n) or n <= 0: R.e(f"{where}: transfer needs n > 0")
+            else:
+                if counts[a] < n: R.e(f"{where}: transfer of {n} from {a}, which only has {counts[a]}")
+                counts[a] -= n
+                counts[b] += n
+    for j, o in enumerate(sc.get("setup") or []):
+        chk(o, f"scene setup op {j + 1}")
+    for i, st in enumerate((sc.get("steps") or [])[:upto]):
+        for bi, beat in enumerate(st.get("beats") or []):
+            for o in (beat if isinstance(beat, list) else [beat]):
+                chk(o, f"scene step {i + 1} beat {bi + 1}")
+    return {"ent": waits.ent, "fut": waits.fut, "hand": waits.hand}
+
+
 def validate_scene(spec, R):
     """动画场景：每个实体、连线、Item 都存在，整个场景重放一遍，每个操作遇到的都是它该遇到的状态。"""
     sc = spec.get("scene")
@@ -320,7 +769,8 @@ def validate_scene(spec, R):
                 if f not in ents:
                     R.e(f"scene step {i + 1}: focus on unknown entity {f}")
         # every op must refer to things that exist, in an order that makes sense (replay the scene)
-        ET = {"thread", "external", "queue", "map", "log", "array", "capacity", "group", "tree", "stack", "counter"}
+        ET = {"thread", "external", "queue", "map", "log", "array", "capacity", "group", "tree", "stack", "counter",
+              "lock", "bell", "channel", "timer"}
         E = {e["id"]: e for e in sc.get("entities") or []}
         for e in E.values():
             if e.get("type") not in ET:
@@ -350,13 +800,7 @@ def validate_scene(spec, R):
                 R.e(f"scene entity {e['id']}: map needs rows")
             if e.get("type") == "tree" and not isinstance(e.get("nodes"), list):
                 R.e(f"scene entity {e['id']}: tree needs nodes (the nodes it starts with; [] for an empty tree)")
-        # a tree's nodes come and go while the scene runs: replay them, so every op meets the tree it expects
-        trees = {e["id"]: {n["id"]: n.get("parent") for n in e.get("nodes") or [] if isinstance(n, dict) and "id" in n}
-                 for e in E.values() if e.get("type") == "tree"}
-        for tid, nodes in trees.items():
-            for nid, par in nodes.items():
-                if par is not None and par not in nodes:
-                    R.e(f"scene entity {tid}: node {nid} has unknown parent {par}")
+            check_waiting_tool(e, E, R)
         # the lanes for cursors and span labels take their room out of an array's h (arrayGeom in zoom.html): cells must stay readable
         all_ops = list(sc.get("setup") or []) + [o for st in sc.get("steps") or [] for b in st.get("beats") or [] for o in (b if isinstance(b, list) else [b])]
         for e in E.values():
@@ -379,119 +823,7 @@ def validate_scene(spec, R):
             for q in boxes[i + 1:]:
                 if p["x"] < q["x"] + q["w"] and q["x"] < p["x"] + p["w"] and p["y"] < q["y"] + q["h"] and q["y"] < p["y"] + p["h"]:
                     R.e(f"scene: entities {p['id']} and {q['id']} overlap")
-        W = {w["id"] for w in sc.get("wires") or []}
-        stacks = {e["id"]: [] for e in E.values() if e.get("type") == "stack"}
-        counts = {e["id"]: e.get("value", 0) for e in E.values() if e.get("type") == "counter"}
-        spans, points = {}, {}   # (entity, span id) / pointer id -> what it covers / joins right now
-
-        def ref_ok(ref):
-            """[array, cell] / [map, row] / [tree, node] / [entity]"""
-            if not (isinstance(ref, list) and ref and ref[0] in E): return False
-            e = E[ref[0]]
-            if len(ref) == 1: return True
-            if len(ref) != 2: return False
-            if e.get("type") == "array": return cell_index(e, ref[1]) is not None
-            if e.get("type") == "map": return ref[1] in [r["id"] for r in e.get("rows") or []]
-            return e.get("type") == "tree" and ref[1] in list(trees[e["id"]])
-
-        items, alive = sc.get("items") or {}, set()
-        OPS = {"spawn", "move", "gone", "set", "state", "var", "wire", "segs", "batch", "alloc", "free", "hash", "pulse", "flash", "run", "node", "unnode",
-               "put", "clear", "cursor", "span", "point", "lookup", "count", "transfer"}
-        NEEDS = {"put": ("array",), "clear": ("array",), "cursor": ("array", "log"), "span": ("array", "log"), "count": ("counter",)}
-        def chk(o, where):
-            op = o.get("op")
-            if op not in OPS:
-                R.e(f"{where}: unknown op {op}"); return
-            if "item" in o:
-                if o["item"] not in items: R.e(f"{where}: unknown item {o['item']}")
-                elif op == "spawn": alive.add(o["item"])
-                elif o["item"] not in alive: R.e(f"{where}: item {o['item']} used before spawn (or after gone)")
-                if op == "gone": alive.discard(o["item"])
-                for sid, pile in stacks.items():   # wherever the item was, it leaves now; a stack only gives up its top
-                    if op in ("spawn", "move", "gone") and o["item"] in pile:
-                        if pile[-1] != o["item"]: R.e(f"{where}: {o['item']} is not on top of stack {sid} (top is {pile[-1]}); only the top can leave")
-                        pile.remove(o["item"])
-            for k in ({"spawn": ["at"], "move": ["to"]}.get(op) or []):
-                loc = o.get(k)
-                if not (isinstance(loc, list) and loc and loc[0] in E): R.e(f"{where}: {k} must be [entity] or [map, row]; got {loc}")
-                elif E[loc[0]].get("type") == "map" and (len(loc) < 2 or loc[1] not in {r["id"] for r in E[loc[0]].get("rows") or []}): R.e(f"{where}: map {loc[0]} needs a row id, got {loc}")
-                elif E[loc[0]].get("type") == "tree" and (len(loc) < 2 or loc[1] not in trees[loc[0]]): R.e(f"{where}: tree {loc[0]} needs a node that exists at this point, got {loc}")
-                elif E[loc[0]].get("type") in ("group", "log", "array", "capacity", "counter"): R.e(f"{where}: items cannot sit in a {E[loc[0]]['type']} ({loc[0]})")
-                elif loc[0] in stacks:
-                    if o.get("front"): R.e(f"{where}: front does not apply to a stack ({loc[0]}); a new item always goes on top")
-                    stacks[loc[0]].append(o.get("item"))
-            if "ent" in o and o["ent"] not in E: R.e(f"{where}: unknown entity {o['ent']}")
-            for k in ("via", "wire"):
-                if k in o and o[k] not in W: R.e(f"{where}: unknown wire {o[k]}")
-            if op == "wire" and o.get("id") not in W: R.e(f"{where}: unknown wire {o.get('id')}")
-            if op in ("node", "unnode"):
-                nodes = trees.get(o.get("ent"))
-                if nodes is None: R.e(f"{where}: {op} needs ent to be a tree")
-                elif op == "unnode":
-                    if o.get("id") not in nodes: R.e(f"{where}: node {o.get('id')} is not in the tree")
-                    elif o["id"] in nodes.values(): R.e(f"{where}: node {o['id']} still has children; remove or move them first")
-                    else:
-                        del nodes[o["id"]]
-                        for pid, p in points.items():
-                            if [o["ent"], o["id"]] in (p.get("from"), p.get("to")): R.e(f"{where}: pointer {pid} still points at node {o['id']}; take it off first")
-                elif o.get("id") in nodes:   # change a node that exists
-                    st_ = o.get("set")
-                    if not isinstance(st_, dict): R.e(f"{where}: node {o['id']} exists; change it with \"set\": {{label / note / tag / color / parent}}")
-                    elif "parent" in st_:
-                        if st_["parent"] is not None and (st_["parent"] not in nodes or st_["parent"] == o["id"]): R.e(f"{where}: node {o['id']}: unknown parent {st_['parent']}")
-                        else: nodes[o["id"]] = st_["parent"]
-                else:                        # a new node
-                    if not o.get("id") or not str(o.get("label") or "").strip(): R.e(f"{where}: a new node needs id and label")
-                    elif o.get("parent") is not None and o["parent"] not in nodes: R.e(f"{where}: node {o['id']}: unknown parent {o.get('parent')}")
-                    else: nodes[o["id"]] = o.get("parent")
-            if op == "state" and o.get("s") not in ("run", "blocked", "idle"): R.e(f"{where}: state s must be run / blocked / idle")
-            if op in NEEDS and "ent" not in o: R.e(f"{where}: {op} needs ent")
-            elif op in NEEDS and o["ent"] not in E: pass   # reported above
-            elif op in NEEDS and E[o["ent"]].get("type") not in NEEDS[op]: R.e(f"{where}: {op} needs ent to be {' or '.join(NEEDS[op])}, and {o['ent']} is a {E[o['ent']].get('type')}")
-            elif op in ("put", "clear"):
-                if not place_ok(E[o["ent"]], o.get("at")): R.e(f"{where}: {o['ent']} has no cell {o.get('at')}")
-                if op == "put" and not str(o.get("v", "")).strip(): R.e(f"{where}: put needs a value v (use clear to empty a cell)")
-                if o.get("who") and o["who"] != "other" and o["who"] not in items: R.e(f"{where}: unknown item {o['who']}")
-            elif op == "cursor":
-                if o.get("id") not in [c.get("id") for c in E[o["ent"]].get("cursors") or []]: R.e(f"{where}: unknown cursor {o.get('id')}")
-                if not place_ok(E[o["ent"]], o.get("at")): R.e(f"{where}: cursor {o.get('id')} cannot go to {o.get('at')}: outside {o['ent']}")
-            elif op == "span":
-                e, key = E[o["ent"]], (o["ent"], o.get("id"))
-                if not o.get("id"): R.e(f"{where}: span needs an id")
-                elif o.get("off"):
-                    if spans.pop(key, None) is None: R.e(f"{where}: span {o['id']} is not on {o['ent']}")
-                else:
-                    s = spans[key] = dict(spans.get(key) or {}, **o)
-                    a, b, row = s.get("from"), s.get("to"), s.get("row", 0)
-                    if not (is_num(a) and is_num(b)): R.e(f"{where}: span {o['id']} needs from and to")
-                    elif a > b: R.e(f"{where}: span {o['id']}: from {a} is after to {b}")
-                    elif not all(place_ok(e, [row, v] if e.get("type") == "array" else v) for v in (a, b)): R.e(f"{where}: span {o['id']}: {a}-{b} (row {row}) is outside {o['ent']}")
-            elif op == "point":
-                if not o.get("id"): R.e(f"{where}: point needs an id")
-                elif o.get("off"):
-                    if points.pop(o["id"], None) is None: R.e(f"{where}: pointer {o['id']} is not there")
-                else:
-                    p = points[o["id"]] = dict(points.get(o["id"]) or {}, **o)
-                    for k in ("from", "to"):
-                        if not ref_ok(p.get(k)): R.e(f"{where}: pointer {o['id']}: {k} names no cell, row, node or entity that exists at this point: {p.get(k)}")
-            elif op == "lookup":
-                if not isinstance(o.get("path"), list) or len(o["path"]) < 2: R.e(f"{where}: lookup needs a path of at least two places")
-                else:
-                    for ref in o["path"]:
-                        if not ref_ok(ref): R.e(f"{where}: lookup goes through a cell, row, node or entity that does not exist at this point: {ref}")
-            elif op == "count":
-                if ("by" in o) == ("set" in o) or not is_num(o.get("by", o.get("set"))): R.e(f"{where}: count needs a number, either by or set")
-                else: counts[o["ent"]] = o["set"] if "set" in o else counts[o["ent"]] + o["by"]
-            elif op == "transfer":
-                a, b, n = o.get("from"), o.get("to"), o.get("n")
-                if a not in counts or b not in counts: R.e(f"{where}: transfer goes from one counter to another, got {a} -> {b}")
-                elif not is_num(n) or n <= 0: R.e(f"{where}: transfer needs n > 0")
-                else:
-                    if counts[a] < n: R.e(f"{where}: transfer of {n} from {a}, which only has {counts[a]}")
-                    counts[a] -= n
-                    counts[b] += n
-        for j, o in enumerate(sc.get("setup") or []):
-            chk(o, f"scene setup op {j + 1}")
+        replay_scene(sc, R)
         steps = sc.get("steps") or []
         if not (8 <= len(steps) <= 24):
             R.w(f"scene has {len(steps)} steps (aim 10-20)")
@@ -500,9 +832,6 @@ def validate_scene(spec, R):
             if len(str(st.get("text") or "")) > 150: R.w(f"scene step {i + 1}: text {len(st['text'])} chars (max ~120)")
             if not st.get("beats"): R.w(f"scene step {i + 1}: nothing changes on screen (no beats)")
             if not st.get("focus"): R.w(f"scene step {i + 1}: no focus")
-            for bi, beat in enumerate(st.get("beats") or []):
-                for o in (beat if isinstance(beat, list) else [beat]):
-                    chk(o, f"scene step {i + 1} beat {bi + 1}")
         if sum(1 for st in steps if (st.get("at") or {}).get("card")) < .6 * max(1, len(steps)):
             R.w("scene: fewer than 60% of the steps point at code (at.card + line)")
 

@@ -47,6 +47,8 @@ node tests/highlight.mjs                                # 9 PASS（主画布的�
 python3 tests/scene_names_test.py                       # 12 PASS（动画场景的词汇契约：实体 / Item / 操作只认 toolbox.md 的名字，旧名字被拒绝；场景重放时每个操作对得上）
 python3 tests/toolbox_test.py                           # 46 PASS（第一批工具的校验契约：array 的值、cursor、span、point、lookup、counter、stack——每个操作指到的格子 / 行 / 节点 / 游标都得在，栈只能动顶上那个，挪账不够减报错）
 node tests/toolbox.mjs                                  # 33 PASS（第一批工具在页面上：值写进格子、游标、区间、指针、计数、栈顶；往回跳画面回到那一步；手机）
+python3 tests/toolbox_wait_test.py                      # 91 PASS（等待和同步的校验契约：lock / bell / Future / channel / timer 的规矩由重放算出来——排队、自动拿到、只叫醒一个、通道满了等在入口、给两次值报错）
+node tests/toolbox_wait.mjs                             # 39 PASS（等待和同步在页面上：持有者和排队者、自动阻塞的线程、Future 的三种样子、通道缓冲、定时器；往回跳画面回到那一步；手机）
 ```
 
 ## 工具链（code-canvas/）

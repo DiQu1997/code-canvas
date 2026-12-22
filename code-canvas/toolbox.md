@@ -68,11 +68,11 @@
 
 | 工具 | 是什么 | 操作 | 选项 | 2D | 3D |
 |---|---|---|---|---|---|
-| **Lock** ● | 一把锁挂在被保护的东西上：谁拿着、谁排着队等 | `acquire` `release` | `kind`: 互斥 / 读写（多个读者或一个写者）/ 自旋（等的人原地转）；`permits: n`（信号量：能同时进 n 个） | 凑 | 无 |
-| **Bell** ● | 一个在等，另一个摇铃叫醒：条件变量、Event、信号 | `wait` `ring`（叫一个 / 全叫醒） | 带不带条件；`count`（数到 0 才放行：Latch / WaitGroup / Barrier） | 凑 | 无 |
-| **Future** ● | 一个"以后才有值"的占位：现在是空的，谁都可以先拿着它；有值了，等它的人被叫醒、挂在它上面的回调被调用 | `create` `await`（挂上去等）`resolve` `reject` `then`（挂回调） | Promise / Future / 异步结果句柄 | 无 | 无 |
-| **Channel** ● | 两个执行者之间的通道：满了发的人等，空了收的人等 | `send` `recv` `close` | 无缓冲（必须面对面交）/ 有缓冲 `cap`；`kind`: 进程内 / 跨进程管道 / 网络连接 | 凑 | 凑 |
-| **Timer** | 一个倒计时：到点触发一件事 | `arm` `fire` `cancel` | 一次 / 周期（心跳）；超时；租约到期 | 无 | 无 |
+| **Lock** ● | 一把锁挂在被保护的东西上：谁拿着、谁排着队等 | `acquire` `release` | `kind`: 互斥 / 读写（多个读者或一个写者）/ 自旋（等的人原地转）；`permits: n`（信号量：能同时进 n 个） | 有 | 无 |
+| **Bell** ● | 一个在等，另一个摇铃叫醒：条件变量、Event、信号 | `wait` `ring`（叫一个 / 全叫醒） | 带不带条件；`count`（数到 0 才放行：Latch / WaitGroup / Barrier） | 有 | 无 |
+| **Future** ● | 一个"以后才有值"的占位：现在是空的，谁都可以先拿着它；有值了，等它的人被叫醒、挂在它上面的回调被调用 | `create` `await`（挂上去等）`resolve` `reject` `then`（挂回调） | Promise / Future / 异步结果句柄 | 有 | 无 |
+| **Channel** ● | 两个执行者之间的通道：满了发的人等，空了收的人等 | `send` `recv` `close` | 无缓冲（必须面对面交）/ 有缓冲 `cap`；`kind`: 进程内 / 跨进程管道 / 网络连接 | 有 | 凑 |
+| **Timer** | 一个倒计时：到点触发一件事 | `arm` `fire` `cancel` | 一次 / 周期（心跳）；超时；租约到期 | 有 | 无 |
 
 ### 1.5 控制和时间（8）
 
@@ -364,7 +364,7 @@ Log 上的 `markers` / `mark` 也已并进 `cursors` / `cursor` ✓（第一批�
 1. **统一名字**：改 2D 的场景格式、三个例子和测试。不加新能力。
 2. **第一批（表和关系）——2D 已做完（2026-12-22），示范页 `demo/toolbox.html`，3D 还没跟进**：Array 补全（格子里放值、行列标签）、Cursor（连同把 Log 上的 `markers` / `mark` 改叫 `cursors` / `cursor`）、Span、Pointer 连到格子、Lookup、Counter（含挪账）、Stack。
    目录里约一半的配方要用到这几个。Version 原来排在这一批，挪到第二批：它要拿一个真实的例子（LevelDB 内存表冻结）来定画法，凭空定容易定歪。
-3. **第二批（等待和时间）**：Lock、Bell、Future、Channel、Timer、Timeline、Gate、Version。并发、分布式、异步这三大类靠它们。
+3. **第二批（等待和时间）——上半（Lock、Bell、Future、Channel、Timer）2D 已做完（2026-12-22），示范页 `demo/toolbox-wait.html`**：Lock、Bell、Future、Channel、Timer、Timeline、Gate、Version。并发、分布式、异步这三大类靠它们。
 4. **第三批（形状特殊的容器）**：Ring、Heap、Linked list、Hash table、Skip list、Graph、Call stack、Record、Log、Tensor、Distribution、Buckets。
 5. **第四批**：把 Loop / Pipeline / Dispatch / State 从静态图变成能在动画场景里走的；动词 `copy` `fanout` `borrow` `rpc` `compare`。
 6. 每一批都是 2D 先做，3D 跟进；每做完一批，把机制目录里已经"拼得出来"的配方各做一个最小的示范，确认配方是对的。

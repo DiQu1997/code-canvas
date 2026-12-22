@@ -229,7 +229,7 @@ body.withInfo .story{left:calc(50% - 180px);width:min(700px,calc(100% - 400px))}
 .cardpg[data-view=p] .vsw [data-view=p],.cardpg[data-view=s] .vsw [data-view=s]{background:var(--panel2);color:var(--ink);font-weight:600}
 @media (max-width:900px){.duo{display:block}.ps{border-right:0}.vsw{display:inline-flex;direction:ltr!important}.hasps .cdh{position:sticky;top:0;z-index:2;background:var(--panel);border-radius:14px 14px 0 0}
  .cardpg[data-view=p] .duo>.codeb{display:none}.cardpg[data-view=s] .duo>.ps{display:none}}
-@media (prefers-reduced-motion: reduce){.pulse{animation:none}}
+@media (prefers-reduced-motion: reduce){.pulse,.scn .spin{animation:none}}
 @media (max-width:900px){.crumb{flex-wrap:nowrap;overflow-x:auto;max-width:calc(100vw - 20px);white-space:nowrap;scrollbar-width:none}.crumb button{white-space:nowrap;flex:none}}
 :root{--ok:var(--c4);--warn:var(--c1);--faint:var(--muted)}
 .scn .cam{transition:transform .9s cubic-bezier(.65,0,.35,1)}
@@ -267,6 +267,17 @@ body.withInfo .story{left:calc(50% - 180px);width:min(700px,calc(100% - 400px))}
 .scn .ptr{pointer-events:none}.scn .ptr.dim{opacity:.32}.scn .ptr path{fill:none;stroke-width:2.2}
 .scn .ptr text{font-size:11px;font-family:var(--mono);paint-order:stroke;stroke:var(--bg);stroke-width:4px;stroke-linejoin:round}
 .scn .chipn text{font-size:12.5px;font-family:var(--mono);font-weight:700}
+.scn .plate rect{fill:var(--panel);stroke:var(--muted);stroke-width:1.3}.scn .plate text{font-size:11px;font-family:var(--mono);font-weight:600}.scn .plate .ord{fill:var(--muted);font-size:10px;font-weight:500}
+.scn .plate.lit rect{stroke:var(--hot);stroke-width:2.6}.scn .more,.scn .none{font-size:11px;font-family:var(--mono);fill:var(--muted)}
+@keyframes spin{to{transform:rotate(360deg)}}
+.scn .spin{fill:none;stroke:var(--warn);stroke-width:2;stroke-dasharray:14 9;animation:spin 1s linear infinite}
+.scn .shk{fill:none;stroke:var(--muted);stroke-width:5;stroke-linecap:round}.scn .lkb{fill:var(--panel2);stroke:var(--muted);stroke-width:2}.scn .held .shk{stroke:var(--warn)}.scn .held .lkb{stroke:var(--warn)}
+.scn .bell path{fill:var(--panel);stroke:var(--ink);stroke-width:1.5;stroke-linejoin:round;stroke-linecap:round}.scn .bell.on path{fill:var(--c1)}.scn .left{font-size:20px;font-family:var(--mono);font-weight:700}
+.scn .chc{stroke:var(--line);stroke-width:1.4;stroke-dasharray:3 3}.scn .shut{stroke:var(--c5);stroke-width:4;stroke-linecap:round}.scn .shutdown .tube{fill:var(--panel2)}
+.scn .net .tube{stroke-dasharray:9 4}.scn .pipe2 .tube{stroke-width:4}
+.scn .tmt{fill:none;stroke:var(--line);stroke-width:7}.scn .tma{fill:none;stroke:var(--c1);stroke-width:7}.scn .tmk{fill:var(--muted)}.scn .tmx{font-size:13px;font-family:var(--mono);font-weight:700}.scn .idle .tmx{fill:var(--muted);font-weight:500}
+.scn .await{fill:none;stroke:var(--warn);stroke-width:1.6;stroke-dasharray:5 4;pointer-events:none}.scn .await.dim{opacity:.25}
+.scn .thenc rect{fill:var(--panel);stroke:var(--c3);stroke-width:1.2;stroke-dasharray:3 2}.scn .item .thenc text,.scn .thenc text{font-size:10px;font-family:var(--mono);font-weight:600}.scn .thenc.lit rect{fill:var(--hot);stroke:var(--hot)}.scn .thenc.lit text{fill:var(--bg)}
 .scn .hash{fill:none;stroke:var(--ink);stroke-width:1.2;opacity:0;pointer-events:none;transition:opacity .4s}
 .scn .wire{fill:none;stroke-width:1.8;transition:opacity .5s,stroke-width .3s}
 .scn .wire.dim{opacity:.18}.scn .wire.hot{stroke-width:3.2}
@@ -1738,7 +1749,7 @@ const MODCARDS={};{const tmp=E('svg',{});for(const M of MODS){if(M.ext)continue;
   for(const [m,ids] of Object.entries(MODCARDS))for(const id of ids)CARDS[id].mod=m}
 
 function makeScene(S,svg,getArea,onStep){
-const cam=E('g',{class:'cam'},svg),LG=E('g',{},cam),LW=E('g',{},cam),LE=E('g',{},cam),LWL=E('g',{},cam),LP=E('g',{},cam),LT=E('g',{},cam),LFX=E('g',{},cam);let camT={k:1,tx:0,ty:0};
+const cam=E('g',{class:'cam'},svg),LG=E('g',{},cam),LW=E('g',{},cam),LE=E('g',{},cam),LWL=E('g',{},cam),LP=E('g',{},cam),LA=E('g',{},cam),LT=E('g',{},cam),LFX=E('g',{},cam);let camT={k:1,tx:0,ty:0};
 
 
 const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -1746,7 +1757,7 @@ const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const lerp=(a,b,t)=>a+(b-a)*t,clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const ease=t=>t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
-const ENT=Object.fromEntries(S.entities.map(e=>[e.id,e])),WIRE={},ITEMD=S.items||{};
+const ENT=Object.fromEntries(S.entities.map(e=>[e.id,e])),WIRE={},ITEMD=S.items||{},WIRES=[...(S.wires||[]),...S.entities.filter(e=>e.type==='channel').flatMap(channelWires)];
 
 const col=c=>c&&c.startsWith('c')?`var(--${c})`:(c||'var(--c6)');
 const tcol=id=>id==='other'?'var(--faint)':col((ITEMD[id]||{}).color);
@@ -1754,8 +1765,9 @@ const tw=s=>{let n=0;for(const ch of String(s))n+=ch.charCodeAt(0)>255?1:.6;retu
 
 /* ---------------- entities ---------------- */
 const TS={w:52,h:26};                                   // plain token size
-function itemSize(id){const d=ITEMD[id]||{};if(d.kind==='req')return {w:150,h:38};if(d.kind==='gray')return {w:30,h:22};return {w:Math.max(46,tw(d.label||id)*8.4+20),h:26}}
-const titleAbove=e=>['queue','stack','array','capacity'].includes(e.type);
+function itemSize(id){const d=ITEMD[id]||{};if(d.kind==='req')return {w:150,h:38};if(d.kind==='gray')return {w:30,h:22};if(d.kind==='future')return {w:futWidth(id),h:26};return {w:Math.max(46,tw(d.label||id)*8.4+20),h:26}}
+const titleAbove=e=>['queue','stack','array','capacity','channel'].includes(e.type);
+const barH=e=>e.cap&&e.type!=='channel'?8:0;                // the fill bar under a queue / stack
 /* array geometry: labels and lanes live inside w × h. A row gets a lane above / below its cells only if a cursor or a span ever visits it */
 const LANE=28,SPANH=15,LABH=15;
 const cellAt=(e,at)=>Array.isArray(at)?at[0]*e.cols+at[1]:at;
@@ -1773,7 +1785,7 @@ function buildCursors(e,g){e.mk={};for(const m of e.cursors||[]){const up=m.side
 function buildEnt(e){const g=e.g=E('g',{class:'ent st-'+(e.state||'idle'),'data-ent':e.id,transform:`translate(${e.x},${e.y})`},e.type==='group'?LG:LE);const w=e.w,h=e.h;
   if(e.type==='group'){e.pad={l:0,t:0,r:0,b:0};E('rect',{width:w,height:h,rx:16,class:'grp'},g);E('text',{x:14,y:-7,class:'grpt'},g,e.title);return}
   // queue / stack / array / capacity draw their title above the shape and their caption below it: the panel wraps all three
-  const P=e.pad=titleAbove(e)?{l:16,t:40,r:Math.max(16,tw(e.sub||'')*11.5-w+14),b:(e.sub?30:8)+(e.cap?8:0)}:{l:0,t:0,r:0,b:0};
+  const P=e.pad=titleAbove(e)?{l:16,t:40,r:Math.max(16,tw(e.sub||'')*11.5-w+14),b:(e.sub?30:8)+barH(e)}:{l:0,t:0,r:0,b:0};
   E('rect',{x:4-P.l,y:5-P.t,width:w+P.l+P.r,height:h+P.t+P.b,rx:14,class:'shadow'},g);
   if(P.t)E('rect',{x:-P.l,y:-P.t,width:w+P.l+P.r,height:h+P.t+P.b,rx:14,class:'box'},g);
   if(e.type==='thread'||e.type==='external'){E('rect',{width:w,height:h,rx:14,class:'box','stroke-dasharray':e.type==='external'?'6 5':null},g);E('text',{x:14,y:17,class:'kind'},g,e.type==='external'?(e.kind||'external'):(e.kind||'thread'));
@@ -1807,6 +1819,7 @@ function buildEnt(e){const g=e.g=E('g',{class:'ent st-'+(e.state||'idle'),'data-
     if(e.sub)E('text',{x:0,y:h+18,class:'es'},g,e.sub)}
   if(e.type==='capacity'){E('text',{x:0,y:-22,class:'kind'},g,e.kind||'capacity');E('text',{x:0,y:-6,class:'et'},g,e.title);e.cntT=E('text',{x:w,y:-6,'text-anchor':'end',class:'cnt'},g,'');
     E('rect',{width:w,height:h,rx:6,class:'pipe'},g);e.segG=E('g',{},g);if(e.sub)E('text',{x:0,y:h+18,class:'es'},g,e.sub)}
+  if(WAITS[e.type])WAITS[e.type].build(e,g);
   e.varG=E('g',{},g);e.varEl={}}
 function slotPos(loc,i,n,id,st){const [eid,slot]=loc;const e=ENT[eid];const s=itemSize(id);
   if(e.type==='tree'){const L=treeLayout(e,st.ent[eid].nodes),p=L[slot]||Object.values(L)[0]||{x:e.w/2,y:e.h/2,w:0,h:0};return {x:e.x+p.x+p.w/2-s.w/2+8-i*(s.w+4),y:e.y+p.y-p.h/2-3,o:1}}
@@ -1814,12 +1827,13 @@ function slotPos(loc,i,n,id,st){const [eid,slot]=loc;const e=ENT[eid];const s=it
     const x=e.x+e.w-14-s.w/2-i*(s.w+7);return {x,y:e.y+e.h/2,o:x-s.w/2<e.x+4?0:1}}
   if(e.type==='stack'){const fit=Math.max(1,Math.floor((e.h-4)/(s.h+7))),up=i-Math.max(0,n.length-fit);   // a pile standing on the floor; too tall, and the bottom goes out of sight, never the top
     return {x:e.x+e.w/2,y:e.y+e.h-8-s.h/2-Math.max(0,up)*(s.h+7),o:up<0?0:1}}
+  if(e.type==='channel')return channelSlot(e,slot,i,s);
   if(e.type==='map'){const r=e.rowY[slot]||Object.values(e.rowY)[0];return {x:e.x+r.x+s.w/2+i*(s.w+6),y:e.y+r.y,o:1}}
   const gap=6;let tot=0;const ws=[];for(const t of n)ws.push(itemSize(t).w);tot=ws.reduce((a,b)=>a+b,0)+gap*(ws.length-1);let x=e.x+e.w/2-tot/2;for(let k=0;k<i;k++)x+=ws[k]+gap;
   return {x:x+s.w/2,y:e.y+e.h-45,o:1}}
 
 /* ---------------- wires ---------------- */
-function anchor([eid,side,t=.5]){const e=ENT[eid];const p=side==='l'?[e.x,e.y+e.h*t]:side==='r'?[e.x+e.w,e.y+e.h*t]:side==='t'?[e.x+e.w*t,e.y]:[e.x+e.w*t,e.y+e.h];return {p,side}}
+function anchor([eid,side,t=.5]){const e=ENT[eid],out=e.type==='channel'?e.pad.l:0;const p=side==='l'?[e.x-out,e.y+e.h*t]:side==='r'?[e.x+e.w+out,e.y+e.h*t]:side==='t'?[e.x+e.w*t,e.y]:[e.x+e.w*t,e.y+e.h];return {p,side}}
 const WK={call:['var(--c2)',null],queue:['var(--c1)',null],ret:['var(--c4)','7 6'],cb:['var(--c3)','2 6'],ipc:['var(--c6)','10 4 2 4'],data:['var(--c6)',null]};
 function buildWire(w){WIRE[w.id]=w;const a=anchor(w.a),b=anchor(w.b);const d=Math.max(30,Math.hypot(b.p[0]-a.p[0],b.p[1]-a.p[1])*(w.bend||.4));
   const cp=(q)=>q.side==='l'?[q.p[0]-d,q.p[1]]:q.side==='r'?[q.p[0]+d,q.p[1]]:q.side==='t'?[q.p[0],q.p[1]-d]:[q.p[0],q.p[1]+d];
@@ -1831,16 +1845,24 @@ const wpt=(w,t)=>{const p=w.el.getPointAtLength(w.L*t);return [p.x,p.y]};
 
 /* ---------------- state ---------------- */
 // state = {loc:{'ent/slot':[itemIds]}, item:{id:{done,total,tag}}, ent:{id:{state,on,vars:{},cur:{k:at},spans:{id:{from,to,row,color,label}},cells:[],hash:[],vals:[],n,segs:[]}}, ptr:{id:{from,to,color,label}}, wires:{id:shown}}
+// waiting tools: lock {held:[{who,mode}],waitq:[{who,mode}]}, bell {waitq:[{who}],rung,left}, channel {sendq:[{who,item}],recvq:[{who}],closed} (buffer = loc 'ch/hand', items stopped at the entrance = loc 'ch/in'),
+// timer {armed,left,for,fired}; a future is item.fut {s:'wait'|'ok'|'err',v,waiters:[who],then:[label]}
 function init(){const st={loc:{},item:{},ent:{},ptr:{},wires:{}};for(const e of S.entities){const x=st.ent[e.id]={state:e.state||'idle',on:e.on||'',vars:{...(e.vars||{})},cur:{},spans:{},segs:[]};
     for(const m of e.cursors||[])x.cur[m.id]=m.at;if(e.type==='array'){const n=e.cols*e.rowsN;x.cells=Array(n).fill(null);x.hash=Array(n).fill(false);x.vals=Array(n).fill(null)}
     if(e.type==='counter')x.n=e.value||0;
+    if(WAITS[e.type])Object.assign(x,WAITS[e.type].init(e));
     if(e.type==='tree')x.nodes=(e.nodes||[]).map(n=>({...n}))}
-  for(const w of S.wires||[])st.wires[w.id]=!w.hidden;for(const o of S.setup||[])apply(st,o);return st}
+  for(const w of WIRES)st.wires[w.id]=!w.hidden;for(const o of S.setup||[])apply(st,o);return st}
 const key=l=>l[0]+'/'+(l[1]||'hand');
 function unplace(st,id){for(const k in st.loc){const i=st.loc[k].indexOf(id);if(i>=0)st.loc[k].splice(i,1)}}
+const locOf=(st,id,slot)=>st.loc[key([id,slot])]??=[];
+const nameOf=id=>ENT[id]?ENT[id].title:(ITEMD[id]||{}).label||id;
+const block=(st,who,on)=>{if(ENT[who]?.type==='thread')Object.assign(st.ent[who],{state:'blocked',on:nameOf(on)})};
+const wake=(st,who)=>{if(ENT[who]?.type==='thread')Object.assign(st.ent[who],{state:'run',on:''})};
+const lockOpen=(e,x,mode)=>e.kind!=='rw'?x.held.length<(e.permits||1):mode==='w'?!x.held.length:!x.held.some(q=>q.mode==='w');
 function apply(st,o){const x=o.ent&&st.ent[o.ent];
   switch(o.op){
-    case 'spawn':st.item[o.item]={...(ITEMD[o.item]||{}),...(st.item[o.item]||{})};unplace(st,o.item);(st.loc[key(o.at)]=st.loc[key(o.at)]||[]).push(o.item);break;
+    case 'spawn':st.item[o.item]={...(ITEMD[o.item]||{}),...(st.item[o.item]||{})};if(st.item[o.item].kind==='future')st.item[o.item].fut??={s:'wait',v:'',waiters:[],then:[]};unplace(st,o.item);(st.loc[key(o.at)]=st.loc[key(o.at)]||[]).push(o.item);break;
     case 'move':unplace(st,o.item);{const a=st.loc[key(o.to)]=st.loc[key(o.to)]||[];o.front?a.unshift(o.item):a.push(o.item)}break;
     case 'gone':unplace(st,o.item);delete st.item[o.item];break;
     case 'set':Object.assign(st.item[o.item],o.set);break;
@@ -1863,37 +1885,61 @@ function apply(st,o){const x=o.ent&&st.ent[o.ent];
     case 'hash':for(let i=0;i<x.cells.length;i++)if(x.cells[i]===o.who)x.hash[i]=true;break;
     case 'node':{const n=x.nodes.find(q=>q.id===o.id);if(n)Object.assign(n,o.set||{});else x.nodes.push({id:o.id,parent:o.parent??null,label:o.label,note:o.note,tag:o.tag,color:o.color})}break;
     case 'unnode':x.nodes=x.nodes.filter(q=>q.id!==o.id);break;
+    // who gets it, who waits and who is woken follow from the state, never from the scene's author (same rules in build_zoom.py)
+    case 'acquire':{const q={who:o.who,mode:o.mode};if(!x.waitq.length&&lockOpen(ENT[o.ent],x,o.mode)){x.held.push(q);wake(st,o.who)}else{x.waitq.push(q);block(st,o.who,o.ent)}}break;
+    case 'release':x.held=x.held.filter(q=>q.who!==o.who);while(x.waitq.length&&lockOpen(ENT[o.ent],x,x.waitq[0].mode)){const q=x.waitq.shift();x.held.push(q);wake(st,q.who)}break;
+    case 'wait':if(x.rung||x.left===0)wake(st,o.who);else{x.waitq.push({who:o.who});block(st,o.who,o.ent)}break;
+    case 'ring':{const k=ENT[o.ent].kind||'cond';if(k==='event')x.rung=true;if(k==='latch')x.left--;
+      for(const q of x.waitq.splice(0,k==='cond'?(o.all?Infinity:1):k==='latch'&&x.left>0?0:Infinity))wake(st,q.who)}break;
+    case 'reset':x.rung=false;break;
+    case 'await':{const f=st.item[o.item].fut;if(f.s==='wait'){f.waiters.push(o.who);block(st,o.who,o.item)}else wake(st,o.who)}break;
+    case 'then':{const f=st.item[o.item].fut;if(f.s==='wait')f.then.push(o.label)}break;
+    case 'resolve':case 'reject':{const f=st.item[o.item].fut;f.waiters.forEach(w=>wake(st,w));Object.assign(f,{s:o.op==='resolve'?'ok':'err',v:o.v,waiters:[],then:[]})}break;
+    case 'send':{const who=o.who??ENT[o.ent].from,buf=locOf(st,o.ent);unplace(st,o.item);
+      if(x.recvq.length){const r=x.recvq.shift().who;locOf(st,r).push(o.item);wake(st,r);wake(st,who)}
+      else if(buf.length<(ENT[o.ent].cap||0)){buf.push(o.item);wake(st,who)}
+      else{x.sendq.push({who,item:o.item});locOf(st,o.ent,'in').push(o.item);block(st,who,o.ent)}}break;
+    case 'recv':{const who=o.who??ENT[o.ent].to,buf=locOf(st,o.ent),got=buf[0]??x.sendq[0]?.item;
+      if(got===undefined){x.recvq.push({who});block(st,who,o.ent);break}
+      if(x.sendq.length){const q=x.sendq.shift();unplace(st,q.item);buf.push(q.item);wake(st,q.who)}   // the freed place goes to the sender who has waited longest
+      unplace(st,got);locOf(st,who).push(got);wake(st,who)}break;
+    case 'close':x.closed=true;for(const q of x.recvq.splice(0))wake(st,q.who);break;
+    case 'arm':Object.assign(x,{armed:true,left:1,for:o.for});break;
+    case 'tick':x.left=o.left;break;
+    case 'fire':x.fired++;x.armed=ENT[o.ent].kind==='every';x.left=x.armed?1:0;break;
+    case 'cancel':x.armed=false;x.left=0;break;
   }}
 
 /* ---------------- rendering (state → positions and attributes) ---------------- */
 const ITEM={};let cur=null;
-function itemEl(id){if(ITEM[id])return ITEM[id];const d=ITEMD[id]||{};const s=itemSize(id);const g=E('g',{class:'item',opacity:0},LT);const c=col(d.color);const T={g,x:0,y:0,o:0,sc:1,s,d};
+function itemEl(id){if(ITEM[id])return ITEM[id];const d=ITEMD[id]||{};const s=itemSize(id);const g=E('g',{class:'item',opacity:0},LT);const c=col(d.color);const T={id,g,x:0,y:0,o:0,sc:1,s,d};
   E('rect',{x:-s.w/2,y:-s.h/2,width:s.w,height:s.h,rx:d.kind==='req'?8:s.h/2,class:'b',fill:d.kind==='closure'?'var(--panel)':`color-mix(in srgb,${c} ${d.kind==='gray'?30:24}%,var(--panel))`,stroke:c,'stroke-dasharray':d.kind==='closure'?'4 3':null},g);
   if(d.kind==='req'){E('text',{x:-s.w/2+10,y:-3,fill:c},g,d.label||id);T.pgT=E('text',{x:s.w/2-9,y:-3,'text-anchor':'end',class:'pg',fill:'var(--muted)'},g,'');
     E('rect',{x:-s.w/2+9,y:7,width:s.w-18,height:5,rx:2.5,fill:'var(--line)'},g);T.pgB=E('rect',{x:-s.w/2+9,y:7,width:0,height:5,rx:2.5,fill:c},g);T.done=0;T.total=1}
   else if(d.kind!=='gray')E('text',{y:4.5,'text-anchor':'middle',fill:c},g,d.label||id);
-  T.tagT=E('text',{y:-s.h/2-5,'text-anchor':'middle',class:'tag',fill:c},g,'');return ITEM[id]=T}
+  T.tagT=E('text',{y:-s.h/2-5,'text-anchor':'middle',class:'tag',fill:c},g,'');if(d.kind==='future'){g.dataset.fut='wait';T.r=g.querySelector('rect');T.t=g.querySelector('text');T.th=E('g',{},g)}return ITEM[id]=T}
 function put(T){T.g.setAttribute('transform',`translate(${T.x},${T.y}) scale(${T.sc})`);T.g.setAttribute('opacity',T.o)}
 function setPg(T,done,total){T.done=done;T.total=total;T.pgT.textContent=`${Math.round(done)} / ${Math.round(total)}`;T.pgB.setAttribute('width',Math.max(0,(T.s.w-18)*clamp(done/Math.max(1,total),0,1)))}
 function targets(st){const out={};for(const k in st.loc){const [eid,slot]=k.split('/');st.loc[k].forEach((id,i)=>{out[id]=slotPos([eid,slot],i,st.loc[k],id,st)})}return out}
 function renderEnt(st,animate,jobs=[]){for(const e of S.entities){const x=st.ent[e.id];if(e.type==='group')continue;
     e.g.setAttribute('class','ent st-'+x.state+(e.g.classList.contains('dim')?' dim':''));
-    if(e.chipT){const t=x.state==='run'?'● running':x.state==='blocked'?'‖ blocked'+(x.on?' on '+x.on:''):('○ '+(x.on||'idle'));e.chipT.textContent=t;const wd=tw(t)*7.2+20;e.chipR.setAttribute('x',e.w/2-wd/2);e.chipR.setAttribute('width',wd)}
+    if(e.chipT){const t=x.state==='run'?'● running':x.state==='blocked'?'‖ blocked'+(x.on?' on '+x.on:''):('○ '+(x.on||'idle'));e.chipT.textContent=t;const wd=tw(t)*11+18;e.chipR.setAttribute('x',e.w/2-wd/2);e.chipR.setAttribute('width',wd)}
     if(e.type==='queue'||e.type==='stack'){const n=(st.loc[e.id+'/hand']||[]).length;e.cntT.textContent=e.cap?`${n+(x.vars._base||0)} / ${e.cap}`:(e.count===false?'':`${n}`);if(e.fill)e.fill.setAttribute('width',Math.max(n?4:0,(e.w-20)*clamp((n+(x.vars._base||0))/(e.capShow||e.cap),0,1)))}
     // vars
     const ks=Object.keys(x.vars).filter(k=>!k.startsWith('_'));ks.forEach((k,i)=>{let v=e.varEl[k];if(!v){const vg=E('g',{class:'var'},e.varG);v=e.varEl[k]={g:vg,k:E('text',{class:'k'},vg,k),v:E('text',{class:'v'},vg,''),val:null}}
-      const by=titleAbove(e)?e.h+(e.sub?46:26)+(e.cap?8:0):e.h+(e.type==='thread'?30:20);v.g.setAttribute('transform',`translate(${e.varX||4},${by+i*17})`);v.v.setAttribute('x',tw(k)*11.6+9);
+      const by=titleAbove(e)?e.h+(e.sub?46:26)+barH(e):e.h+(e.type==='thread'?30:20);v.g.setAttribute('transform',`translate(${e.varX||4},${by+i*17})`);v.v.setAttribute('x',tw(k)*11.6+9);
       if(v.val!==x.vars[k]){roll(v,v.val,x.vars[k],animate);v.val=x.vars[k]}});
     for(const k in e.varEl)if(!(k in x.vars)){e.varEl[k].g.remove();delete e.varEl[k]}
     if(e.type==='tree')renderTree(e,x,animate);
     if(e.mk)renderCursors(e,x,animate,jobs);
     if(e.sp)renderSpans(e,x,animate,jobs);
+    if(WAITS[e.type])WAITS[e.type].render(e,x,animate,jobs,st);
     if(e.type==='counter'&&e.num.val!==x.n){const f=n=>n+(e.unit?' '+e.unit:'');e.num.v.style.fontSize=Math.min(30,(e.w-24)/tw(f(x.n)))+'px';jobs.push(roll(e.num,e.num.val===null?null:f(e.num.val),f(x.n),animate));e.num.val=x.n}
     if(e.type==='array'){let d=0,used=0;x.cells.forEach((owner,i)=>{const val=x.vals[i],who=(val&&val.who)||owner;const f=who?`color-mix(in srgb,${tcol(who)} ${val?34:62}%,var(--panel))`:'var(--panel2)';const c=e.cells[i];if(c.dataset.f!==f){c.style.transitionDelay=animate?(d++*18)+'ms':'0ms';c.setAttribute('fill',f);c.dataset.f=f}
         e.hashes[i].style.opacity=x.hash[i]?.6:0;if(owner)used++;renderVal(e,i,val,animate)});e.cntT.textContent=e.count===false?'':`空闲 ${x.cells.length-used} 格`}
     if(e.type==='capacity'){const tot=e.total;let acc=0;const els=[...e.segG.children];x.segs.forEach(([who,n],i)=>{let r=els[i];if(!r)r=E('rect',{y:2,height:e.h-4,rx:4,x:0,width:0,style:'transition:all .6s'},e.segG);
         r.setAttribute('fill',`color-mix(in srgb,${tcol(who)} 62%,var(--panel))`);r.setAttribute('x',2+(e.w-4)*acc/tot);r.setAttribute('width',Math.max(n?3:0,(e.w-4)*n/tot));acc+=n});els.forEach((r,i)=>r.style.opacity=i<x.segs.length?1:0);e.cntT.textContent=`剩 ${tot-acc} / ${tot}`}}
-  for(const w of S.wires||[]){const on=st.wires[w.id];w.el.classList.toggle('hid',!on);if(w.lab)w.lab.classList.toggle('hid',!on)}
+  for(const w of WIRES){const on=st.wires[w.id];w.el.classList.toggle('hid',!on);if(w.lab)w.lab.classList.toggle('hid',!on)}
   renderPtrs(st,animate,jobs)}
 /* cursors, spans and values: marks on an array or a log */
 const axisX=(e,v)=>22+(e.w-44)*(v-e.range[0])/(e.range[1]-e.range[0]);
@@ -1954,11 +2000,14 @@ function roll(v,a,b,animate){const el=v.v;const na=String(a??'').match(/-?\d+(\.
   return tween(650,t=>{let i=0;el.textContent=String(b).replace(/-?\d+(\.\d+)?/g,()=>{const x=lerp(+na[i],+nb[i],ease(t));i++;return Math.round(x)})},()=>{el.textContent=b})}
 const anims=new Set();
 function tween(ms,f,done){if(RM||!ms){f(1);done&&done();return Promise.resolve()}return new Promise(res=>{const t0=performance.now();const a={stop:false};anims.add(a);const step=now=>{if(a.stop){anims.delete(a);return res()}const t=clamp((now-t0)/ms,0,1);f(t);if(t<1)requestAnimationFrame(step);else{anims.delete(a);done&&done();res()}};requestAnimationFrame(step)})}
-function snap(st){for(const a of anims)a.stop=true;anims.clear();LFX.innerHTML='';const tg=targets(st);LT.innerHTML='';for(const id in ITEM)delete ITEM[id];   // also clears an item whose exit was cut short
-  for(const id in tg){const T=itemEl(id);Object.assign(T,{x:tg[id].x,y:tg[id].y,o:tg[id].o,sc:1});put(T);const k=st.item[id]||{};if(T.pgT)setPg(T,k.done||0,k.total||1);T.tagT.textContent=k.tag||''}
-  renderEnt(st,false)}
+function snap(st){for(const a of anims)a.stop=true;anims.clear();LFX.innerHTML='';for(const w of WIRES){w.el.classList.remove('hot');w.el.style.strokeDasharray=w.el.style.strokeDashoffset=''}const tg=targets(st);LT.innerHTML='';for(const id in ITEM)delete ITEM[id];   // also clears an item whose exit was cut short
+  for(const id in tg){const T=itemEl(id);Object.assign(T,{x:tg[id].x,y:tg[id].y,o:tg[id].o,sc:1});put(T);const k=st.item[id]||{};if(T.pgT)setPg(T,k.done||0,k.total||1);T.tagT.textContent=k.tag||'';if(k.fut)setFut(T,k.fut,false)}
+  renderEnt(st,false);renderAwaits(st,false)}
 // animate from the rendered picture to state `st`, using the beat's ops as hints (which wire a token rides, pulses…)
-async function animateTo(st,ops,ms){const tg=targets(st);const jobs=[];const via={};for(const o of ops)if(o.op==='move'&&o.via)via[o.item]=o;
+async function animateTo(st,ops,ms){const my=token,tg=targets(st);const jobs=[];const via={};for(const o of ops)if(o.op==='move'&&o.via)via[o.item]=o;
+  // through a channel: in along the sender's wire, out along the receiver's
+  for(const o of ops)if(o.op==='send'||o.op==='recv')for(const id in tg)if(!via[id]&&ITEM[id]){const at=Object.keys(st.loc).find(k=>st.loc[k].includes(id)).split('/')[0],T=ITEM[id],e=ENT[o.ent],inside=T.x>e.x&&T.x<e.x+e.w&&T.y>e.y&&T.y<e.y+e.h;
+    if(o.item===id&&at===o.ent)via[id]={via:`${o.ent}<${o.who??e.from}`};else if(at!==o.ent&&(inside||o.item===id)&&WIRE[`${o.ent}>${at}`])via[id]={via:`${o.ent}>${at}`}}
   for(const id in ITEM)if(!(id in tg)){const T=ITEM[id];delete ITEM[id];jobs.push(tween(ms*.5,t=>{T.o=1-t;T.sc=1-.4*t;put(T)},()=>T.g.remove()))}
   for(const id in tg){const fresh=!ITEM[id];const T=itemEl(id);const p=tg[id];const k=st.item[id]||{};
     if(fresh){Object.assign(T,{x:p.x,y:p.y,o:0,sc:.3});if(T.pgT)setPg(T,k.done||0,k.total||1);jobs.push(tween(ms*.6,t=>{const e=ease(t);T.o=e*p.o;T.sc=.3+.7*e+.25*Math.sin(Math.PI*e);put(T)},()=>{T.sc=1;put(T)}))}
@@ -1966,17 +2015,21 @@ async function animateTo(st,ops,ms){const tg=targets(st);const jobs=[];const via
       if(w){w.el.classList.add('hot');const a=wpt(w,h.rev?1:0),b=wpt(w,h.rev?0:1);jobs.push(tween(ms*1.25,t=>{const e=ease(t);const q=wpt(w,h.rev?1-e:e);T.x=q[0]+(1-e)*(x0-a[0])+e*(p.x-b[0]);T.y=q[1]+(1-e)*(y0-a[1])+e*(p.y-b[1]);T.o=lerp(o0,p.o,e)||(e<1?1:p.o);T.o=Math.max(T.o,e<.9?1:p.o);T.sc=1+.18*Math.sin(Math.PI*e);put(T)},()=>{w.el.classList.remove('hot');T.x=p.x;T.y=p.y;T.o=p.o;T.sc=1;put(T)}))}
       else{const lift=Math.min(40,Math.hypot(p.x-x0,p.y-y0)*.18);jobs.push(tween(ms,t=>{const e=ease(t);T.x=lerp(x0,p.x,e);T.y=lerp(y0,p.y,e)-lift*Math.sin(Math.PI*e);T.o=lerp(o0,p.o,e);put(T)}))}}
     if(T.pgT&&(T.done!==(k.done||0)||T.total!==(k.total||1))){const d0=T.done,t0=T.total;jobs.push(tween(ms,t=>setPg(T,lerp(d0,k.done||0,ease(t)),lerp(t0,k.total||1,ease(t)))))}
+    if(k.fut)setFut(T,k.fut,!fresh);
     if(T.tagT.textContent!==(k.tag||'')){T.tagT.textContent=k.tag||'';if(k.tag)ring(T.x,T.y,T.s.w/2+6)}}
   for(const o of ops){
     if(o.op==='pulse'){const w=WIRE[o.wire];w.el.classList.add('hot');const dot=E('circle',{r:6,fill:w.color},LFX);const go=(a,b)=>tween(ms*.8,t=>{const q=wpt(w,lerp(a,b,ease(t)));dot.setAttribute('cx',q[0]);dot.setAttribute('cy',q[1])});
       jobs.push((async()=>{await go(o.rev?1:0,o.rev?0:1);if(o.back)await go(o.rev?0:1,o.rev?1:0);dot.remove();w.el.classList.remove('hot')})())}
     if(o.op==='lookup')jobs.push(lookup(o,st,ms));
+    if(o.op==='ring')jobs.push(shake(ENT[o.ent]));
+    if(o.op==='wait'&&!st.ent[o.ent].waitq.some(q=>q.who===o.who)){const e=ENT[o.ent];ring(0,0,0,'c4',e)}   // walks straight through
+    if((o.op==='await'||o.op==='then')&&st.item[o.item].fut.s!=='wait'){const T=ITEM[o.item];ring(T.x,T.y,T.s.w/2+4);if(o.op==='then')litThen(T,o.label,0)}
     if(o.op==='transfer'){const [x0,y0]=mid(ENT[o.from]),[x1,y1]=mid(ENT[o.to]),s=String(o.n),wd=tw(s)*12.5+18,g=E('g',{class:'chipn'},LFX);E('rect',{x:-wd/2,y:-13,width:wd,height:26,rx:8,style:'fill:var(--panel);stroke:var(--hot);stroke-width:2'},g);E('text',{y:4.5,'text-anchor':'middle'},g,s);
       jobs.push(tween(ms*1.25,t=>{const k=ease(t);g.setAttribute('transform',`translate(${lerp(x0,x1,k)},${lerp(y0,y1,k)})`)},()=>g.remove()))}
     if(o.op==='flash'){const e=ENT[o.ent];ring(e.x+e.w/2,e.y+e.h/2,Math.max(e.w,e.h)/2+8,o.color,e)}
     if(o.op==='wire'&&o.show!==false){const w=WIRE[o.id];w.el.style.strokeDasharray=w.L;w.el.style.strokeDashoffset=w.L;w.el.classList.remove('hid');if(w.lab)w.lab.classList.remove('hid');jobs.push(tween(ms,t=>{w.el.style.strokeDashoffset=w.L*(1-ease(t))},()=>{w.el.style.strokeDasharray='';w.el.style.strokeDashoffset=''}))}
     if(o.op==='run'){const e=ENT[o.ent];const sw=E('rect',{x:e.x,y:e.y,width:18,height:e.h,fill:'var(--ink)',opacity:.22,rx:4},LFX);jobs.push(tween(ms*1.2,t=>sw.setAttribute('x',e.x+(e.w-18)*ease(t)),()=>sw.remove()))}}
-  renderEnt(st,true,jobs);await Promise.all(jobs)}
+  renderEnt(st,true,jobs);renderAwaits(st,true,jobs);jobs.push(tween(ms*1.25,drawAwaits));await Promise.all(jobs);if(my===token)drawAwaits()}
 function ring(x,y,r,c,e){const el=e?E('rect',{x:e.x-6,y:e.y-6,width:e.w+12,height:e.h+12,rx:16,class:'ring',stroke:c?col(c):null},LFX):E('circle',{cx:x,cy:y,r,class:'ring'},LFX);tween(900,t=>{el.setAttribute('opacity',1-t);if(!e)el.setAttribute('r',r+14*t)},()=>el.remove())}
 
 /* ---------------- tree: a data structure drawn as itself; nodes come, go, split and change while the walk runs ---------------- */
@@ -2001,11 +2054,117 @@ function renderTree(e,x,animate){const L=treeLayout(e,x.nodes),seen=new Set(),fr
   tween(650,t=>{const k=ease(t);for(const id in e.tn){const N=e.tn[id],f=from[id];if(gone.includes(N)){N.o=f[2]*(1-k);continue}N.x=lerp(f[0],N.tx,k);N.y=lerp(f[1],N.ty,k);N.o=lerp(f[2],1,k)}treeDraw(e)},
     ()=>{for(const id in e.tn)if(gone.includes(e.tn[id])){e.tn[id].g.remove();delete e.tn[id]}treeDraw(e)})}
 
+/* ---------------- waiting and synchronising: lock, bell, future, channel, timer. The rules are in apply(); this only draws the state ---------------- */
+/* a plate = who holds or waits. {who, n: place in line, mode: R / W, spin, x, y (top left), max: width} */
+const PLH=19,cut=(s,u)=>{s=String(s);if(tw(s)<=u)return s;while(s.length>1&&tw(s)>u-1)s=s.slice(0,-1);return s+'…'};
+const plateExtra=p=>(p.n?11:0)+(p.mode?13:0)+(p.spin?15:0)+12;
+const plateW=p=>Math.min(p.max,Math.max(24,tw(cut(nameOf(p.who),8))*11+plateExtra(p)));
+function plateDraw(g,p){g.innerHTML='';const w=plateW(p),c=ENT[p.who]?null:tcol(p.who),r=E('rect',{width:w,height:PLH,rx:5},g);if(c){r.style.stroke=c;r.style.fill=`color-mix(in srgb,${c} 24%,var(--panel))`}
+  let x=6;if(p.n){E('text',{x,y:13,class:'ord'},g,p.n);x+=11}
+  E('text',{x,y:13.5,class:'nm'},g,cut(nameOf(p.who),Math.max(1.6,(w-plateExtra(p)+1)/11)));let R=w-6;
+  if(p.spin){E('circle',{cx:R-5,cy:PLH/2,r:4.5,class:'spin',style:`transform-origin:${R-5}px ${PLH/2}px`},g);R-=15}
+  if(p.mode)E('text',{x:R,y:13.5,'text-anchor':'end',class:'md',style:`fill:var(--${p.mode==='w'?'c5':'c2'})`},g,p.mode.toUpperCase())}
+function renderPlates(e,list,animate,jobs){if(!animate){e.plG.innerHTML='';e.pl={}}
+  const ids=list.map(p=>p.who);for(const id in e.pl)if(!ids.includes(id)){const g=e.pl[id].g;delete e.pl[id];g.classList.add('lit');jobs.push(tween(900,t=>g.setAttribute('opacity',t<.5?1:2-2*t),()=>g.remove()))}   // let go: lights up, then leaves
+  for(const p of list){let P=e.pl[p.who];const at=(x,y)=>{P.x=x;P.y=y;P.g.setAttribute('transform',`translate(${x},${y})`)};
+    if(!P){P=e.pl[p.who]={g:E('g',{class:'plate',opacity:1},e.plG)};at(p.x,p.y);if(animate)jobs.push(tween(420,t=>P.g.setAttribute('opacity',t)))}
+    P.g.dataset.who=p.who;P.g.dataset.role=p.role;plateDraw(P.g,p);
+    if(P.x!==p.x||P.y!==p.y){const x0=P.x,y0=P.y;jobs.push(tween(650,t=>at(lerp(x0,p.x,ease(t)),lerp(y0,p.y,ease(t)))))}}}
+// a column of plates in w × h; the last place says how many more there are
+function column(q,role,x,y,w,h,extra={}){const fit=Math.max(1,Math.floor((h+3)/(PLH+3))),n=q.length<=fit?q.length:Math.max(1,fit-1);
+  return {plates:q.slice(0,n).map((o,i)=>({who:o.who,role,mode:o.mode,n:role==='wait'?i+1:0,x,y:y+i*(PLH+3),max:w,...extra})),more:q.length-n,my:y+n*(PLH+3)+13}}
+const fitTitle=(e,g,x,w)=>E('text',{x,y:36,class:'et',style:`font-size:${Math.min(14,w/tw(e.title))}px`},g,e.title);
+const tint=(e,g)=>E('rect',{width:e.w,height:e.h,rx:14,class:'box'},g);
+
+const BELL='M0 0C-6 0-9 5-9 10V17L-13 23H13L9 17V10C9 5 6 0 0 0ZM-4 26A4 4 0 0 0 4 26';
+function shake(e){const c=e.bellAt,w=E('circle',{cx:c[0]+e.x,cy:c[1]+e.y+13,class:'ring'},LFX);tween(1000,t=>{w.setAttribute('r',18+34*t);w.setAttribute('opacity',1-t)},()=>w.remove());
+  return tween(760,t=>e.bellG.setAttribute('transform',`translate(${c})rotate(${22*Math.sin(6*Math.PI*t)*(1-t)})`),()=>e.bellG.setAttribute('transform',`translate(${c})`))}
+
+function channelWires(e){const mid=o=>[o.x+o.w/2,o.y+o.h/2];
+  return [['from','<','l',e.x],['to','>','r',e.x+e.w]].flatMap(([k,sep,end,px])=>[].concat(e[k]).map(id=>{const o=ENT[id];
+    const side=px>o.x+o.w+20?'r':px<o.x-20?'l':mid(o)[1]<e.y?'b':'t',a=[id,side],b=[e.id,end];
+    return {id:e.id+sep+id,a:k==='from'?a:b,b:k==='from'?b:a,kind:(e.kind||'chan')==='chan'?'queue':'ipc'}}))}
+const CHY=43;                                              // centre line of a waiting item, under its sender's plate
+function channelSlot(e,slot,i,s){if(slot==='in')return {x:e.x+e.inW-12-s.w/2,y:e.y+CHY,o:i?0:1};   // stopped at the entrance: the first in line is drawn, the count says the rest
+  const cw=Math.max(e.pipeW/e.cap,s.w+6),x=e.x+e.inW+e.pipeW-cw*(i+.5);return {x,y:e.y+e.h/2,o:x-s.w/2<e.x+e.inW?0:1}}
+
+const WAITS={
+  lock:{init:()=>({held:[],waitq:[]}),
+    build(e,g){tint(e,g);const bw=e.bw=Math.min(96,(e.w-26)/2),cx=12+bw/2;e.lk=E('g',{},g);e.shk=E('path',{class:'shk'},e.lk);E('rect',{x:12,y:33,width:bw,height:e.h-43,rx:8,class:'lkb'},e.lk);e.cx=cx;
+      e.kd=E('text',{x:bw+20,y:17,class:'kind'},g,'');fitTitle(e,g,bw+20,e.w-bw-28);e.free=E('text',{x:cx,y:33+(e.h-43)/2+4,'text-anchor':'middle',class:'none'},g,'空着');
+      e.m1=E('text',{x:18,class:'more'},g,'');e.m2=E('text',{x:e.bw+20,class:'more'},g,'');e.plG=E('g',{},g);e.pl={}},
+    render(e,x,animate,jobs){const n=x.held.length,cx=e.cx;e.lk.setAttribute('class',n?'held':'');e.shk.setAttribute('d',`M${cx-13} 31V24A13 13 0 0 1 ${cx+13} 24V${n?31:25}`);e.free.textContent=n?'':'空着';
+      e.kd.textContent=e.permits?`已用 ${n} / ${e.permits}`:{rw:'rw lock',spin:'spin lock'}[e.kind]||'mutex';
+      const inH=e.h-51,fit=Math.max(1,Math.floor((inH+3)/(PLH+3))),used=Math.min(n,fit)*(PLH+3)-3;
+      const A=column(x.held,'hold',17,37+Math.max(0,(inH-used)/2),e.bw-10,inH);for(const p of A.plates)p.x=cx-plateW(p)/2;const B=column(x.waitq,'wait',e.bw+20,46,e.w-e.bw-28,e.h-52,{spin:e.kind==='spin'});
+      for(const [t,c,s] of [[e.m1,A,''],[e.m2,B,'在等']]){t.textContent=c.more?`+${c.more} ${s}`:'';t.setAttribute('y',c.my)}
+      renderPlates(e,[...A.plates,...B.plates],animate,jobs)}},
+  bell:{init:e=>({waitq:[],rung:false,left:e.kind==='latch'?e.count:undefined}),
+    build(e,g){tint(e,g);e.bellAt=[32,12];e.bellG=E('g',{transform:'translate(32,12)'},g);E('path',{d:BELL},e.bellG);e.kd=E('text',{x:56,y:17,class:'kind'},g,'');fitTitle(e,g,56,e.w-66-(e.kind==='latch'?26:0));
+      e.lf=E('text',{x:e.w-12,y:36,'text-anchor':'end',class:'left'},g,'');e.none=E('text',{x:14,y:67,class:'none'},g,'');e.plG=E('g',{},g);e.pl={}},
+    render(e,x,animate,jobs){const latch=e.kind==='latch',on=x.rung||x.left===0;e.bellG.setAttribute('class','bell'+(on?' on':''));if(!animate)e.bellG.setAttribute('transform',`translate(${e.bellAt})`);
+      e.kd.textContent=(e.kind||'cond')+(x.rung?' · 响着':latch?(on?' · 放行':' · 还差'):'');e.lf.textContent=latch?x.left:'';
+      let px=12,py=52;const L=[];for(const [i,q] of x.waitq.entries()){const p={who:q.who,role:'wait',n:i+1,max:e.w-24},w=plateW(p);if(px>12&&px+w>e.w-10){px=12;py+=PLH+4}if(py+PLH>e.h-4)break;L.push({...p,x:px,y:py});px+=w+6}
+      if(L.length<x.waitq.length){const p=L.pop();px=p?p.x:12;py=p?p.y:52}   // no room for everybody: the last place becomes the count
+      const more=x.waitq.length-L.length;e.none.textContent=more?`+${more}`:x.waitq.length?'':'没人在等';e.none.setAttribute('x',more?px+2:14);e.none.setAttribute('y',more?py+14:67);renderPlates(e,L,animate,jobs)}},
+  channel:{init:()=>({sendq:[],recvq:[],closed:false}),
+    build(e,g){const kind=e.kind||'chan',cap=e.cap||0;e.inW=Math.max(62,...allOps().filter(o=>o.op==='send'&&o.ent===e.id).map(o=>itemSize(o.item).w+16));e.pipeW=e.w-e.inW-56;const x0=e.inW,x1=e.inW+e.pipeW,m=(x0+x1)/2;
+      E('text',{x:0,y:-22,class:'kind'},g,{chan:'channel',pipe:'pipe · 跨进程',net:'net · 网络'}[kind]);E('text',{x:0,y:-6,class:'et'},g,e.title);e.cntT=E('text',{x:e.w,y:-6,'text-anchor':'end',class:'cnt'},g,'');
+      const b=e.tubeG=E('g',{},g);e.tubeC=kind==='net'?'net':kind==='pipe'?'pipe2':'';const tube=(a,z)=>{E('path',{d:`M${a} 8H${z}A7 ${e.h/2-8} 0 0 1 ${z} ${e.h-8}H${a}A7 ${e.h/2-8} 0 0 1 ${a} 8Z`,class:'pipe tube'},b);E('ellipse',{cx:a,cy:e.h/2,rx:7,ry:e.h/2-8,class:'pipe tube'},b)};
+      if(cap){tube(x0,x1);if(e.pipeW/cap>=34)for(let i=1;i<cap;i++)E('path',{d:`M${x0+e.pipeW*i/cap} 13V${e.h-13}`,class:'chc'},b)}
+      else{tube(x0,m-10);tube(m+14,x1);E('path',{d:`M${m+1} 4V${e.h-4}`,class:'chc'},b)}   // no buffer: two ends that have to meet
+      e.shut=E('path',{d:`M${x0-1} 5V${e.h-5}`,class:'shut'},g);if(e.sub)E('text',{x:0,y:e.h+18,class:'es'},g,e.sub);e.m2=E('text',{x:x1+12,class:'more'},g,'');e.plG=E('g',{},g);e.pl={}},
+    render(e,x,animate,jobs,st){const n=(st.loc[e.id+'/hand']||[]).length,k=x.sendq.length;e.tubeG.setAttribute('class',e.tubeC+(x.closed?' shutdown':''));e.shut.setAttribute('opacity',x.closed?1:0);
+      e.cntT.textContent=(e.cap?`${n} / ${e.cap}`:'无缓冲')+(k>1?` · ${k} 个等着发`:'')+(x.closed?' · 已关闭':'');
+      const rows=Math.min(x.recvq.length,Math.floor((e.h+3)/(PLH+3))),R=column(x.recvq,'recv',e.inW+e.pipeW+10,(e.h+3-rows*(PLH+3))/2,46,e.h);e.m2.textContent=R.more?'+'+R.more:'';e.m2.setAttribute('y',R.my);
+      renderPlates(e,[...x.sendq.slice(0,1).map(q=>{const p={who:q.who,role:'send',max:e.inW-12};return {...p,x:e.inW-12-plateW(p),y:4}}),...R.plates],animate,jobs)}},
+  timer:{init:()=>({armed:false,left:0,for:'',fired:0}),
+    build(e,g){tint(e,g);const r=e.tr=Math.min(27,(e.h-52)/2),cx=e.w/2,cy=e.h-r-9;E('text',{x:14,y:17,class:'kind'},g,'timer'+(e.kind==='every'?' · 周期':''));fitTitle(e,g,14,e.w-24);
+      e.tG=E('g',{},g);E('rect',{x:cx-4,y:cy-r-9,width:8,height:6,rx:1.5,class:'tmk'},e.tG);E('rect',{x:cx-3,y:-r-8,width:6,height:5,rx:1.5,class:'tmk',transform:`translate(0,${cy})rotate(38 ${cx} 0)`},e.tG);
+      E('circle',{cx,cy,r,class:'tmt'},e.tG);e.arc=E('circle',{cx,cy,r,class:'tma',transform:`rotate(-90 ${cx} ${cy})`},e.tG);e.tT=E('text',{x:cx,y:cy+4.5,'text-anchor':'middle',class:'tmx'},e.tG,'');e.fT=E('text',{x:cx+r+8,y:cy+4,class:'cnt'},g,'')},
+    render(e,x,animate,jobs){const my=token,C=2*Math.PI*e.tr,arc=v=>{e.tl=v;e.arc.setAttribute('stroke-dasharray',`${C*v} ${C}`);e.arc.setAttribute('opacity',v>0?1:0)};
+      const face=()=>{const s=x.armed?String(x.for):'空闲';e.tG.setAttribute('class',x.armed?'':'idle');e.tT.textContent=s;e.tT.style.fontSize=Math.min(13,(2*e.tr-12)/tw(s))+'px';e.fT.textContent=e.kind==='every'?'×'+x.fired:''};
+      const went=x.fired!==e.tf;e.tf=x.fired;if(!animate){arc(x.left);face();return}
+      const to=(v,ms)=>{const a=e.tl;return tween(ms,t=>arc(lerp(a,v,ease(t))))};
+      if(went)jobs.push((async()=>{await to(0,500);if(my!==token)return;ring(0,0,0,'c5',e);face();if(x.left)await to(x.left,500)})());   // it runs out, goes off, and a periodic one winds itself up again
+      else{face();if(e.tl!==x.left)jobs.push(to(x.left,650))}}}};
+
+/* a future: an item that starts hollow and gets its value (or its failure) later */
+const futText=(id,s,v)=>{const l=(ITEMD[id]||{}).label||id;return s==='wait'?l+' …':`${l} ${s==='ok'?'=':'✕'} ${cut(v,10)}`};
+const futWidth=id=>Math.max(46,...[['wait',''],...allOps().filter(o=>o.item===id&&(o.op==='resolve'||o.op==='reject')).map(o=>[o.op==='resolve'?'ok':'err',o.v])].map(a=>tw(futText(id,...a))*12.5+18));
+const thenW=l=>tw('λ '+l)*10+10;
+function thenChip(G,T,label,i){const s='λ '+label,w=thenW(label),g=E('g',{class:'thenc',transform:`translate(${T.s.w/2-10+i*(w+3)},${-T.s.h/2-11})`},G);E('rect',{width:w,height:15,rx:7},g);E('text',{x:w/2,y:11,'text-anchor':'middle'},g,s);return g}
+function litThen(T,label,i){const G=E('g',{transform:`translate(${T.x},${T.y})`},LFX),g=thenChip(G,T,label,i);g.classList.add('lit');tween(1100,t=>G.setAttribute('opacity',t<.5?1:2-2*t),()=>G.remove())}
+function setFut(T,f,animate){const c=f.s==='err'?'var(--c5)':col(T.d.color),was=T.fs,had=T.fth||[];
+  T.t.textContent=futText(T.id,f.s,f.v);T.r.style.fill=f.s==='wait'?'var(--panel)':`color-mix(in srgb,${c} 42%,var(--panel))`;T.r.style.stroke=c;T.r.style.strokeDasharray=f.s==='wait'?'4 3':'none';T.g.dataset.fut=f.s;
+  T.th.innerHTML='';f.then.forEach((l,i)=>thenChip(T.th,T,l,i));T.chips=f.then.length?Math.max(0,f.then.reduce((x,l)=>x+thenW(l)+3,-13)):0;T.fs=f.s;T.fth=f.then;
+  if(animate&&was!==f.s){ring(T.x,T.y,T.s.w/2+4,f.s==='err'?'c5':null);if(f.s==='ok')had.forEach((l,i)=>litThen(T,l,i))}}
+// a dashed line from everyone who awaits a future to wherever that future is now
+const AW={};
+const under=(e,x)=>e?.chipR&&Math.abs(x-e.x-e.w/2)<e.chipR.getAttribute('width')/2+3?10:0;   // clear of the state badge on a thread's bottom edge
+function awaitPath([id,who]){const T=ITEM[id],W=ITEM[who],e=ENT[who],B={x:T.x-T.s.w/2,y:T.y-T.s.h/2,w:T.s.w,h:T.s.h},A=e?{x:e.x,y:e.y,w:e.w,h:e.h}:{x:W.x-W.s.w/2,y:W.y-W.s.h/2,w:W.s.w,h:W.s.h};
+  if(T.x>A.x&&T.x<A.x+A.w&&T.y>A.y&&T.y<A.y+A.h)return `M${A.x+A.w/2} ${A.y+A.h-20}L${T.x} ${B.y+B.h}`;   // it is in the waiter's own hand
+  const gx=Math.max(B.x-A.x-A.w,A.x-B.x-B.w),gy=Math.max(B.y-A.y-A.h,A.y-B.y-B.h),near=(v,a,n)=>clamp(v,a+Math.min(20,n/2),a+n-Math.min(20,n/2));
+  if(gx>gy){const r=B.x>A.x,x0=r?A.x+A.w:A.x,x1=r?B.x:B.x+B.w,y=near(T.y,A.y,A.h),m=(x0+x1)/2;return `M${x0} ${y}C${m} ${y} ${m} ${T.y} ${x1} ${T.y}`}
+  const d=B.y>A.y,m0=S.entities.find(q=>q.type==='map'&&T.x>q.x&&T.x<q.x+q.w&&T.y>q.y&&T.y<q.y+q.h);
+  if(m0){   // in a map: come down right of the items and turn in at its row, or the line would run through the rows on the way
+    const lane=14+Math.max(...Object.values(ITEM).filter(q=>q.y>m0.y&&q.y<m0.y+m0.h&&q.x>m0.x&&q.x<m0.x+m0.w).map(q=>q.x+q.s.w/2+(q.chips||0))),x=near(lane,A.x,A.w),y0=d?A.y+A.h+under(e,x):A.y,y1=d?m0.y:m0.y+m0.h,m=(y0+y1)/2,g=d?-9:9;
+    return `M${x} ${y0}C${x} ${m} ${lane} ${m} ${lane} ${y1}V${T.y+g}Q${lane} ${T.y} ${lane-9} ${T.y}H${B.x+B.w}`}
+  const x=near(T.x,A.x,A.w),y0=d?A.y+A.h+under(e,x):A.y,y1=d?B.y:B.y+B.h,m=(y0+y1)/2;return `M${x} ${y0}C${x} ${m} ${T.x} ${m} ${T.x} ${y1}`}
+function drawAwaits(){for(const k in AW)AW[k].el.setAttribute('d',awaitPath(AW[k].ends))}
+function renderAwaits(st,animate,jobs){if(!animate){LA.innerHTML='';for(const k in AW)delete AW[k]}
+  const want={},f=si<0?null:STEPS[si].focus,home=id=>ENT[id]?id:Object.keys(st.loc).find(k=>st.loc[k].includes(id)).split('/')[0];
+  for(const id in st.item)for(const who of st.item[id].fut?.waiters||[])want[id+'<'+who]=[id,who];
+  for(const k in AW)if(!want[k]){const el=AW[k].el;delete AW[k];jobs.push(tween(500,t=>el.setAttribute('opacity',1-t),()=>el.remove()))}
+  for(const k in want){const ends=want[k];if(!AW[k]){const el=E('path',{opacity:1,'data-id':k},LA);AW[k]={el};if(animate)jobs.push(tween(500,t=>el.setAttribute('opacity',t)))}
+    AW[k].ends=ends;AW[k].el.setAttribute('class','await'+(f&&!ends.every(id=>f.includes(home(id)))?' dim':''))}
+  drawAwaits()}
+
 /* ---------------- steps ---------------- */
 const STEPS=S.steps;const SNAP=[];{let st=init();SNAP.push(JSON.parse(JSON.stringify(st)));for(const s of STEPS){for(const b of s.beats||[])for(const o of [].concat(b))apply(st,o);SNAP.push(JSON.parse(JSON.stringify(st)))}}
 let si=-1,busy=false,token=0,playing=false,timer=null;
 function focusNow(){const s=STEPS[si];const f=si<0?null:s.focus;for(const e of S.entities)if(e.type!=='group')e.g.classList.toggle('dim',!!f&&!f.includes(e.id));
-  for(const w of S.wires||[]){const d=!!f&&!(f.includes(w.a[0])&&f.includes(w.b[0]));w.el.classList.toggle('dim',d);if(w.lab)w.lab.classList.toggle('dim',d)}
+  for(const w of WIRES){const d=!!f&&!(f.includes(w.a[0])&&f.includes(w.b[0]));w.el.classList.toggle('dim',d);if(w.lab)w.lab.classList.toggle('dim',d)}
   frame(f)}
 async function go(n,animate){n=clamp(n,-1,STEPS.length-1);const my=++token;const fwd=animate&&n===si+1;si=n;focusNow();onStep&&onStep(si);
   if(!fwd){snap(SNAP[si+1]);busy=false;return}
@@ -2022,7 +2181,7 @@ function frame(focus){const r0=getArea();const r={width:r0.w,height:r0.h};const 
 
 
 /* ---------------- boot ---------------- */
-for(const e of S.entities)buildEnt(e);for(const w of S.wires||[])buildWire(w);
+for(const e of S.entities)buildEnt(e);for(const w of WIRES)buildWire(w);
 // numbered badges: the order in which the walk first lights each entity up
 {let n=0;const seen=new Set();for(const s of STEPS)for(const id of s.focus||[]){const e=ENT[id];if(!e||e.type==='group'||seen.has(id))continue;seen.add(id);
     const b=E('g',{class:'badge',transform:`translate(${-e.pad.l},${-e.pad.t})`},e.g);E('circle',{r:11},b);E('text',{y:4.5,'text-anchor':'middle'},b,++n)}}
