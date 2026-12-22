@@ -335,6 +335,12 @@ function replay(upto) {
         if (i === upto && arg && arg.from) moves.push([id, arg.from]); // 这一步里"从别处挪过来"的零件
       }
     }
+    for (const g of legs) { // 没有线程的步：这个零件上摆着 Item 时，步号圆圈让到这一排 Item 的后面，不压住牌子上的字
+      const dd = P[g.land].def, here = Object.values(items).filter((it) => it.at === g.land);
+      if (g.i !== i || g.thread || dd.kind === 'lid' || !here.length) continue;
+      const sc = ls.itemScale || 1, total = here.reduce((a, it) => a + itemWide(it), 0) + 0.3 * (here.length - 1);
+      g.pts = [new THREE.Vector3(dd.x + dd.w / 2 - (total / 2 - 0.4) * sc, P[g.land].top.y + 0.55 * sc, dd.z + dd.d / 2 - 0.95 * sc)]; // 这一排的左头、靠里一点：还在零件上，又不压字
+    }
   });
   return { pos, vis, state, legs, moves, items, itemsWas };
 }
@@ -352,12 +358,20 @@ function legCurve(pts) {
 
 // 把板子上的 Item 摆到这一步该在的地方。这一步里动了的：从上一步的位置（新出现的从 from 那个零件）沿弧线走过来，via 是途经的零件（比如管道）。
 const IT = {}; // id → { obj, sig }
-function itemSpots(set) { // 每个 Item 站哪：零件顶上排成一排；盖板很大，排在靠里的半边，不压住盖板上的字
+const itemWide = (it) => (it.kind === 'crate' ? 1 : Math.max(1.0, Math.min(3.6, 0.5 + 0.36 * String(it.label || '').length))); // 和 props.js 里牌子的宽度同一个算法
+function itemSpots(set) { // 每个 Item 站哪：零件顶上排成一排（按牌子的宽度排开，不叠）；盖板很大，排在靠里的半边，不压住盖板上的字
   const scale = lesson().itemScale || 1, by = {}, out = {};
   for (const [id, it] of Object.entries(set)) (by[it.at] = by[it.at] || []).push(id);
   for (const [at, ids] of Object.entries(by)) {
-    const p = P[at], d = p.def;
-    ids.forEach((id, k) => { out[id] = new THREE.Vector3(d.x + d.w / 2 + (k - (ids.length - 1) / 2) * 1.9 * scale, p.top.y, d.z + d.d / 2 - (d.kind === 'lid' ? d.d * 0.3 : 0)); });
+    const p = P[at], d = p.def, lid = d.kind === 'lid';
+    const wide = lid && d.w > d.d * 2.5; // 很宽的盖板：排在右头、沿纵深排成一列，不贴着连线的那条边
+    const ws = ids.map((id) => itemWide(set[id]) * scale), gap = 0.3 * scale, total = ws.reduce((a, b) => a + b, 0) + gap * (ids.length - 1);
+    let x = -total / 2;
+    ids.forEach((id, k) => {
+      const cx = x + ws[k] / 2; x += ws[k] + gap;
+      out[id] = wide ? new THREE.Vector3(d.x + d.w * 0.86, p.top.y, d.z + d.d / 2 + (k - (ids.length - 1) / 2) * 0.95 * scale)
+        : new THREE.Vector3(d.x + d.w / 2 + cx, p.top.y + (lid ? 0 : 0.55 * scale), d.z + d.d / 2 - (lid ? d.d * 0.3 : 0)); // 零件上的抬高一点：零件顶上常有立着的小东西
+    });
   }
   return out;
 }
@@ -432,7 +446,7 @@ function apply(animate) {
     // 镜头框住主角线程的落点和这一步讲到的零件。同时在动的别的线程不硬框进来（它们常在另一块板上，框进来零件就太小了）；
     // 要让读者看它，就在 cards 里点名它那边的零件
     // 课里给了 frame 就整课用同一个取景（分层的课：'all' = 全景，或框住打开的那一块），小人在里面跳，镜头不跟着晃
-    const shown = legendFor(steps[S]), fr = lesson().frame;
+    const shown = legendFor(steps[S]), fr = steps[S].frame || lesson().frame; // 步自己写了 frame 就用它的（清点一排零件时，一步推近一个）
     if (fr === 'all') overview(animate ? 700 : 0);
     else focus([...new Set([...(fr ? fr.map((id) => P[id]) : [P[land]]), ...shown.map((x) => x.part)])].flatMap(partBox), animate ? 700 : 0);
     cards(shown, [...lands, main.from].filter(Boolean));
@@ -466,9 +480,9 @@ function panel() {
     : `<dl class="about">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`);
   const dsBox = (id) => { // 这一步点名的数据结构：代码里叫什么、是哪种结构（CS 名词）、具体类型、怎么读，下面是定义它的那几行
     const d = D.structs[id];
-    return `<div class="ds"><div class="dsh"><code>${esc(d.name)}</code><em>${esc(d.kind)}</em></div><dl><dt>类型</dt><dd>${esc(d.type)}</dd><dt>怎么读</dt><dd>${esc(d.read)}</dd></dl>${codeBox(d.ref)}</div>`;
+    return `<div class="ds"><div class="dsh"><code>${esc(d.name)}</code><em>${esc(d.kind)}</em></div><dl><dt>类型</dt><dd>${esc(d.type)}</dd><dt>怎么读</dt><dd>${esc(d.read)}</dd></dl>${codeBox(d.ref)}${codeBox(d.ref2)}</div>`;
   };
-  const diveBtn = (id) => (hasDeep(id) ? `<button class="dive" data-id="${id}">进入 ${esc(P[id].def.label)} 内部，一步步看 →</button>` : '');
+  const diveBtn = (id) => (hasDeep(id) ? `<button class="dive" data-id="${id}">${tree ? '再往里一层：' : ''}进入 ${esc(P[id].def.label)} 内部，一步步看 →</button>` : '');
   if (deep) {
     const d = P[deep.id].def, m = deep.m;
     const badge = deepen(d.color, 0.55); // 浅色零件的步号圈压深，白字才读得出
@@ -514,7 +528,8 @@ function panel() {
       }
       return li + '</div></li>';
     }).join('') + '</ol>';
-    if (kids.length) h += `<h3>${up < 0 ? '哪一块都可以点开' : '这一层里可以点开'}</h3><div class="kids">${kids.map((i) => `<button class="openk" data-l="${i}"><b>${esc(D.lessons[i].title)}</b><span>${esc(D.lessons[i].intro)}</span>${aboutBox(D.lessons[i].about, true)}</button>`).join('')}</div>`;
+    if (kids.length) h += `<h3>${up < 0 ? '哪一块都可以点开' : '这一层里可以点开'}</h3><div class="kids">${kids.map((i) => `<button class="openk" data-l="${i}"><b>${esc(D.lessons[i].title)}</b><span>${esc(D.lessons[i].intro)}</span>${aboutBox((D.lessons[i].about || []).slice(0, 1), true)}</button>`).join('')}</div>`;
+    if (D.footnote) h += `<p class="scope">${esc(D.footnote)}</p>`;
     if (up >= 0) h += `<button id="upl">← 回到 ${esc(D.lessons[up].title)}</button>`;
   }
   $('#body').innerHTML = h;

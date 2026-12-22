@@ -137,6 +137,9 @@ def layered(data):
             "homes": {t: h for t, h in homes.items() if h},
         })
     data["lessons"] = lessons
+    for k in ("subtitle", "footnote"):  # 分层的页面可以有自己的副标题和脚注
+        if L.get(k):
+            data[k] = L[k]
     del data["layers"]
 
 
@@ -196,9 +199,12 @@ def main():
 
     data.setdefault("structs", {})
     for sid, d in data["structs"].items():  # 数据结构登记表：全页共用一份，步里按 id 点名；定义它的那几行照样逐字取
-        if not all(d.get(k) for k in ("name", "kind", "type", "read", "ref")):
-            sys.exit("数据结构 %s 要写全 name / kind / type / read / ref" % sid)
-        src["%s:%d-%d" % tuple(d["ref"])] = excerpt(repo, d["ref"])
+        if not all(d.get(k) for k in ("name", "kind", "type", "read")):
+            sys.exit("数据结构 %s 要写全 name / kind / type / read" % sid)
+        if d.get("ref"):  # 出处可以不写：贴不出"一眼看得出类型和形状"的那一两行，就不贴
+            src["%s:%d-%d" % tuple(d["ref"])] = excerpt(repo, d["ref"])
+        if d.get("ref2"):  # 一样东西的定义分在两处时（比如字段在另一个类里），再贴一段
+            src["%s:%d-%d" % tuple(d["ref2"])] = excerpt(repo, d["ref2"])
 
     # 零件模型目录：models/ 下每个文件一个模型，文件名就是模型名
     names = sorted(p.stem for p in models.glob("*.js") if not p.stem.startswith("_"))
