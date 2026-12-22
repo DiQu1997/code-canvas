@@ -108,8 +108,8 @@ def main() -> int:
             d = load(dec)
         except (OSError, ValueError):
             d = {}
+        wait.unlink()   # the wait goes first: with the decision gone and the wait still there, a reader would answer a round that is already over
         dec.unlink()
-        wait.unlink()
         if d.get("decision") == "cancel":
             print("scope: the reader cancelled")
             return 9
