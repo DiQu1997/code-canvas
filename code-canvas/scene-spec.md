@@ -20,12 +20,14 @@
    - `lifecycle`：主角是一个会变状态的对象。它的状态（在哪个队列里、被谁拿着、标签写着什么）每一步都看得见。
    把数据结构画成"请求路过的一个方框"，或者用一张表去凑一棵树，是这张图最容易犯、代价最大的错。
 1. **画哪些实体（6–11 个）**。只画主角会碰到的、而且有状态可看的东西：线程 / 进程 / 循环（谁在执行）、队列和表（东西停在哪）、外部角色（请求从哪来、结果到哪去）、资源（预算、批次、块池、日志）。一个函数不是实体；"谁在执行它"才是。
-2. **主角是谁**。一个请求、一个任务、一条记录。它派生出来的东西（闭包、响应、子任务）也是 token，在派生的那一步 `spawn`。
+2. **主角是谁**。一个请求、一个任务、一条记录。它派生出来的东西（闭包、响应、子任务）也是 Item，在派生的那一步 `spawn`。
 3. **每种关系怎么动**。调用 = 过去再回来（`pulse` + `back`）；交接 = 放进队列、停留、被另一个执行者取走（两次 `move`，分在两步或两拍）；回调 = 闭包被存起来，之后由**另一个**执行者调用（`cb` 连线先隐藏，被调用的那一步才 `wire` 画出来）；跨进程 = `ipc` 连线。
 4. **一步讲一件事（10–20 步）**。一步 = 读者能用一句话复述的一个变化。同一步里先后发生的两件事分成两拍（`beats` 的两项）。
 5. **每一步对应哪几行代码**。`at: {card, line, line2}` 指向 zoom.json 里的一张卡。画面上发生的事必须就是这几行做的事。发生在仓库之外的步骤（客户端发请求）可以不写 `at`。
 6. **实体放大到哪个模块**。`module` 填 zoom.json 的模块 id；多个实体可以指向同一个模块。外部角色不填。
 7. **数值**。画面上每个数都要能在代码或例子的设定里找到出处。为演示做的假设（"假设池子此刻满了"）写在那一步的 `text` 里，说明这是设定。
+
+> 实体、Item 和操作的名字以 `toolbox.md`（统一词汇表）为准；这里是 2D 已经做出来的那一部分。
 
 ## 2. 格式
 
@@ -35,7 +37,7 @@
 {
  "title": "Kafka：P7 的一生", "subtitle": "一句话说清这场动画讲什么",
  "intro": "开始之前显示的一段话：画面上是谁、主角是谁（≤ 120 字）",
- "tokens": {
+ "items": {
    "P7": {"label": "P7", "color": "c1"},                       // 普通胶囊
    "cb": {"label": "λ 回调", "color": "c3", "kind": "closure"}, // 闭包：虚线胶囊
    "A":  {"label": "A", "color": "c2", "kind": "req"},          // 带进度条的请求：用 tok 设置 done / total
@@ -52,7 +54,7 @@
     "focus": ["proc", "reqq"],
     "at": {"card": "proc_recv", "line": 1019, "line2": 1021},
     "beats": [
-      [{"op": "move", "tok": "P7", "to": ["reqq"], "via": "w_enq"}],
+      [{"op": "move", "item": "P7", "to": ["reqq"], "via": "w_enq"}],
       [{"op": "var", "ent": "proc", "k": "连接", "v": "muted"}, {"op": "state", "ent": "proc", "s": "idle", "on": "poll(300)"}]
     ]}
  ]
@@ -68,18 +70,18 @@
 | type | 画成什么 | 特有字段 | 常用大小 |
 |---|---|---|---|
 | `thread` | 执行者：线程 / 进程 / 主循环。底边有状态徽标（running / blocked on X / 自定义），中间一个"手里拿着什么"的槽 | `state`: `run` `blocked` `idle`；`on`: 阻塞在哪 / 空闲时在干什么 | 200 × 135 |
-| `ext` | 外部角色（客户端、别的机器、内核）。虚线框，也有一个槽 | | 150 × 120 |
+| `external` | 外部角色（客户端、别的机器、内核）。虚线框，也有一个槽 | | 150 × 120 |
 | `queue` | 队列 / 列表。横向时队首在右；`"dir": "v"` 竖向时队首在上 | `cap`: 容量（显示 n / cap 和填充条），`capShow`: 填充条按多少算满；`count: false` 不显示个数 | 横 210 × 46；竖 180 × 150–190 |
-| `store` | 表 / 登记处：几行，每行一个 key，后面放 token | `rows: [{"id": "w", "label": "orders-0"}]` | 235 × 150 |
+| `map` | 键 → 值的表：几行，每行一个 key，后面放 Item | `rows: [{"id": "w", "label": "orders-0"}]` | 235 × 150 |
 | `log` | 一条刻度轴上的几个游标（offset、水位） | `range: [min, max]`，`markers: [{"id","label","color","v","side":"b"}]`（`side: "b"` 画在轴下方，避免两个游标同值时重叠） | 235 × 150 |
-| `grid` | 一格一格的资源：GPU 批次、块池、槽位 | `cols` `rowsN`；`count: false` 不显示空闲数 | 330 × 90–120 |
+| `array` | 一格一格的资源：GPU 批次、块池、槽位 | `cols` `rowsN`；`count: false` 不显示空闲数 | 330 × 90–120 |
 | `tree` | 一棵树，画成树：节点自动排版，父子连线。节点可以随步骤新增、改写、换父节点（分裂）、删除 | `nodes: [{"id", "label", "parent"?, "note"?, "tag"?, "color"?}]` 开场时就有的节点（空树写 `[]`）。`label` 节点上的字（≤ 14 字）；`note` 下面一行小字；`tag` 左上角的小标签（计数、状态，如 `ref 1`）；`color` 整个节点上色 | 300–360 × 260–320（同一层最多 4 个节点、最多 4 层） |
-| `bar` | 一条会被分段吃掉的预算 | `total` | 330 × 30 |
+| `capacity` | 一条会被分段吃掉的预算 | `total` | 330 × 30 |
 | `group` | 包住几个实体的虚线框：线程池、进程边界 | | 比里面的实体每边多 20，上边多 30 |
 
-`queue` / `grid` / `bar` 的标题画在框的**上方**（占 ~34 高），`sub` 和 `vars` 画在框的**下方**——排位置时把这两条空间留出来。`thread` 的 `vars` 也在框下方。
+`queue` / `array` / `capacity` 的标题画在框的**上方**（占 ~34 高），`sub` 和 `vars` 画在框的**下方**——排位置时把这两条空间留出来。`thread` 的 `vars` 也在框下方。
 
-token 可以放在 `thread` `ext`（槽里）、`queue`、`store`（要写行：`["purg", "w"]`）、`tree`（要写节点：`["tree", "n2"]`，贴在节点右上角——表示"谁正指着 / 锁着这个节点"）里；不能放在 `log` `grid` `bar` `group` 里。
+Item 可以放在 `thread` `external`（槽里）、`queue`、`map`（要写行：`["purg", "w"]`）、`tree`（要写节点：`["tree", "n2"]`，贴在节点右上角——表示"谁正指着 / 锁着这个节点"）里；不能放在 `log` `array` `capacity` `group` 里。
 
 ### 连线
 
@@ -91,16 +93,16 @@ token 可以放在 `thread` `ext`（槽里）、`queue`、`store`（要写行：
 
 | op | 作用 |
 |---|---|
-| `{"op":"spawn","tok":T,"at":[E]}` | token 出现在实体 E |
-| `{"op":"move","tok":T,"to":[E],"via":W}` | 移到 E；`via` 沿这条连线走（`"rev": true` 反向走）；队列里 `"front": true` 插到队首 |
-| `{"op":"gone","tok":T}` | 消失 |
-| `{"op":"tok","tok":T,"set":{"done":480,"total":1000,"tag":"PREEMPTED"}}` | `req` 类 token 的进度和头顶的标签 |
+| `{"op":"spawn","item":T,"at":[E]}` | Item 出现在实体 E |
+| `{"op":"move","item":T,"to":[E],"via":W}` | 移到 E；`via` 沿这条连线走（`"rev": true` 反向走）；队列里 `"front": true` 插到队首 |
+| `{"op":"gone","item":T}` | 消失 |
+| `{"op":"set","item":T,"set":{"done":480,"total":1000,"tag":"PREEMPTED"}}` | `req` 类 Item 的进度和头顶的标签 |
 | `{"op":"state","ent":E,"s":"run｜blocked｜idle","on":"requestQueue"}` | 线程状态 |
 | `{"op":"var","ent":E,"k":"连接","v":"muted"}` | 实体下方的 名: 值（数字会滚动过去） |
 | `{"op":"mark","ent":E,"k":"hw","v":1005}` | `log` 的游标滑到新值 |
-| `{"op":"segs","ent":E,"segs":[["A",1],["B",2047]]}` | `bar` 被谁占了多少（`[]` 清空） |
-| `{"op":"batch","ent":E,"segs":[["A",1],["B",63]]}` | `grid` 从头按顺序填格子（`[]` 清空） |
-| `{"op":"alloc","ent":E,"who":"C","n":8}` | `grid` 里给 who 分 n 个空格；`"hashed": true` 只取带标记的空格；`"hash": true` 分到的格子打上标记 |
+| `{"op":"segs","ent":E,"segs":[["A",1],["B",2047]]}` | `capacity` 被谁占了多少（`[]` 清空） |
+| `{"op":"batch","ent":E,"segs":[["A",1],["B",63]]}` | `array` 从头按顺序填格子（`[]` 清空） |
+| `{"op":"alloc","ent":E,"who":"C","n":8}` | `array` 里给 who 分 n 个空格；`"hashed": true` 只取带标记的空格；`"hash": true` 分到的格子打上标记 |
 | `{"op":"free","ent":E,"who":"C"}` / `{"op":"hash","ent":E,"who":"C"}` | 释放 who 的格子（标记保留）/ 给 who 的格子打标记 |
 | `{"op":"node","ent":E,"id":N,"parent":P,"label":"…"}` | `tree` 里新增一个节点（从父节点长出来）。`parent` 省略 = 根。可带 `note` `tag` `color` |
 | `{"op":"node","ent":E,"id":N,"set":{"label":"…","tag":"ref 2"}}` | 改一个已有的节点：`label` `note` `tag` `color`，或 `parent`（换父节点）。**分裂** = 同一拍里新增上半截节点 + 把原节点 `set` 到它下面并改 `label` |
@@ -108,9 +110,9 @@ token 可以放在 `thread` `ext`（槽里）、`queue`、`store`（要写行：
 | `{"op":"pulse","wire":W,"back":true}` | 一个点沿线过去（`back` 再回来）= 一次调用 |
 | `{"op":"wire","id":W}` / `{"op":"wire","id":W,"show":false}` | 画出 / 隐藏一条连线 |
 | `{"op":"flash","ent":E,"color":"c5"}` | 实体闪一下（判断发生在这里、失败、满足） |
-| `{"op":"run","ent":E}` | `grid` 上扫过一道光（GPU 在跑） |
+| `{"op":"run","ent":E}` | `array` 上扫过一道光（GPU 在跑） |
 
-`who` 可以是 token id 或 `"other"`（灰色，别的请求）。
+`who` 可以是 Item 的 id 或 `"other"`（灰色，别的请求）。
 
 ### 一步（step）
 
@@ -125,17 +127,17 @@ token 可以放在 `thread` `ext`（槽里）、`queue`、`store`（要写行：
 |---|---|---|
 | `tree` | `tree` 实体；`node` / `unnode` 表达插入、分裂、删除 | `flow`（它的几个操作怎么互相调用） |
 | `queue` `stack` | `queue` 实体（栈用 `"dir": "v"`） | 字段图标 `queue` / `stack` |
-| `map` | `store` 实体，一行一个 key | 字段图标 `map` |
-| `pool` `ring` | `grid` 实体；`alloc` / `free` | 字段图标 `pool` / `ring` |
-| `counter` | 数值少用实体的 `vars`；是一条会被吃掉的预算用 `bar` | 字段图标 `scalar` |
+| `map` | `map` 实体，一行一个 key | 字段图标 `map` |
+| `pool` `ring` | `array` 实体；`alloc` / `free` | 字段图标 `pool` / `ring` |
+| `counter` | 数值少用实体的 `vars`；是一条会被吃掉的预算用 `capacity` | 字段图标 `scalar` |
 | `log` | `log` 实体，游标用 `mark` | 字段图标 `array` |
 | `thread` `coroutine` | `thread` 实体；挂起 = `state: blocked` + `on` 写等什么 | `loop` 或 `statemachine` |
 | `loop` `pipeline` `dispatch` `statemachine` | 执行它的那个 `thread` 实体；循环走到哪一站写在 `vars` 里 | 同名的 primitive |
 | `call` | `pulse` + `back` | 边 |
 | `enqueue` | 两次 `move`：放进队列，另一个执行者取走 | 边连到字段 |
-| `callback` | `closure` 类 token + 先隐藏的 `cb` 连线 | 虚线边 |
+| `callback` | `closure` 类 Item + 先隐藏的 `cb` 连线 | 虚线边 |
 | `refcount` `lock` | 挂在被计数 / 被锁的那个东西上：树节点的 `tag`，或实体的 `vars` | 字段图标 `lock` / `scalar` |
-| `evict` | `unnode`（树）/ `gone`（token）+ `free`（把格子还回 `grid`） | `flow` |
+| `evict` | `unnode`（树）/ `gone`（Item）+ `free`（把格子还回 `array`） | `flow` |
 | `switch` `retry` `linked` `other` | 没有固定画法 | 没有固定画法 |
 
 ## 4. 检查
@@ -145,8 +147,8 @@ python3 build_zoom.py zoom.json --repo <仓库根> --out zoom.html   # scene.jso
 node zoom_shot.js zoom.html shots/                                # s-step-N.png：每一步结束时的画面，逐张看
 ```
 
-`build_zoom.py` 会重放整个场景：未知的实体 / 连线 / token、还没 spawn 就用的 token、实体重叠、`at` 指向不存在的卡或行，都报 ERROR。
+`build_zoom.py` 会重放整个场景：未知的实体 / 连线 / Item、还没 spawn 就用的 Item、实体重叠、`at` 指向不存在的卡或行，都报 ERROR。
 
-看截图时查：token 是不是停在该停的地方；连线和标签有没有压在实体上或互相重叠（调 `a` / `b` 的边和位置、`lt`、实体间距）；`vars` 有没有和下方的实体撞上；每一步点亮的实体是不是就是文字在讲的那几个；线程状态和文字是否一致（文字说"阻塞在队列上"，徽标就得是 blocked）。
+看截图时查：Item 是不是停在该停的地方；连线和标签有没有压在实体上或互相重叠（调 `a` / `b` 的边和位置、`lt`、实体间距）；`vars` 有没有和下方的实体撞上；每一步点亮的实体是不是就是文字在讲的那几个；线程状态和文字是否一致（文字说"阻塞在队列上"，徽标就得是 blocked）。
 
 **不可商量**：build 0 ERROR；每一步的画面和它 `at` 指向的代码说的是同一件事；设定和示例值在 `intro` 或 `text` 里说明。

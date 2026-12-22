@@ -42,7 +42,7 @@
 
 `fields`：这个模块**持有的数据结构**，画在旁边（宽方框在右侧一列，方/高方框在底部），每个带一个形状图标：
 
-`queue`（槽位一排）· `list` · `stack` · `map`/`table`（键→值）· `set`/`pool`（一排圆点）· `ring`/`wheel`（时间轮）· `tree` · `bitmap`/`array` · `lock`/`flag` · `scalar`（一个值框，可写 `value`）
+`queue`（槽位一排）· `list` · `stack` · `map`（键→值）· `set`/`pool`（一排圆点）· `ring`（环形缓冲、时间轮）· `tree` · `array`（一排格子、位图） · `lock`/`flag` · `scalar`（一个值框，可写 `value`）
 
 字段可选 `slots`（格子数）、`fill`（已占几个）、`value`、`note`。
 

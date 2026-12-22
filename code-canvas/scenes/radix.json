@@ -2,7 +2,7 @@
  "title": "RadixCache：请求 B 复用请求 A 的前缀",
  "subtitle": "A=[1,2,3,4,5] 建缓存；B=[1,2,3,7,8] 命中前 3 个、劈开节点、只算 [7,8]；A decode 两步后结束，输出成单独叶子；C 缺槽触发淘汰",
  "intro": "画面是一个 Scheduler 进程：主循环是唯一的执行者，旁边是基数树、可淘汰叶子集合、req_to_token 表和 KV 槽池。跟着 B 走。本动画演的是 radix_cache.RadixCache 参考实现；线上 tree_cache 默认是 UnifiedRadixCache，等价入口：匹配 match_prefix、插回 checkpoint→checkpoint_into_tree、加锁 lock→各组件 acquire_component_lock、淘汰 evict_for_alloc→_evict_device_walk。设定：page_size=1，池子 10 个槽，按关闭 overlap 调度的顺序讲；B 在 A 第一次 decode 之前被组批。",
- "tokens": {
+ "items": {
   "B": {
    "label": "B",
    "color": "c1"
@@ -59,7 +59,7 @@
  "entities": [
   {
    "id": "client",
-   "type": "ext",
+   "type": "external",
    "kind": "另一个进程",
    "x": 20,
    "y": 40,
@@ -70,7 +70,7 @@
   },
   {
    "id": "gpu",
-   "type": "ext",
+   "type": "external",
    "kind": "model runner",
    "x": 20,
    "y": 455,
@@ -154,7 +154,7 @@
   },
   {
    "id": "r2t",
-   "type": "store",
+   "type": "map",
    "kind": "ReqToTokenPool",
    "x": 935,
    "y": 30,
@@ -180,7 +180,7 @@
   },
   {
    "id": "pool",
-   "type": "grid",
+   "type": "array",
    "kind": "TokenToKVPoolAllocator",
    "x": 935,
    "y": 320,
@@ -378,7 +378,7 @@
     [
      {
       "op": "spawn",
-      "tok": "A",
+      "item": "A",
       "at": [
        "client"
       ]
@@ -387,7 +387,7 @@
     [
      {
       "op": "move",
-      "tok": "A",
+      "item": "A",
       "to": [
        "waitq"
       ],
@@ -416,7 +416,7 @@
     [
      {
       "op": "move",
-      "tok": "A",
+      "item": "A",
       "to": [
        "sched"
       ],
@@ -533,7 +533,7 @@
     [
      {
       "op": "spawn",
-      "tok": "rowA",
+      "item": "rowA",
       "at": [
        "r2t",
        "rA"
@@ -559,7 +559,7 @@
     [
      {
       "op": "move",
-      "tok": "A",
+      "item": "A",
       "to": [
        "gpu"
       ],
@@ -569,7 +569,7 @@
     [
      {
       "op": "move",
-      "tok": "A",
+      "item": "A",
       "to": [
        "sched"
       ],
@@ -638,7 +638,7 @@
      },
      {
       "op": "spawn",
-      "tok": "leafN1",
+      "item": "leafN1",
       "at": [
        "leaves"
       ]
@@ -684,13 +684,13 @@
      },
      {
       "op": "gone",
-      "tok": "leafN1"
+      "item": "leafN1"
      }
     ],
     [
      {
       "op": "move",
-      "tok": "A",
+      "item": "A",
       "to": [
        "running"
       ],
@@ -717,7 +717,7 @@
     [
      {
       "op": "spawn",
-      "tok": "B",
+      "item": "B",
       "at": [
        "client"
       ]
@@ -726,7 +726,7 @@
     [
      {
       "op": "move",
-      "tok": "B",
+      "item": "B",
       "to": [
        "waitq"
       ],
@@ -736,7 +736,7 @@
     [
      {
       "op": "move",
-      "tok": "B",
+      "item": "B",
       "to": [
        "sched"
       ],
@@ -891,7 +891,7 @@
     [
      {
       "op": "spawn",
-      "tok": "rowBp",
+      "item": "rowBp",
       "at": [
        "r2t",
        "rB"
@@ -914,7 +914,7 @@
     [
      {
       "op": "spawn",
-      "tok": "rowBn",
+      "item": "rowBn",
       "at": [
        "r2t",
        "rB"
@@ -941,7 +941,7 @@
     [
      {
       "op": "move",
-      "tok": "B",
+      "item": "B",
       "to": [
        "gpu"
       ],
@@ -951,7 +951,7 @@
     [
      {
       "op": "move",
-      "tok": "B",
+      "item": "B",
       "to": [
        "sched"
       ],
@@ -976,8 +976,8 @@
    "beats": [
     [
      {
-      "op": "tok",
-      "tok": "B",
+      "op": "set",
+      "item": "B",
       "set": {
        "tag": "finished"
       }
@@ -1051,7 +1051,7 @@
      },
      {
       "op": "spawn",
-      "tok": "leaf3",
+      "item": "leaf3",
       "at": [
        "leaves"
       ]
@@ -1114,7 +1114,7 @@
      },
      {
       "op": "gone",
-      "tok": "leaf3"
+      "item": "leaf3"
      }
     ]
    ],
@@ -1165,15 +1165,15 @@
     [
      {
       "op": "gone",
-      "tok": "rowBp"
+      "item": "rowBp"
      },
      {
       "op": "gone",
-      "tok": "rowBn"
+      "item": "rowBn"
      },
      {
       "op": "gone",
-      "tok": "B"
+      "item": "B"
      }
     ],
     [
@@ -1230,7 +1230,7 @@
     [
      {
       "op": "spawn",
-      "tok": "leaf3",
+      "item": "leaf3",
       "at": [
        "leaves"
       ]
@@ -1257,7 +1257,7 @@
     [
      {
       "op": "move",
-      "tok": "A",
+      "item": "A",
       "to": [
        "sched"
       ],
@@ -1292,11 +1292,11 @@
      },
      {
       "op": "gone",
-      "tok": "rowA"
+      "item": "rowA"
      },
      {
       "op": "spawn",
-      "tok": "rowA8",
+      "item": "rowA8",
       "at": [
        "r2t",
        "rA"
@@ -1306,7 +1306,7 @@
     [
      {
       "op": "move",
-      "tok": "A",
+      "item": "A",
       "to": [
        "gpu"
       ],
@@ -1316,7 +1316,7 @@
     [
      {
       "op": "move",
-      "tok": "A",
+      "item": "A",
       "to": [
        "sched"
       ],
@@ -1362,11 +1362,11 @@
      },
      {
       "op": "gone",
-      "tok": "rowA8"
+      "item": "rowA8"
      },
      {
       "op": "spawn",
-      "tok": "rowA9",
+      "item": "rowA9",
       "at": [
        "r2t",
        "rA"
@@ -1375,8 +1375,8 @@
     ],
     [
      {
-      "op": "tok",
-      "tok": "A",
+      "op": "set",
+      "item": "A",
       "set": {
        "tag": "finished"
       }
@@ -1464,7 +1464,7 @@
      },
      {
       "op": "spawn",
-      "tok": "leaf4",
+      "item": "leaf4",
       "at": [
        "leaves"
       ]
@@ -1577,7 +1577,7 @@
      },
      {
       "op": "gone",
-      "tok": "leaf4"
+      "item": "leaf4"
      }
     ]
    ],
@@ -1644,7 +1644,7 @@
      },
      {
       "op": "spawn",
-      "tok": "leaf4",
+      "item": "leaf4",
       "at": [
        "leaves"
       ]
@@ -1653,11 +1653,11 @@
     [
      {
       "op": "gone",
-      "tok": "rowA9"
+      "item": "rowA9"
      },
      {
       "op": "gone",
-      "tok": "A"
+      "item": "A"
      },
      {
       "op": "state",
@@ -1686,7 +1686,7 @@
     [
      {
       "op": "spawn",
-      "tok": "C",
+      "item": "C",
       "at": [
        "client"
       ]
@@ -1695,7 +1695,7 @@
     [
      {
       "op": "move",
-      "tok": "C",
+      "item": "C",
       "to": [
        "waitq"
       ],
@@ -1705,7 +1705,7 @@
     [
      {
       "op": "move",
-      "tok": "C",
+      "item": "C",
       "to": [
        "sched"
       ],
@@ -1771,7 +1771,7 @@
     [
      {
       "op": "gone",
-      "tok": "leaf3"
+      "item": "leaf3"
      },
      {
       "op": "unnode",
@@ -1818,7 +1818,7 @@
     [
      {
       "op": "gone",
-      "tok": "leaf4"
+      "item": "leaf4"
      },
      {
       "op": "unnode",
@@ -1848,7 +1848,7 @@
     [
      {
       "op": "spawn",
-      "tok": "leafN1",
+      "item": "leafN1",
       "at": [
        "leaves"
       ]
@@ -1889,7 +1889,7 @@
     [
      {
       "op": "spawn",
-      "tok": "rowC",
+      "item": "rowC",
       "at": [
        "r2t",
        "rC"

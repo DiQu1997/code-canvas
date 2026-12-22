@@ -14,7 +14,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 TEMPLATE = HERE / "template" / "zoom.html"
 PRIMS = {"loop", "pipeline", "dispatch", "pool", "statemachine", "flow", "tree", "layers", "grid", "structs"}
-SHAPES = {"queue", "list", "stack", "map", "table", "set", "pool", "ring", "wheel", "tree", "bitmap", "array", "lock", "flag", "scalar"}
+SHAPES = {"queue", "list", "stack", "map", "set", "pool", "ring", "tree", "array", "lock", "flag", "scalar"}
 KINDS = {"thread", "queue", "component", "store", "external", "loop", "api", "state"}
 CH_KINDS = {"flow", "call", "queue", "return", "async", "control", "data", "error"}
 
@@ -272,40 +272,8 @@ def validate(spec, R):
                 R.e(f"{where}: at needs card/item/module")
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("spec", type=Path)
-    ap.add_argument("--repo", type=Path)
-    ap.add_argument("--out", type=Path)
-    ap.add_argument("--check", action="store_true", help="validate only")
-    ap.add_argument("--dump", type=Path, help="write the filled spec (code included) here; default <out stem>.data.json")
-    a = ap.parse_args()
-    spec = json.loads(a.spec.read_text(encoding="utf-8"))
-    R = Report()
-    # an animated scene (scene.json beside the spec, or spec["scene"]) becomes the top level of the canvas
-    sib = a.spec.with_name("scene.json")
-    if "scene" not in spec and sib.exists():
-        spec["scene"] = json.loads(sib.read_text(encoding="utf-8"))
-    fill_code(spec, a.repo, R)
-    validate(spec, R)
-    # built from a research (research.json beside the spec): what the canvas covers, and what runs by default,
-    # is the first thing the reader sees
-    if a.spec.with_name("research.json").exists():
-        meta = spec.setdefault("meta", {})
-        note = str(meta.get("scope_note") or "").strip()
-        if not note:
-            R.e("meta.scope_note missing: one or two sentences from the research's scope (what this covers, what runs by default)")
-        elif len(note) > 300:
-            R.w("meta.scope_note is {} chars — one or two sentences (≤ 300); details belong in a module's info".format(len(note)))
-        else:
-            ov = meta.get("overview") or []
-            ov = ov if isinstance(ov, list) else [ov]
-            sha = ((json.loads(a.spec.with_name("research.json").read_text(encoding="utf-8")).get("repo") or {})
-                   .get("commit") or "")[:10]
-            if sha:
-                meta["commit"] = sha
-            if not (ov and str(ov[0]).startswith("【范围】")):
-                meta["overview"] = ["【范围】" + note + ("（行号对应提交 {}）".format(sha) if sha else "")] + ov
+def validate_scene(spec, R):
+    """动画场景：每个实体、连线、Item 都存在，整个场景重放一遍，每个操作遇到的都是它该遇到的状态。"""
     sc = spec.get("scene")
     if sc:
         mods = {m["id"] for m in spec.get("modules") or []}
@@ -332,7 +300,7 @@ def main():
                 if f not in ents:
                     R.e(f"scene step {i + 1}: focus on unknown entity {f}")
         # every op must refer to things that exist, in an order that makes sense (replay the scene)
-        ET = {"thread", "ext", "queue", "store", "log", "grid", "bar", "group", "tree"}
+        ET = {"thread", "external", "queue", "map", "log", "array", "capacity", "group", "tree"}
         E = {e["id"]: e for e in sc.get("entities") or []}
         for e in E.values():
             if e.get("type") not in ET:
@@ -340,14 +308,14 @@ def main():
             for k in ("x", "y", "w", "h"):
                 if not isinstance(e.get(k), (int, float)):
                     R.e(f"scene entity {e['id']}: {k} missing")
-            if e.get("type") == "grid" and not (e.get("cols") and e.get("rowsN")):
-                R.e(f"scene entity {e['id']}: grid needs cols and rowsN")
+            if e.get("type") == "array" and not (e.get("cols") and e.get("rowsN")):
+                R.e(f"scene entity {e['id']}: array needs cols and rowsN")
             if e.get("type") == "log" and not (e.get("range") and e.get("markers")):
                 R.e(f"scene entity {e['id']}: log needs range and markers")
-            if e.get("type") == "bar" and not e.get("total"):
-                R.e(f"scene entity {e['id']}: bar needs total")
-            if e.get("type") == "store" and not e.get("rows"):
-                R.e(f"scene entity {e['id']}: store needs rows")
+            if e.get("type") == "capacity" and not e.get("total"):
+                R.e(f"scene entity {e['id']}: capacity needs total")
+            if e.get("type") == "map" and not e.get("rows"):
+                R.e(f"scene entity {e['id']}: map needs rows")
             if e.get("type") == "tree" and not isinstance(e.get("nodes"), list):
                 R.e(f"scene entity {e['id']}: tree needs nodes (the nodes it starts with; [] for an empty tree)")
         # a tree's nodes come and go while the scene runs: replay them, so every op meets the tree it expects
@@ -363,24 +331,24 @@ def main():
                 if p["x"] < q["x"] + q["w"] and q["x"] < p["x"] + p["w"] and p["y"] < q["y"] + q["h"] and q["y"] < p["y"] + p["h"]:
                     R.e(f"scene: entities {p['id']} and {q['id']} overlap")
         W = {w["id"] for w in sc.get("wires") or []}
-        toks, alive = sc.get("tokens") or {}, set()
-        OPS = {"spawn", "move", "gone", "tok", "state", "var", "mark", "wire", "segs", "batch", "alloc", "free", "hash", "pulse", "flash", "run", "node", "unnode"}
+        items, alive = sc.get("items") or {}, set()
+        OPS = {"spawn", "move", "gone", "set", "state", "var", "mark", "wire", "segs", "batch", "alloc", "free", "hash", "pulse", "flash", "run", "node", "unnode"}
         def chk(o, where):
             op = o.get("op")
             if op not in OPS:
                 R.e(f"{where}: unknown op {op}"); return
-            if "tok" in o:
-                if o["tok"] not in toks: R.e(f"{where}: unknown token {o['tok']}")
-                elif op == "spawn": alive.add(o["tok"])
-                elif o["tok"] not in alive: R.e(f"{where}: token {o['tok']} used before spawn (or after gone)")
-                if op == "gone": alive.discard(o["tok"])
+            if "item" in o:
+                if o["item"] not in items: R.e(f"{where}: unknown item {o['item']}")
+                elif op == "spawn": alive.add(o["item"])
+                elif o["item"] not in alive: R.e(f"{where}: item {o['item']} used before spawn (or after gone)")
+                if op == "gone": alive.discard(o["item"])
             for k in ("at", "to"):
                 if k in o:
                     loc = o[k]
-                    if not (isinstance(loc, list) and loc and loc[0] in E): R.e(f"{where}: {k} must be [entity] or [store, row]; got {loc}")
-                    elif E[loc[0]].get("type") == "store" and (len(loc) < 2 or loc[1] not in {r["id"] for r in E[loc[0]].get("rows") or []}): R.e(f"{where}: store {loc[0]} needs a row id, got {loc}")
+                    if not (isinstance(loc, list) and loc and loc[0] in E): R.e(f"{where}: {k} must be [entity] or [map, row]; got {loc}")
+                    elif E[loc[0]].get("type") == "map" and (len(loc) < 2 or loc[1] not in {r["id"] for r in E[loc[0]].get("rows") or []}): R.e(f"{where}: map {loc[0]} needs a row id, got {loc}")
                     elif E[loc[0]].get("type") == "tree" and (len(loc) < 2 or loc[1] not in trees[loc[0]]): R.e(f"{where}: tree {loc[0]} needs a node that exists at this point, got {loc}")
-                    elif E[loc[0]].get("type") in ("group", "log", "grid", "bar"): R.e(f"{where}: tokens cannot sit in a {E[loc[0]]['type']} ({loc[0]})")
+                    elif E[loc[0]].get("type") in ("group", "log", "array", "capacity"): R.e(f"{where}: items cannot sit in a {E[loc[0]]['type']} ({loc[0]})")
             if "ent" in o and o["ent"] not in E: R.e(f"{where}: unknown entity {o['ent']}")
             for k in ("via", "wire"):
                 if k in o and o[k] not in W: R.e(f"{where}: unknown wire {o[k]}")
@@ -419,6 +387,43 @@ def main():
                     chk(o, f"scene step {i + 1} beat {bi + 1}")
         if sum(1 for st in steps if (st.get("at") or {}).get("card")) < .6 * max(1, len(steps)):
             R.w("scene: fewer than 60% of the steps point at code (at.card + line)")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("spec", type=Path)
+    ap.add_argument("--repo", type=Path)
+    ap.add_argument("--out", type=Path)
+    ap.add_argument("--check", action="store_true", help="validate only")
+    ap.add_argument("--dump", type=Path, help="write the filled spec (code included) here; default <out stem>.data.json")
+    a = ap.parse_args()
+    spec = json.loads(a.spec.read_text(encoding="utf-8"))
+    R = Report()
+    # an animated scene (scene.json beside the spec, or spec["scene"]) becomes the top level of the canvas
+    sib = a.spec.with_name("scene.json")
+    if "scene" not in spec and sib.exists():
+        spec["scene"] = json.loads(sib.read_text(encoding="utf-8"))
+    fill_code(spec, a.repo, R)
+    validate(spec, R)
+    # built from a research (research.json beside the spec): what the canvas covers, and what runs by default,
+    # is the first thing the reader sees
+    if a.spec.with_name("research.json").exists():
+        meta = spec.setdefault("meta", {})
+        note = str(meta.get("scope_note") or "").strip()
+        if not note:
+            R.e("meta.scope_note missing: one or two sentences from the research's scope (what this covers, what runs by default)")
+        elif len(note) > 300:
+            R.w("meta.scope_note is {} chars — one or two sentences (≤ 300); details belong in a module's info".format(len(note)))
+        else:
+            ov = meta.get("overview") or []
+            ov = ov if isinstance(ov, list) else [ov]
+            sha = ((json.loads(a.spec.with_name("research.json").read_text(encoding="utf-8")).get("repo") or {})
+                   .get("commit") or "")[:10]
+            if sha:
+                meta["commit"] = sha
+            if not (ov and str(ov[0]).startswith("【范围】")):
+                meta["overview"] = ["【范围】" + note + ("（行号对应提交 {}）".format(sha) if sha else "")] + ov
+    validate_scene(spec, R)
     for m in R.err:
         print("ERROR", m)
     for m in R.warn:

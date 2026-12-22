@@ -1119,7 +1119,7 @@
      {
       "name": "timeoutTimer",
       "type": "SystemTimer（时间轮 1ms×20）",
-      "shape": "wheel",
+      "shape": "ring",
       "note": "Reaper 每次最多等 200ms",
       "card": "timer"
      }
@@ -10683,7 +10683,7 @@
   "title": "Kafka：请求 P（acks=-1）的一生",
   "subtitle": "两组线程、两条队列、一个挂起的 DelayedProduce，和一个由别的线程点燃的回调",
   "intro": "画面上是 leader broker 1 处理请求的角色：网络线程只读写字节，请求线程只做业务，中间靠队列交接。主角 P：写 orders-0 的 3 条记录，acks=-1。设定（示例值）：ISR={1,2,3}，min.insync.replicas=2，写入前 LEO=HW=100，线程编号为示例。",
-  "tokens": {
+  "items": {
    "P": {
     "label": "P",
     "color": "c1"
@@ -10739,7 +10739,7 @@
    },
    {
     "id": "client",
-    "type": "ext",
+    "type": "external",
     "kind": "client",
     "x": 15,
     "y": 195,
@@ -10864,7 +10864,7 @@
    },
    {
     "id": "purg",
-    "type": "store",
+    "type": "map",
     "kind": "purgatory",
     "x": 1075,
     "y": 330,
@@ -11132,7 +11132,7 @@
   "setup": [
    {
     "op": "spawn",
-    "tok": "g1",
+    "item": "g1",
     "at": [
      "h5"
     ]
@@ -11151,7 +11151,7 @@
      [
       {
        "op": "spawn",
-       "tok": "P",
+       "item": "P",
        "at": [
         "client"
        ]
@@ -11160,7 +11160,7 @@
      [
       {
        "op": "move",
-       "tok": "P",
+       "item": "P",
        "to": [
         "proc"
        ],
@@ -11213,7 +11213,7 @@
      [
       {
        "op": "move",
-       "tok": "P",
+       "item": "P",
        "to": [
         "reqq"
        ],
@@ -11261,7 +11261,7 @@
      [
       {
        "op": "move",
-       "tok": "P",
+       "item": "P",
        "to": [
         "h3"
        ],
@@ -11286,7 +11286,7 @@
      [
       {
        "op": "spawn",
-       "tok": "cb",
+       "item": "cb",
        "at": [
         "h3"
        ]
@@ -11387,7 +11387,7 @@
      [
       {
        "op": "spawn",
-       "tok": "act",
+       "item": "act",
        "at": [
         "h3"
        ]
@@ -11396,7 +11396,7 @@
      [
       {
        "op": "move",
-       "tok": "act",
+       "item": "act",
        "to": [
         "actq"
        ],
@@ -11452,7 +11452,7 @@
      [
       {
        "op": "move",
-       "tok": "P",
+       "item": "P",
        "to": [
         "purg",
         "w"
@@ -11464,7 +11464,7 @@
      [
       {
        "op": "move",
-       "tok": "cb",
+       "item": "cb",
        "to": [
         "purg",
         "w"
@@ -11499,7 +11499,7 @@
      [
       {
        "op": "move",
-       "tok": "act",
+       "item": "act",
        "to": [
         "h3"
        ],
@@ -11510,11 +11510,11 @@
      [
       {
        "op": "gone",
-       "tok": "act"
+       "item": "act"
       },
       {
        "op": "spawn",
-       "tok": "FR",
+       "item": "FR",
        "at": [
         "h3"
        ]
@@ -11523,7 +11523,7 @@
      [
       {
        "op": "move",
-       "tok": "FR",
+       "item": "FR",
        "to": [
         "fol"
        ],
@@ -11585,7 +11585,7 @@
      [
       {
        "op": "gone",
-       "tok": "FR"
+       "item": "FR"
       },
       {
        "op": "state",
@@ -11623,7 +11623,7 @@
      [
       {
        "op": "spawn",
-       "tok": "F2",
+       "item": "F2",
        "at": [
         "fol"
        ]
@@ -11632,7 +11632,7 @@
      [
       {
        "op": "move",
-       "tok": "F2",
+       "item": "F2",
        "to": [
         "reqq"
        ],
@@ -11640,13 +11640,13 @@
       },
       {
        "op": "gone",
-       "tok": "g1"
+       "item": "g1"
       }
      ],
      [
       {
        "op": "move",
-       "tok": "F2",
+       "item": "F2",
        "to": [
         "h5"
        ],
@@ -11669,7 +11669,7 @@
      [
       {
        "op": "gone",
-       "tok": "F2"
+       "item": "F2"
       }
      ]
     ]
@@ -11692,7 +11692,7 @@
      [
       {
        "op": "spawn",
-       "tok": "F3",
+       "item": "F3",
        "at": [
         "fol"
        ]
@@ -11707,7 +11707,7 @@
      [
       {
        "op": "move",
-       "tok": "F3",
+       "item": "F3",
        "to": [
         "reqq"
        ],
@@ -11717,7 +11717,7 @@
      [
       {
        "op": "move",
-       "tok": "F3",
+       "item": "F3",
        "to": [
         "h5"
        ],
@@ -11837,7 +11837,7 @@
      [
       {
        "op": "move",
-       "tok": "cb",
+       "item": "cb",
        "to": [
         "h5"
        ],
@@ -11847,7 +11847,7 @@
      [
       {
        "op": "gone",
-       "tok": "P"
+       "item": "P"
       },
       {
        "op": "var",
@@ -11874,11 +11874,11 @@
      [
       {
        "op": "gone",
-       "tok": "cb"
+       "item": "cb"
       },
       {
        "op": "spawn",
-       "tok": "R",
+       "item": "R",
        "at": [
         "h5"
        ]
@@ -11904,7 +11904,7 @@
      [
       {
        "op": "move",
-       "tok": "R",
+       "item": "R",
        "to": [
         "respq"
        ],
@@ -11922,7 +11922,7 @@
      [
       {
        "op": "gone",
-       "tok": "F3"
+       "item": "F3"
       },
       {
        "op": "state",
@@ -11950,7 +11950,7 @@
      [
       {
        "op": "move",
-       "tok": "R",
+       "item": "R",
        "to": [
         "proc"
        ],
@@ -11976,7 +11976,7 @@
      [
       {
        "op": "move",
-       "tok": "R",
+       "item": "R",
        "to": [
         "client"
        ],

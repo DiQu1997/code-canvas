@@ -959,7 +959,7 @@
      {
       "name": "timeoutTimer",
       "type": "SystemTimer（时间轮）",
-      "shape": "wheel",
+      "shape": "ring",
       "note": "ExpirationReaper 每 200ms 推进"
      }
     ],

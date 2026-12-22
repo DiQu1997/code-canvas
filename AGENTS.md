@@ -44,6 +44,7 @@ python3 tests/review_test.py                            # 32 PASS（检查回路
 python3 tests/scope_test.py                             # 7 PASS（范围检查点：确认 / 取消 / 裁决后改调研再确认 / 改坏回滚 / 已确认不再问 / 没人理超时）
 python3 tests/auth_test.py                              # 11 PASS（提交前探测登录：过期就拒绝并给出重新登录的命令；已失败的任务标“登录过期”）
 node tests/highlight.mjs                                # 9 PASS（主画布的语法高亮器：跨行 docstring / 块注释、Python 的 // 不是注释、高亮不改动一个字）
+python3 tests/scene_names_test.py                       # 11 PASS（动画场景的词汇契约：实体 / Item / 操作只认 toolbox.md 的名字，旧名字被拒绝；场景重放时每个操作对得上）
 ```
 
 ## 工具链（code-canvas/）

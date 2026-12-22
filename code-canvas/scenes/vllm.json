@@ -2,7 +2,7 @@
  "title": "vLLM：请求 C 的三拍",
  "subtitle": "每一拍 schedule() 怎样分一份 token 预算：没轮到 → 被接纳 → 被抢占",
  "intro": "vLLM 的调度器每一拍做同一件事：拿一份 token 预算，先分给已经在跑的请求，剩下的再接纳新请求。running 里已有 A（在逐个生成 token）和 B（一个 4000 token 的长 prompt，才算了 1000）。按 ▶ 跟着新请求 C 走三拍。",
- "tokens": {
+ "items": {
   "A": {
    "label": "A",
    "kind": "req",
@@ -40,7 +40,7 @@
   },
   {
    "id": "fe",
-   "type": "ext",
+   "type": "external",
    "kind": "frontend",
    "x": 30,
    "y": 175,
@@ -103,7 +103,7 @@
   },
   {
    "id": "budget",
-   "type": "bar",
+   "type": "capacity",
    "x": 810,
    "y": 110,
    "w": 330,
@@ -115,7 +115,7 @@
   },
   {
    "id": "gpu",
-   "type": "grid",
+   "type": "array",
    "kind": "gpu batch",
    "x": 810,
    "y": 245,
@@ -129,7 +129,7 @@
   },
   {
    "id": "pool",
-   "type": "grid",
+   "type": "array",
    "kind": "block pool",
    "x": 810,
    "y": 435,
@@ -267,14 +267,14 @@
  "setup": [
   {
    "op": "spawn",
-   "tok": "A",
+   "item": "A",
    "at": [
     "running"
    ]
   },
   {
-   "op": "tok",
-   "tok": "A",
+   "op": "set",
+   "item": "A",
    "set": {
     "done": 318,
     "total": 319
@@ -282,14 +282,14 @@
   },
   {
    "op": "spawn",
-   "tok": "B",
+   "item": "B",
    "at": [
     "running"
    ]
   },
   {
-   "op": "tok",
-   "tok": "B",
+   "op": "set",
+   "item": "B",
    "set": {
     "done": 1000,
     "total": 4000
@@ -332,14 +332,14 @@
     [
      {
       "op": "spawn",
-      "tok": "C",
+      "item": "C",
       "at": [
        "fe"
       ]
      },
      {
-      "op": "tok",
-      "tok": "C",
+      "op": "set",
+      "item": "C",
       "set": {
        "done": 0,
        "total": 1000
@@ -349,7 +349,7 @@
     [
      {
       "op": "move",
-      "tok": "C",
+      "item": "C",
       "to": [
        "inq"
       ],
@@ -370,7 +370,7 @@
     [
      {
       "op": "move",
-      "tok": "C",
+      "item": "C",
       "to": [
        "eng"
       ],
@@ -380,7 +380,7 @@
     [
      {
       "op": "move",
-      "tok": "C",
+      "item": "C",
       "to": [
        "waiting"
       ],
@@ -535,15 +535,15 @@
     ],
     [
      {
-      "op": "tok",
-      "tok": "A",
+      "op": "set",
+      "item": "A",
       "set": {
        "done": 319
       }
      },
      {
-      "op": "tok",
-      "tok": "B",
+      "op": "set",
+      "item": "B",
       "set": {
        "done": 3047
       }
@@ -572,8 +572,8 @@
    "beats": [
     [
      {
-      "op": "tok",
-      "tok": "A",
+      "op": "set",
+      "item": "A",
       "set": {
        "total": 320
       }
@@ -667,8 +667,8 @@
       "hashed": true
      },
      {
-      "op": "tok",
-      "tok": "C",
+      "op": "set",
+      "item": "C",
       "set": {
        "done": 480
       }
@@ -720,7 +720,7 @@
     [
      {
       "op": "move",
-      "tok": "C",
+      "item": "C",
       "to": [
        "running"
       ],
@@ -770,22 +770,22 @@
     ],
     [
      {
-      "op": "tok",
-      "tok": "A",
+      "op": "set",
+      "item": "A",
       "set": {
        "done": 320
       }
      },
      {
-      "op": "tok",
-      "tok": "B",
+      "op": "set",
+      "item": "B",
       "set": {
        "done": 4000
       }
      },
      {
-      "op": "tok",
-      "tok": "C",
+      "op": "set",
+      "item": "C",
       "set": {
        "done": 1000
       }
@@ -799,22 +799,22 @@
     ],
     [
      {
-      "op": "tok",
-      "tok": "A",
+      "op": "set",
+      "item": "A",
       "set": {
        "total": 321
       }
      },
      {
-      "op": "tok",
-      "tok": "B",
+      "op": "set",
+      "item": "B",
       "set": {
        "total": 4001
       }
      },
      {
-      "op": "tok",
-      "tok": "C",
+      "op": "set",
+      "item": "C",
       "set": {
        "total": 1001
       }
@@ -899,8 +899,8 @@
    "beats": [
     [
      {
-      "op": "tok",
-      "tok": "C",
+      "op": "set",
+      "item": "C",
       "set": {
        "tag": "PREEMPTED"
       }
@@ -913,8 +913,8 @@
       "who": "C"
      },
      {
-      "op": "tok",
-      "tok": "C",
+      "op": "set",
+      "item": "C",
       "set": {
        "done": 0
       }
@@ -923,7 +923,7 @@
     [
      {
       "op": "move",
-      "tok": "C",
+      "item": "C",
       "to": [
        "waiting"
       ],
