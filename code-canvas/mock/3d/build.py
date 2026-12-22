@@ -130,7 +130,7 @@ def layered(data):
                 cover = [nodes[k]["lid"] for i in path for k in kids[i] if k not in path and th["home"] in under(k) and nodes[k].get("lid")]
                 homes[t] = cover[0] if cover else None
         lessons.append({
-            "id": n["id"], "parent": n.get("parent"), "part": n.get("part"), "title": n["title"], "intro": n["intro"], "take": n.get("take"),
+            "id": n["id"], "parent": n.get("parent"), "part": n.get("part"), "title": n["title"], "intro": n["intro"], "about": n.get("about"), "take": n.get("take"),
             "frame": n.get("frame"), "steps": n["steps"], "items": n.get("items"), "itemScale": n.get("itemScale"),
             "state": {pid: dict(v, **(n.get("init") or {}).get(pid, {})) for pid, v in snap.items()},  # init：这一层开头把哪些零件摆成别的样子
             "absent": [i for i in all_ids if i not in visible] + ["@" + t for t, h in homes.items() if h is None],
@@ -187,9 +187,18 @@ def main():
                 text = (models / ("%s.js" % model)).read_text(encoding="utf-8") if model else ""
                 if title not in re.findall(r"title:\s*['\"]([^'\"]+)['\"]", text):
                     sys.exit("步骤点名了不存在的图例: %s「%s」" % (pid, title))
+            for sid in st.get("ds", []):
+                if sid not in data.get("structs", {}):
+                    sys.exit("步骤点名了没登记的数据结构: " + sid)
             if st.get("code"):  # 分层的课里，上面几层的步只有一句话，没有代码；代码在最底下的内部场景里
                 src["%s:%d-%d" % tuple(st["code"])] = excerpt(repo, st["code"])
                 n += 1
+
+    data.setdefault("structs", {})
+    for sid, d in data["structs"].items():  # 数据结构登记表：全页共用一份，步里按 id 点名；定义它的那几行照样逐字取
+        if not all(d.get(k) for k in ("name", "kind", "type", "read", "ref")):
+            sys.exit("数据结构 %s 要写全 name / kind / type / read / ref" % sid)
+        src["%s:%d-%d" % tuple(d["ref"])] = excerpt(repo, d["ref"])
 
     # 零件模型目录：models/ 下每个文件一个模型，文件名就是模型名
     names = sorted(p.stem for p in models.glob("*.js") if not p.stem.startswith("_"))

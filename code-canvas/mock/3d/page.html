@@ -47,6 +47,9 @@
   .intro { margin: 0 0 12px; }
   .intro.folded { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; color: var(--mute); cursor: pointer; }
   .intro.folded.open { display: block; color: inherit; }
+  .about { display: grid; gap: 1px; margin: 0 0 12px; font-size: 13.5px; } .about dt { margin-top: 5px; font-size: 12px; font-weight: 600; color: #c2410c; } .about dd { margin: 0; }
+  .intro.folded:not(.open) + .about { display: none; }
+  .kids button .about { margin-top: 5px; } .kids button .about span { margin-top: 3px; color: var(--ink); } .kids button .about i { margin-right: 6px; font-style: normal; font-weight: 600; color: #c2410c; }
   .howto { display: grid; grid-template-columns: auto 1fr; gap: 5px 14px; margin: 0; font-size: 14px; }
   .howto dt { font-weight: 700; } .howto dd { margin: 0; color: var(--mute); }
   .scope { margin: 18px 0 0; padding-top: 10px; border-top: 1.5px dashed var(--line); font-size: 13px; color: var(--mute); }
@@ -58,6 +61,12 @@
   .steps li:not(.cur) b { font-weight: 500; color: var(--mute); }
   .steps li.cur { background: #f6efe0; cursor: default; }
   .steps p { margin: 4px 0 8px; font-size: 14px; }
+  .ds { margin: 0 0 9px; padding: 8px 10px 9px; background: #fff; border: 1.5px solid var(--line); border-left: 4px solid #0550ae; border-radius: 9px; font-size: 13px; }
+  .ds .dsh { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-bottom: 5px; }
+  .ds .dsh code { font: 600 13px/1.4 ui-monospace, Menlo, monospace; overflow-wrap: anywhere; }
+  .ds .dsh em { padding: 1px 8px; font-style: normal; font-weight: 600; font-size: 12px; color: #fff; background: #0550ae; border-radius: 99px; white-space: nowrap; }
+  .ds dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 9px; margin: 0; } .ds dt { color: var(--mute); white-space: nowrap; } .ds dd { margin: 0; overflow-wrap: anywhere; }
+  .ds .code { margin-top: 7px; }
   .code { border: 1.5px solid var(--line); border-radius: 8px; background: #fff; overflow: hidden; }
   .code .ref { padding: 4px 9px; font: 12px/1.5 ui-monospace, Menlo, monospace; color: var(--mute); border-bottom: 1.5px solid var(--line); background: #faf5ea; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .code .ref b { color: var(--ink, #1b1f27); font-weight: 600; } .code .ref span { margin-left: 8px; opacity: .7; }

@@ -461,6 +461,13 @@ function panel() {
     const src = code && D.src[`${code[0]}:${code[1]}-${code[2]}`];
     return src ? `<div class="code"><div class="ref" title="${esc(code[0])}"><b>${esc(code[0].split('/').pop())}:${code[1]}–${code[2]}</b><span>${esc(code[0].split('/').slice(0, -1).join('/'))}</span></div><pre>${src.map((ln, k) => `<i>${code[1] + k}</i>${ln || ' '}`).join('\n')}</pre></div>` : '';
   };
+  const aboutBox = (rows, kid) => (!rows ? '' : kid // 一块东西的介绍：做什么、为什么这样、进来什么出去什么
+    ? `<span class="about">${rows.map(([k, v]) => `<span><i>${esc(k)}</i>${esc(v)}</span>`).join('')}</span>`
+    : `<dl class="about">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`);
+  const dsBox = (id) => { // 这一步点名的数据结构：代码里叫什么、是哪种结构（CS 名词）、具体类型、怎么读，下面是定义它的那几行
+    const d = D.structs[id];
+    return `<div class="ds"><div class="dsh"><code>${esc(d.name)}</code><em>${esc(d.kind)}</em></div><dl><dt>类型</dt><dd>${esc(d.type)}</dd><dt>怎么读</dt><dd>${esc(d.read)}</dd></dl>${codeBox(d.ref)}</div>`;
+  };
   const diveBtn = (id) => (hasDeep(id) ? `<button class="dive" data-id="${id}">进入 ${esc(P[id].def.label)} 内部，一步步看 →</button>` : '');
   if (deep) {
     const d = P[deep.id].def, m = deep.m;
@@ -489,7 +496,7 @@ function panel() {
   const up = parentOf(L), kids = kidsOf(L);
   const kicker = !tree ? `第 ${L + 1} 课 / 共 ${D.lessons.length} 课`
     : up < 0 ? '最上面一层' : pathTo(L).slice(0, -1).map((i) => `<a class="crumb" data-l="${i}">${esc(D.lessons[i].title)}</a>`).join(' › ') + ' ›';
-  let h = `<div class="kicker">${kicker}</div><h2>${esc(ls.title)}</h2><p class="intro${n && S ? ' folded' : ''}">${esc(ls.intro)}</p>`
+  let h = `<div class="kicker">${kicker}</div><h2>${esc(ls.title)}</h2><p class="intro${n && S ? ' folded' : ''}">${esc(ls.intro)}</p>${aboutBox(ls.about)}`
     + (ls.take && !S ? `<p class="take"><b>要带走的三件事</b>${ls.take.map((t, i) => `<span>${'①②③④'[i]} ${esc(t)}</span>`).join('')}</p>` : ''); // 开场白只在这一课的第 1 步完整显示；之后收成一行（点一下展开），右栏留给当前这一步
   if (!n) {
     h += `<h3>这块板子怎么看</h3><dl class="howto">${D.howto.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`;
@@ -500,14 +507,14 @@ function panel() {
       let li = `<li class="${cur ? 'cur' : i < S ? 'done' : ''}" data-i="${i}"><span class="n" style="background:${c}">${i + 1}</span><div><b>${esc(st.title)}</b>`;
       if (cur) {
         li += `<p>${esc(st.text)}</p>`;
-        li += codeBox(st.code);
+        li += (st.ds || []).map(dsBox).join('') + codeBox(st.code);
         // 手机上图例卡只放得下标题，正文和出处列在这里
         const at = way(st).slice(-1)[0], to = lessonAt[P[at].def.opens]; // 落在一块盖板 / 一个能点开的零件上：给一个"点开"的按钮；已经在它那一层了才是"进入内部"
         li += legendList(legendFor(st), '') + (to !== undefined && to !== L ? `<button class="dive openk" data-l="${to}">点开 ${esc(P[at].def.label)} →</button>` : diveBtn(at));
       }
       return li + '</div></li>';
     }).join('') + '</ol>';
-    if (kids.length) h += `<h3>${up < 0 ? '哪一块都可以点开' : '这一层里可以点开'}</h3><div class="kids">${kids.map((i) => `<button class="openk" data-l="${i}"><b>${esc(D.lessons[i].title)}</b><span>${esc(D.lessons[i].intro)}</span></button>`).join('')}</div>`;
+    if (kids.length) h += `<h3>${up < 0 ? '哪一块都可以点开' : '这一层里可以点开'}</h3><div class="kids">${kids.map((i) => `<button class="openk" data-l="${i}"><b>${esc(D.lessons[i].title)}</b><span>${esc(D.lessons[i].intro)}</span>${aboutBox(D.lessons[i].about, true)}</button>`).join('')}</div>`;
     if (up >= 0) h += `<button id="upl">← 回到 ${esc(D.lessons[up].title)}</button>`;
   }
   $('#body').innerHTML = h;

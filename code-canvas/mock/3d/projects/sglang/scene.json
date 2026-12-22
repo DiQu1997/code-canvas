@@ -5757,7 +5757,7 @@
      {
       "at": "lid_S",
       "title": "交出请求",
-      "text": "你调 generate(提示)。请求 A 从你的进程出发，经管道到 Scheduler。",
+      "text": "你调 generate(提示)。你的进程把提示切成 token 编号（例：A 切成 10 个），经管道推给 Scheduler，然后停下来等结果。",
       "cards": [],
       "fx": [
        [
@@ -5775,7 +5775,7 @@
      {
       "at": "lid_G",
       "title": "交给 GPU 一步",
-      "text": "Scheduler 是一个转个不停的循环：每转一轮，它决定 GPU 下一步算什么，交过去。",
+      "text": "Scheduler 是一个转个不停的循环，没有请求时也在空转。每转一轮，它决定 GPU 下一步算哪几条请求，把这一步交过去。A 的第 1 步要把它的 10 个 token 全算一遍。",
       "cards": [],
       "fx": [
        [
@@ -5793,7 +5793,7 @@
      {
       "at": "lid_G",
       "title": "算出一个 token",
-      "text": "GPU 每算一步，得到一个新 token。算过的中间结果留在显存里，下一步接着用。",
+      "text": "GPU 算完这一步，得到 A 的下一个 token。算的时候，每个 token 在每一层留下一份中间结果（K、V），存在显存里；下一步只算新的那一个 token，前面的直接读，不用重算。",
       "cards": [],
       "fx": [
        [
@@ -5826,7 +5826,7 @@
      {
       "at": "lid_S",
       "title": "不等 GPU",
-      "text": "Scheduler 把一步交给 GPU 就不等，回头去排下一步；上一步的结果晚一轮才收回来。",
+      "text": "Scheduler 把一步交给 GPU 就不等，马上回头排下一步。所以 GPU 在算这一步时，Scheduler 多半已经在排下一步、同时处理上一步的结果——上一步的结果晚一轮才收回来。之后每一步只算一个新 token。",
       "cards": [],
       "fx": [
        [
@@ -5851,7 +5851,7 @@
      {
       "at": "lid_D",
       "title": "出够了，送去变成文字",
-      "text": "出够了，token 经管道送到 Detokenizer。",
+      "text": "例：A 要 8 个 token，出够了就结束。Scheduler 把这 8 个 token 编号打成一包，经管道发给 Detokenizer。",
       "cards": [],
       "fx": [
        [
@@ -5886,7 +5886,7 @@
      {
       "at": "lid_M",
       "title": "文字回来",
-      "text": "Detokenizer 把 token 变回文字，送回你的进程，generate 返回。",
+      "text": "Detokenizer 把 token 编号变回文字，经管道推回你的进程。你的进程按请求编号找到 A 的等待单、摇铃，等着的 generate 醒来，把结果还给你。",
       "cards": [],
       "fx": [
        [
@@ -5921,7 +5921,7 @@
      {
       "at": "lid_G",
       "title": "开头相同不重算",
-      "text": "下一条请求 B 的开头和 A 一样：那一段算过的还在显存里，直接用，只算新的部分。",
+      "text": "下一条请求 B 的前 8 个 token 和 A 一样。A 那一段算过的 K/V 还在显存里，B 直接借用，只算后面不同的 2 个 token。记着“哪一段算过”的是 Scheduler 里的一棵前缀树。",
       "cards": [],
       "fx": [
        [
@@ -5965,7 +5965,21 @@
       "color": "#d6336c",
       "kind": "crate"
      }
-    }
+    },
+    "about": [
+     [
+      "做什么",
+      "你在自己的 Python 程序里调 generate(提示)，拿回生成的文字。中间要分词、排队、在 GPU 上一步步算、再把 token 变回文字。"
+     ],
+     [
+      "怎么分工",
+      "三个进程各管一段：你的进程管分词和等结果，Scheduler 管排队和驱动 GPU，Detokenizer 管把 token 变回文字。三根单向管道把它们连成一圈。"
+     ],
+     [
+      "这一层看什么",
+      "只跟着一条请求 A 绕一圈，最后看第二条请求 B 省掉了什么。每一块里面怎么做，点开那一块再看。"
+     ]
+    ]
    },
    {
     "id": "main",
@@ -5987,7 +6001,7 @@
      {
       "at": "tok_mgr",
       "title": "开一张等待单",
-      "text": "调 generate：给这条请求开一张\"等待单\"，上面挂一个铃。",
+      "text": "你调 generate。TokenizerManager 给这条请求开一张等待单，按请求编号 \"A\" 存进一张表。单子上有三样：结果列表、是否结束、一个铃——结果回来时靠铃叫醒这次调用。",
       "cards": [],
       "fx": [
        [
@@ -6016,12 +6030,15 @@
          "color": "#d6336c"
         }
        ]
+      ],
+      "ds": [
+       "wait"
       ]
      },
      {
       "at": "tok_mgr",
       "title": "切成 token",
-      "text": "分词器把提示切成 token 编号。例：A 的提示切成 10 个。",
+      "text": "分词器把提示切成 token 编号：模型不认字，只认编号。例：A 的提示切成 10 个编号。采样参数也在这里整理好，和编号一起装进请求。",
       "cards": [],
       "fx": [
        [
@@ -6031,12 +6048,15 @@
          "label": "10 个 token"
         }
        ]
+      ],
+      "ds": [
+       "ids"
       ]
      },
      {
       "at": "ipc_req",
       "title": "交出去，等铃",
-      "text": "把编号推进管道交给 Scheduler，自己挂起等铃。",
+      "text": "把请求序列化后推进管道，交给 Scheduler。然后这次调用停在铃上等；你的进程里另有一个常驻任务守在回文本的管道口，专门收回包。",
       "cards": [],
       "fx": [
        [
@@ -6046,12 +6066,15 @@
          "at": "ipc_req"
         }
        ]
+      ],
+      "ds": [
+       "pipe"
       ]
      },
      {
       "at": "app",
       "title": "铃响，返回",
-      "text": "文字从另一根管道回来，铃响，generate 返回。",
+      "text": "文字从另一根管道回来。守在管道口的任务按请求编号找到 A 的等待单，把文字填进去、摇铃；等着的调用醒来，generate 返回结果字典，这张等待单随即删掉。",
       "cards": [],
       "fx": [
        [
@@ -6106,7 +6129,21 @@
       "tickets": [],
       "rung": []
      }
-    }
+    },
+    "about": [
+     [
+      "做什么",
+      "这是你自己的 Python 进程。里面两样东西：Engine 是外壳，开机时把另外两个进程起起来；TokenizerManager 干日常的活——分词、给每条请求开等待单、把请求推出去、收回文字。"
+     ],
+     [
+      "为什么这样",
+      "generate 是普通的同步函数，可结果要等另外两个进程算完才有。所以每条请求留一张等待单，单子上挂一个铃；文字回来、铃响，等着的那次调用才醒。"
+     ],
+     [
+      "进 → 出",
+      "进：你的提示（文字）。出：推给 Scheduler 的 token 编号；最后还给你一个结果字典（文字、token 编号、元信息）。"
+     ]
+    ]
    },
    {
     "id": "m_engine",
@@ -6136,6 +6173,12 @@
       "text": "Scheduler 报告就绪，Engine() 才返回。",
       "cards": []
      }
+    ],
+    "about": [
+     [
+      "做什么",
+      "起 Scheduler 和 Detokenizer 两个子进程，在本进程建 TokenizerManager，等 Scheduler 报告就绪，再起一个看门狗盯着两个子进程。之后每次 generate 都在它自己的 asyncio 循环上跑一遍。"
+     ]
     ]
    },
    {
@@ -6166,6 +6209,12 @@
       "text": "一个常驻的收包任务守在回文本的管口。",
       "cards": []
      }
+    ],
+    "about": [
+     [
+      "做什么",
+      "分词、整理采样参数、按请求编号开等待单、把请求推进管道；另有一个常驻任务收回文字，填单、摇铃。"
+     ]
     ]
    },
    {
@@ -6182,8 +6231,8 @@
     "steps": [
      {
       "at": "g_sched",
-      "title": "收",
-      "text": "把新到的请求取出来，放进等待队列。",
+      "title": "收：取出新请求",
+      "text": "每一轮开头，把管道里新到的请求全部取出来（不阻塞：没有就继续往下走），每条建一个请求对象，接到等待队列后面。",
       "cards": [],
       "fx": [
        [
@@ -6197,12 +6246,15 @@
          "kind": "crate"
         }
        ]
+      ],
+      "ds": [
+       "wq"
       ]
      },
      {
       "at": "g_mem",
-      "title": "放",
-      "text": "显存够才放进来。放之前先查它的开头有没有算过，算过的可以借。",
+      "title": "放：显存够才放进来",
+      "text": "从等待队列里按顺序看：这条请求跑完大约要占多少显存，池子里还剩多少，够才放行，不够就留在队列里等。放之前先去前缀树里查它的开头有没有算过——算过的那一段直接借，不用再占新的位置。",
       "cards": [],
       "fx": [
        [
@@ -6212,12 +6264,15 @@
          "at": "g_mem"
         }
        ]
+      ],
+      "ds": [
+       "tree"
       ]
      },
      {
       "at": "g_sched",
-      "title": "排",
-      "text": "把这一轮要算的请求拼成一批，给每个新 token 找好放 K/V 的位置。",
+      "title": "排：拼成一批，找好位置",
+      "text": "把这一轮要算的几条请求拼成一批，交给模型时是几排并列的数组。同时给每个要新算的 token 在 KV 池里拿一个槽，把槽号写进请求表——GPU 算完就知道往哪儿放。",
       "cards": [],
       "fx": [
        [
@@ -6237,12 +6292,15 @@
          "color": "#d6336c"
         }
        ]
+      ],
+      "ds": [
+       "batch"
       ]
      },
      {
       "at": "g_model",
-      "title": "发射",
-      "text": "把这一批交给 GPU，不等它算完。",
+      "title": "发射：交给 GPU，不等",
+      "text": "把这一批交给 GPU 开始算。这是异步的：指令排进 GPU 的队列，CPU 立刻返回，不等这一步算完。",
       "cards": [],
       "fx": [
        [
@@ -6259,8 +6317,8 @@
      },
      {
       "at": "g_sched",
-      "title": "处理",
-      "text": "回头处理上一轮发射的那一步：记下新 token；出够了就发给 Detokenizer。",
+      "title": "处理：回头收上一步的结果",
+      "text": "这时才回头处理上一轮发射的那一步：等它的结果拷回 CPU，把新 token 记到请求上，看它结束没有。结束了的请求，先把 token 发给 Detokenizer，再把它算过的 K/V 交给前缀树留着（以后的请求能借），请求表里它那一行还回去。",
       "cards": [],
       "fx": [
        [
@@ -6283,7 +6341,25 @@
       ]
      }
     ],
-    "itemScale": 2.2
+    "itemScale": 2.2,
+    "about": [
+     [
+      "做什么",
+      "整个引擎的指挥。模型的计算发生在 GPU 上，它负责排和发：收新请求、看显存够不够放它进来、把要算的请求拼成一批、交给 GPU、再把算出的 token 记下来。"
+     ],
+     [
+      "为什么要有它",
+      "很多请求要同时跑，显存有限。得有一个地方统一决定：谁先谁后、谁和谁拼一批、算过的东西留多久。它是一个不停转的循环，没有请求时也空转。"
+     ],
+     [
+      "进 → 出",
+      "进：装着 token 编号的请求。出：交给 GPU 的一步步计算；请求结束时发给 Detokenizer 的 token 编号。"
+     ],
+     [
+      "里面三块",
+      "调度（谁先谁后）、记忆（算过的东西放哪、谁能借）、模型（一步前向怎么跑）。"
+     ]
+    ]
    },
    {
     "id": "grp_sched",
@@ -6328,6 +6404,12 @@
       "text": "处理上一轮发射的那一步：等结果拷回 CPU → 记下新 token → 结束没有 → 发不发。",
       "cards": []
      }
+    ],
+    "about": [
+     [
+      "做什么",
+      "三件事：每一轮的顺序怎么走（调度循环）；等待的请求谁能进来、替它留多少显存（准入与预算）；放进来的请求怎么拼成一批、算完的结果怎么收（批、结果处理）。"
+     ]
     ]
    },
    {
@@ -6503,6 +6585,12 @@
       "text": "两张表：KV 池里一个 token 占一个\"槽\"；另一张表一条请求一行，记着每个位置的槽号。",
       "cards": []
      }
+    ],
+    "about": [
+     [
+      "做什么",
+      "一棵前缀树记着哪一段 token 算过、K/V 在哪些槽；正在被请求用的那些段上锁、不能删；显存不够时，从没上锁的里面删最久没用的。最底下是 KV 池和请求表两张表，管槽怎么拿、怎么还。"
+     ]
     ]
    },
    {
@@ -6616,7 +6704,7 @@
      "sampler"
     ],
     "title": "模型",
-    "intro": "一步前向怎么跑。",
+    "intro": "一步前向怎么跑：把一批请求变成 GPU 上的一次计算，取出每条的下一个 token。",
     "steps": [
      {
       "at": "worker",
@@ -6636,6 +6724,12 @@
       "text": "从模型给每个词打的分里挑出下一个 token。本演示直接挑分数最高的。",
       "cards": []
      }
+    ],
+    "about": [
+     [
+      "做什么",
+      "把排好的一批变成一次前向：能回放录好的图就回放；模型每一层先把新 token 的 K、V 写进槽，再按请求表读出前面所有 token 的 K/V 做注意力；最后从打分里挑出下一个 token（本例是贪心：取分最高的）。"
+     ]
     ]
    },
    {
@@ -6730,7 +6824,7 @@
      {
       "at": "weights",
       "title": "权重",
-      "text": "开机时从磁盘读进来，之后只读。",
+      "text": "模型本身：一大组数字。开机时从磁盘上的模型目录读进显存，之后每次前向都读它，没有谁改它。例：Qwen3-0.6B，约 1.2 GB【推断：按尺寸算】。",
       "cards": [],
       "fx": [
        [
@@ -6740,12 +6834,15 @@
          "loaded": true
         }
        ]
+      ],
+      "ds": [
+       "weights"
       ]
      },
      {
       "at": "kvbuf",
       "title": "KV 池",
-      "text": "每个算过的 token 在每一层留下一份 K、V。存下来，后面的 token 直接读，不用把前面的重算一遍。",
+      "text": "每个 token 过模型的每一层时，会算出一对向量 K、V，后面的 token 做注意力要读它们。把它们存下来，后面的 token 直接读，不用把前面的重算一遍。池子按“槽”分：一个 token 占一个槽，每层各存一份。例：32 个槽【假设】。",
       "cards": [],
       "fx": [
        [
@@ -6755,12 +6852,15 @@
          "own": "AAAAAAAAAAAAAAAAABBCCBC........."
         }
        ]
+      ],
+      "ds": [
+       "kv"
       ]
      },
      {
       "at": "r2t",
       "title": "请求表",
-      "text": "一条请求一行，记着它每个位置的 K/V 在哪个槽。",
+      "text": "KV 池只按槽号存，不知道哪个槽是谁的。这张表补上这一环：一条请求一行，第几格就是第几个位置，格子里写着这个位置的 K/V 在哪个槽。两条请求开头相同时，它们前几格写的是同一批槽号——这就是“借”。",
       "cards": [],
       "fx": [
        [
@@ -6801,12 +6901,15 @@
          }
         }
        ]
+      ],
+      "ds": [
+       "r2t"
       ]
      },
      {
       "at": "fmap",
       "title": "中转格子",
-      "text": "放每条请求上一步算出的 token，下一步直接从这里取输入。",
+      "text": "GPU 算出一条请求的新 token 后，不等拷回 CPU，直接写在这里；下一步开算时从这里取来当输入。这样 Scheduler 不用等上一步的结果，就能把下一步先发射出去。一条请求一格，行号和请求表相同。",
       "cards": [],
       "fx": [
        [
@@ -6822,12 +6925,15 @@
          ]
         }
        ]
+      ],
+      "ds": [
+       "fmap"
       ]
      },
      {
       "at": "graphs",
       "title": "录好的图",
-      "text": "开机时录下的一串串 GPU 操作，前向时整串回放。",
+      "text": "开机时把一次前向要做的那一长串 GPU 操作录下来，按批大小各录一张。之后每一步整串回放，不用再一条条下指令。",
       "cards": [],
       "fx": [
        [
@@ -6837,6 +6943,9 @@
          "on": true
         }
        ]
+      ],
+      "ds": [
+       "graphs"
       ]
      }
     ],
@@ -6866,7 +6975,21 @@
       ],
       "hot": []
      }
-    }
+    },
+    "about": [
+     [
+      "是什么",
+      "GPU 上的显存。它不是进程，没有谁在这儿做决定，只是放东西的地方；读写它的是 Scheduler 进程发过来的计算。"
+     ],
+     [
+      "放了什么",
+      "五样：模型权重（只读）；KV 池（每个算过的 token 的 K、V）；请求表（每条请求的每个位置用的是哪个槽）；中转格子（上一步算出的 token）；录好的图（可以整串回放的 GPU 操作）。"
+     ],
+     [
+      "为什么要看它",
+      "SGLang 的省法都落在这里：算过的 K/V 不丢，后来的请求按槽号直接读；下一步的输入不回 CPU，就在显存里转手。"
+     ]
+    ]
    },
    {
     "id": "detok",
@@ -6886,7 +7009,7 @@
      {
       "at": "detok",
       "title": "收一包",
-      "text": "收到 Scheduler 发来的一包 token 编号。",
+      "text": "Scheduler 发来一包：请求编号 A、8 个新 token 编号、结束原因。A 第一次来包，包里还带着提示的最后几个 token，当作解码的参照。Detokenizer 给 A 建一条进度记录。",
       "cards": [],
       "fx": [
        [
@@ -6915,7 +7038,7 @@
      {
       "at": "detok",
       "title": "变成文字",
-      "text": "新 token 接在上一段后面一起解，再减掉上一段的文字，剩下的就是新文字。一个字被拆成两个 token 时先不交，等到齐了再解。",
+      "text": "新 token 接在上一段后面一起解，再减掉上一段的文字，剩下的就是新文字。一个字被拆成两个 token 时先不交，等到齐了再解。例：这 8 个 token 解出 \" Paris ✨ is the right answer.\"。",
       "cards": [],
       "fx": [
        [
@@ -6936,12 +7059,15 @@
          "text": " Paris ✨ is the right answer."
         }
        ]
+      ],
+      "ds": [
+       "dstate"
       ]
      },
      {
       "at": "ipc_str",
       "title": "推回去",
-      "text": "文字推回你的进程。",
+      "text": "把新增的文字打成一包，推进回文本的管道，送回你的进程。A 已经结束，它的进度记录不再留着。",
       "cards": [],
       "fx": [
        [
@@ -6968,8 +7094,156 @@
       "rows": [],
       "text": ""
      }
-    }
+    },
+    "about": [
+     [
+      "做什么",
+      "单独一个进程，只做一件事：收 Scheduler 发来的 token 编号，变回文字，推回你的进程。没有包来的时候，它就睡在管道口等。"
+     ],
+     [
+      "难在哪",
+      "不能一个 token 一个 token 单独解：有的字要好几个 token 才拼得出来。所以它给每条请求记着“上次解到哪”，新 token 接上去一起解，只交出新增的那部分文字。"
+     ],
+     [
+      "进 → 出",
+      "进：一包 token 编号（带请求编号）。出：一包新增的文字。"
+     ]
+    ]
    }
   ]
+ },
+ "structs": {
+  "wait": {
+   "name": "rid_to_state",
+   "kind": "Map",
+   "type": "Python dict：请求编号 rid（字符串）→ ReqState。ReqState 就是等待单：结果列表、是否结束、一个 asyncio.Event（铃）",
+   "read": "rid_to_state[\"A\"] → A 的等待单",
+   "ref": [
+    "python/sglang/srt/managers/tokenizer_manager.py",
+    1085,
+    1085
+   ]
+  },
+  "ids": {
+   "name": "input_ids",
+   "kind": "Array",
+   "type": "Python array：一串整数，一格一个 token 编号",
+   "read": "input_ids[i] → 第 i 个 token 的编号。例：A 有 10 格",
+   "ref": [
+    "python/sglang/srt/managers/io_struct.py",
+    1276,
+    1279
+   ]
+  },
+  "pipe": {
+   "name": "ZMQ PUSH → PULL",
+   "kind": "Queue",
+   "type": "跨进程的单向管道【外部：pyzmq】：一头只推，另一头只取",
+   "read": "先推进去的先取出来；这里是 Scheduler 取的那一头",
+   "ref": [
+    "python/sglang/srt/managers/scheduler_components/ipc_channels.py",
+    36,
+    38
+   ]
+  },
+  "wq": {
+   "name": "waiting_queue",
+   "kind": "List（当 Queue 用）",
+   "type": "IndexedReqList：里面是一个 Python list，按顺序放着还没放行的请求",
+   "read": "新请求接在后面；每一轮按顺序扫，放行的成批移走",
+   "ref": [
+    "python/sglang/srt/managers/scheduler_components/request_list.py",
+    142,
+    145
+   ]
+  },
+  "tree": {
+   "name": "TreeNode",
+   "kind": "Tree（Radix tree）",
+   "type": "每个节点：key = 一段 token，value = 这段 token 的 K/V 所在的槽号，children = 子节点，lock_ref = 正在被几条请求用",
+   "read": "从根往下按 token 一段段比对；能走到的那一段就是算过的，槽号在 value 里",
+   "ref": [
+    "python/sglang/srt/mem_cache/radix_cache.py",
+    333,
+    338
+   ]
+  },
+  "batch": {
+   "name": "running_batch",
+   "kind": "List",
+   "type": "ScheduleBatch：核心是 reqs，一个 Python list，放着这一批里的请求",
+   "read": "running_batch.reqs[i] → 这一批的第 i 条请求",
+   "ref": [
+    "python/sglang/srt/managers/scheduler.py",
+    1554,
+    1555
+   ]
+  },
+  "weights": {
+   "name": "模型参数（nn.Module）",
+   "kind": "Array（一组）",
+   "type": "一组多维 Array（张量），bf16，Qwen3-0.6B 约 5.96 亿个数【推断：按尺寸算】",
+   "read": "只读：每次前向都读它们，没有谁去写",
+   "ref": [
+    "python/sglang/srt/model_executor/model_runner.py",
+    878,
+    879
+   ]
+  },
+  "kv": {
+   "name": "k_buffer / v_buffer",
+   "kind": "Array（每层一个 3D）",
+   "type": "Python list，每层一个张量 [槽数 + 1, 8 个头, 128]，bf16；槽 0 是占位",
+   "read": "k_buffer[层][槽] → 一个 token 在这一层的 K（8 × 128 个数）；V 同理",
+   "ref": [
+    "python/sglang/srt/mem_cache/memory_pool.py",
+    2973,
+    2977
+   ]
+  },
+  "r2t": {
+   "name": "req_to_token",
+   "kind": "2D Array",
+   "type": "int32 张量 [请求行数 + 1, 每行宽度]：一条请求一行，一个位置一格；行 0 是占位",
+   "read": "req_to_token[行, 位置] → 槽号；再拿槽号去 KV 池取 k_buffer[层][槽]",
+   "ref": [
+    "python/sglang/srt/mem_cache/memory_pool.py",
+    533,
+    536
+   ]
+  },
+  "fmap": {
+   "name": "output_tokens_buf",
+   "kind": "Array",
+   "type": "int64 张量 [请求行数 + 1]：一条请求一格，行号和 req_to_token 是同一个",
+   "read": "output_tokens_buf[行] → 这条请求上一步算出的 token",
+   "ref": [
+    "python/sglang/srt/managers/overlap_utils.py",
+    359,
+    361
+   ]
+  },
+  "graphs": {
+   "name": "_graphs",
+   "kind": "Map",
+   "type": "Python dict：形状 key → torch.cuda.CUDAGraph（录好的一串 GPU 操作）；decode 图一个批大小一张",
+   "read": "_graphs[key].replay() → 整串回放",
+   "ref": [
+    "python/sglang/srt/model_executor/runner_backend/full_cuda_graph_backend.py",
+    155,
+    155
+   ]
+  },
+  "dstate": {
+   "name": "DetokenizeStateTable",
+   "kind": "Map（有序、有容量）",
+   "type": "OrderedDict：rid → 这条请求解到哪了；超过容量就丢掉最早放进来的一条",
+   "read": "按 rid 取出上次的进度，新 token 接在后面解",
+   "ref": [
+    "python/sglang/srt/managers/incremental_detokenize.py",
+    260,
+    270
+   ]
+  }
  }
 }
