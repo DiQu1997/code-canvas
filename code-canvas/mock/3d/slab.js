@@ -12,8 +12,8 @@ export default function slab(K, { w, d, color, label, sub, h = 0.5, flat, lid })
   const group = new K.THREE.Group();
   group.add(K.box(w, h, d, color, flat ? 0.1 : 0.16));
   if (lid) { // 盖板：一大块合着的东西。名字要在全景里读得出，所以字按盖板的大小放大；小人站在远端的角上，不压字
-    const s = K.silk(label, w * 0.86, Math.min(d * 0.5, w * 0.3), { ink: K.inkOn(color), sub, px: Math.min(110, 760 / w) });
-    group.add(K.at(s, 0, h + 0.012, d * 0.06));
+    const s = K.silk(label, w * 0.86, Math.min(d * 0.42, w * 0.3), { ink: K.inkOn(color), sub, px: Math.min(110, 760 / w) });
+    group.add(K.at(s, 0, h + 0.012, d * 0.14)); // 字靠前半边：靠里的半边留给在板子上走的 Item
     return { group, top: h, stand: [-w * 0.36, -d * 0.34] };
   }
   if (label) {

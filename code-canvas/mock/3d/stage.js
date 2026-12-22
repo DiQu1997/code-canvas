@@ -306,12 +306,17 @@ async function showBrief(id, animate) {
 // 从这一课开头重放到第 upto 步：每个线程在哪、零件显隐、每个零件的状态、每一步走过的折线
 function replay(upto) {
   const pos = {}, vis = {}, state = {}, legs = [], moves = [];
+  // 在板子上走的 Item（一条请求、一包 token）：课的开头可以先摆几个（items），步里用 ['item', id, { at, via?, from?, label?, color?, kind?, gone? }] 让它走。
+  // 记的是"现在在哪"，所以跳到任意一步都摆得对；上一步的样子另存一份，用来放"从哪走过来"的动画。
+  let items = {}, itemsWas = {};
+  for (const [id, it] of Object.entries(lesson().items || {})) items[id] = { ...it, _i: -1 };
   const on = {}; // 每个线程此刻站在哪个零件上
   // 每课从时间线上不同的地方开始：课里可以给开头的状态（state），也可以列出这时还不存在的零件和线程（absent，线程写 @id）
   const ls = lesson(), absent = ls.absent || [], init = ls.state || {}, homes = ls.homes || {};
   threadIds.forEach((t) => { on[t] = homes[t] || D.threads[t].home; pos[t] = standAt(on[t], t); vis['@' + t] = !absent.includes('@' + t); });
   D.parts.forEach((p) => { vis[p.id] = !p.hidden && !absent.includes(p.id); state[p.id] = { ...(p.state || {}), ...(init[p.id] || {}) }; });
   ls.steps.slice(0, upto + 1).forEach((st, i) => {
+    if (i === upto) itemsWas = Object.fromEntries(Object.entries(items).map(([id, it]) => [id, { ...it }]));
     // 这一步的主角线程走一段；also 里的线程同一时刻也各走一段（比如两张卡上的进程一起算）。还没出现的线程第一次走就出现
     for (const mv of [st, ...(st.also || [])]) {
       if (!mv.thread) { const land = way(mv).slice(-1)[0]; legs.push({ i, main: mv === st, thread: null, pts: [P[land].top.clone()], from: null, land }); continue; } // 没有线程：谁也不动，只是指着这个零件讲（步号圆圈落在零件上）
@@ -324,13 +329,14 @@ function replay(upto) {
     }
     for (const [op, id, arg] of st.fx || []) {
       if (op === 'set') Object.assign(state[id], arg);
+      else if (op === 'item') { if (arg.gone) delete items[id]; else items[id] = { ...(items[id] || {}), via: null, from: null, ...arg, _i: i }; }
       else {
         vis[id] = op === 'show';
         if (i === upto && arg && arg.from) moves.push([id, arg.from]); // 这一步里"从别处挪过来"的零件
       }
     }
   });
-  return { pos, vis, state, legs, moves };
+  return { pos, vis, state, legs, moves, items, itemsWas };
 }
 // 两点之间一道抛物线；走的时候像跳过去，不用在板子上绕路
 function arc(a, b) {
@@ -344,8 +350,39 @@ function legCurve(pts) {
   return path;
 }
 
+// 把板子上的 Item 摆到这一步该在的地方。这一步里动了的：从上一步的位置（新出现的从 from 那个零件）沿弧线走过来，via 是途经的零件（比如管道）。
+const IT = {}; // id → { obj, sig }
+function itemSpots(set) { // 每个 Item 站哪：零件顶上排成一排；盖板很大，排在靠里的半边，不压住盖板上的字
+  const scale = lesson().itemScale || 1, by = {}, out = {};
+  for (const [id, it] of Object.entries(set)) (by[it.at] = by[it.at] || []).push(id);
+  for (const [at, ids] of Object.entries(by)) {
+    const p = P[at], d = p.def;
+    ids.forEach((id, k) => { out[id] = new THREE.Vector3(d.x + d.w / 2 + (k - (ids.length - 1) / 2) * 1.9 * scale, p.top.y, d.z + d.d / 2 - (d.kind === 'lid' ? d.d * 0.3 : 0)); });
+  }
+  return out;
+}
+const partTop = (id) => { const p = P[id], d = p.def; return new THREE.Vector3(d.x + d.w / 2, p.top.y, d.z + d.d / 2); };
+function syncItems(items, was, animate, gen) {
+  const scale = lesson().itemScale || 1, now = itemSpots(items), before = itemSpots(was);
+  for (const id of Object.keys(IT)) if (!items[id]) { const o = IT[id].obj; delete IT[id]; if (animate) PROPS.vanish(K, o, 260); else world.remove(o); }
+  for (const [id, it] of Object.entries(items)) {
+    const sig = [it.label, it.color, it.kind, scale].join('|'), to = now[id];
+    let e = IT[id];
+    const fresh = !e || e.sig !== sig;
+    if (fresh) { if (e) world.remove(e.obj); e = IT[id] = { obj: PROPS.item(K, { label: it.label, color: it.color, kind: it.kind || 'tag' }), sig }; world.add(e.obj); }
+    const o = e.obj, start = animate && it._i === S ? (before[id] || (it.from ? partTop(it.from) : null)) : null;
+    o.scale.setScalar(scale); o.position.copy(to);
+    if (start && start.distanceTo(to) > 0.05) { // 走过来
+      const pts = [start, ...(it.via || []).map(partTop), to], path = new THREE.CurvePath();
+      for (let i = 1; i < pts.length; i++) { const mid = pts[i - 1].clone().lerp(pts[i], 0.5); mid.y = Math.max(pts[i - 1].y, pts[i].y) + 1.2 + pts[i - 1].distanceTo(pts[i]) * 0.14; path.add(new THREE.QuadraticBezierCurve3(pts[i - 1], mid, pts[i])); }
+      o.position.copy(start);
+      K.tween(560 * path.curves.length, (k) => { if (gen === applyGen) o.position.copy(path.getPoint(Math.min(1, k))); });
+    } else if (animate && it._i === S && fresh) K.tween(260, (k) => { if (gen === applyGen) o.scale.setScalar(scale * (0.4 + 0.6 * k)); }); // 原地冒出来 / 换了牌子
+  }
+}
+
 function apply(animate) {
-  const steps = lesson().steps, { pos, vis, state, legs, moves } = replay(S), gen = ++applyGen;
+  const steps = lesson().steps, { pos, vis, state, legs, moves, items, itemsWas } = replay(S), gen = ++applyGen;
   inspecting = null;
   shadowStale = true;
   if (deep) leave();
@@ -360,6 +397,8 @@ function apply(animate) {
       if (js !== q.stateJs) { q.model.set(state[p.id], animate && q.stateJs !== undefined); q.stateJs = js; }
     }
   }
+  syncItems(items, itemsWas, animate, gen);
+  $('#legend').style.visibility = threadIds.some((t) => vis['@' + t]) ? '' : 'hidden'; // 没有小人的课不摆线程的图例
   marks.clear();
   // 只画当前这一步的几跳，上一步留个淡影；更早的只留编号，不然线会叠成一团
   const now = legs.filter((g) => g.i === S), main = now.find((g) => g.main);
@@ -610,7 +649,7 @@ function layout() {
   // 而且当前这一步落脚的零件上不留旧号——同一个零件来回走十几趟时，旧号叠成一摞会盖住当前这一步
   const { legs } = !deep && !briefOn && lesson().steps.length ? replay(S) : { legs: [] };
   const now = legs.filter((g) => g.i === S), here = new Set(now.map((g) => g.land)), last = {};
-  for (const g of legs) if (g.i < S && !here.has(g.land)) last[g.land] = g;
+  for (const g of legs) if (g.i < S && g.thread && !here.has(g.land)) last[g.land] = g; // 没有小人的步不留旧编号：它只是指着一块讲，过去了就过去了
   for (const leg of [...Object.values(last), ...now]) {
     const cur = leg.i === S, end = leg.pts[leg.pts.length - 1];
     const [x, y] = toScreen(end.clone().setY(end.y + (cur ? 1.3 : 0.3)));

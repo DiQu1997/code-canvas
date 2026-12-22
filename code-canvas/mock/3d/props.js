@@ -54,10 +54,12 @@ function localOf(K, parent, a) {
 // ───────────────────────── Item ─────────────────────────
 // 在道具之间走的东西：一条请求、一个 token、一条消息。kind: 'crate' 货箱（默认）/ 'tile' 扁的小牌（放进格子里的数）。
 // 返回的就是一个 3D 对象，名字和颜色在 userData 里。
+// kind: 'tag' 名牌：一块按字数定宽的扁牌，给"8 个 token""文字"这种不止一两个字的东西用。
 export function item(K, { label, color = '#dee2e6', kind = 'crate' }) {
-  const g = new K.THREE.Group(), [w, h] = kind === 'tile' ? [0.66, 0.16] : [0.78, 0.6];
-  g.add(K.box(w, h, w, color, 0.1));
-  g.add(K.at(K.silk(String(label), w * 0.82, w * 0.82, { ink: K.inkOn(color) }), 0, h + 0.012, 0));
+  const g = new K.THREE.Group(), n = [...String(label)].reduce((a, ch) => a + (ch.charCodeAt(0) > 255 ? 1 : 0.6), 0);
+  const [w, h, d] = kind === 'tile' ? [0.66, 0.16, 0.66] : kind === 'tag' ? [Math.max(1.0, Math.min(3.6, 0.5 + 0.36 * n)), 0.22, 0.78] : [0.78, 0.6, 0.78];
+  g.add(K.box(w, h, d, color, 0.1));
+  g.add(K.at(K.silk(String(label), w * (kind === 'tag' ? 0.92 : 0.82), d * 0.82, { ink: K.inkOn(color) }), 0, h + 0.012, 0));
   g.userData = { label, color, kind, h };
   return g;
 }

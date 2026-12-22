@@ -83,7 +83,8 @@ def layered(data):
 
     layers = { snapshot: [旧课号, 步号],  always: [一直看得到的零件],  lids: [盖板零件…],  nodes: [节点…] }
     节点   = { id, parent?, lid?: 合着时代表它的盖板, part?: 代表它的零件（模块这一层）, members?: 打开后露出的零件,
-               title, intro, take?, frame?: 镜头框住哪些零件（'all' = 全景）, steps: [{ thread?, at, title, text }] }
+               title, intro, take?, frame?: 镜头框住哪些零件（'all' = 全景）, steps: [{ thread?, at, title, text, fx? }],
+               items?: 开头摆在板子上的 Item, itemScale?: Item 画多大, init?: 开头把哪些零件摆成别的状态 }
     """
     L = data["layers"]
     nodes = {n["id"]: n for n in L["nodes"]}
@@ -113,6 +114,7 @@ def layered(data):
             out |= under(k) | {nodes[k].get("lid"), nodes[k].get("part")}
         return out - {None}
 
+    threaded = any(st.get("thread") for n in L["nodes"] for st in n["steps"])  # 整棵树都不用线程：小人一个也不画
     lessons = []
     for n in L["nodes"]:  # layers.nodes 已经是先根遍历的顺序
         path = chain(n["id"])
@@ -122,12 +124,15 @@ def layered(data):
             visible |= {nodes[k]["lid"] for k in kids[i] if k not in path and nodes[k].get("lid")}
         homes = {}
         for t, th in data["threads"].items():  # 线程的家被盖住时，站到盖着它的那块盖板上
-            if th["home"] not in visible:
+            if not threaded:
+                homes[t] = None
+            elif th["home"] not in visible:
                 cover = [nodes[k]["lid"] for i in path for k in kids[i] if k not in path and th["home"] in under(k) and nodes[k].get("lid")]
                 homes[t] = cover[0] if cover else None
         lessons.append({
             "id": n["id"], "parent": n.get("parent"), "part": n.get("part"), "title": n["title"], "intro": n["intro"], "take": n.get("take"),
-            "frame": n.get("frame"), "steps": n["steps"], "state": snap,
+            "frame": n.get("frame"), "steps": n["steps"], "items": n.get("items"), "itemScale": n.get("itemScale"),
+            "state": {pid: dict(v, **(n.get("init") or {}).get(pid, {})) for pid, v in snap.items()},  # init：这一层开头把哪些零件摆成别的样子
             "absent": [i for i in all_ids if i not in visible] + ["@" + t for t, h in homes.items() if h is None],
             "homes": {t: h for t, h in homes.items() if h},
         })
@@ -172,7 +177,10 @@ def main():
                     if at not in ids:
                         sys.exit("步骤落在不存在的零件上: " + at)
             for fx in st.get("fx", []):
-                if fx[0] not in ("show", "hide", "set") or fx[1] not in ids:
+                if fx[0] == "item":  # 板子上走的 Item：它提到的零件（在哪、从哪来、途经哪）都得存在
+                    if any(x not in ids for x in [fx[2].get("at"), fx[2].get("from")] + (fx[2].get("via") or []) if x):
+                        sys.exit("步骤里的 Item 指向不存在的零件: %r" % (fx,))
+                elif fx[0] not in ("show", "hide", "set") or fx[1] not in ids:
                     sys.exit("步骤里有看不懂的改动: %r" % (fx,))
             for pid, title in st.get("cards", []):
                 model = next((p.get("model") for p in data["parts"] if p["id"] == pid), None)
