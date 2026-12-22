@@ -261,6 +261,12 @@ body.withInfo .story{left:calc(50% - 180px);width:min(700px,calc(100% - 400px))}
 .scn .track{stroke:var(--line);stroke-width:6;stroke-linecap:round}
 .scn .mk path{transition:fill .3s}.scn .mk text{font-size:11px;font-family:var(--mono)}
 .scn .cell{stroke:var(--panel);stroke-width:1;transition:fill .45s}
+.scn .cv{font-family:var(--mono);font-weight:600}.scn .cidx,.scn .ridx{font-size:11px;font-family:var(--mono);fill:var(--muted)}
+.scn .span rect{fill-opacity:.1;stroke-width:2.4}.scn .span text{font-size:11px;font-weight:600}
+.scn .num text{font-size:30px;font-family:var(--mono);font-weight:700;transition:fill .3s}.scn .num.flash text{fill:var(--hot)}
+.scn .ptr{pointer-events:none}.scn .ptr.dim{opacity:.32}.scn .ptr path{fill:none;stroke-width:2.2}
+.scn .ptr text{font-size:11px;font-family:var(--mono);paint-order:stroke;stroke:var(--bg);stroke-width:4px;stroke-linejoin:round}
+.scn .chipn text{font-size:12.5px;font-family:var(--mono);font-weight:700}
 .scn .hash{fill:none;stroke:var(--ink);stroke-width:1.2;opacity:0;pointer-events:none;transition:opacity .4s}
 .scn .wire{fill:none;stroke-width:1.8;transition:opacity .5s,stroke-width .3s}
 .scn .wire.dim{opacity:.18}.scn .wire.hot{stroke-width:3.2}
@@ -515,7 +521,7 @@ const MODCARDS={};{const tmp=E('svg',{});for(const M of MODS){if(M.ext)continue;
   for(const [m,ids] of Object.entries(MODCARDS))for(const id of ids)CARDS[id].mod=m}
 
 function makeScene(S,svg,getArea,onStep){
-const cam=E('g',{class:'cam'},svg),LG=E('g',{},cam),LW=E('g',{},cam),LE=E('g',{},cam),LWL=E('g',{},cam),LT=E('g',{},cam),LFX=E('g',{},cam);let camT={k:1,tx:0,ty:0};
+const cam=E('g',{class:'cam'},svg),LG=E('g',{},cam),LW=E('g',{},cam),LE=E('g',{},cam),LWL=E('g',{},cam),LP=E('g',{},cam),LT=E('g',{},cam),LFX=E('g',{},cam);let camT={k:1,tx:0,ty:0};
 
 
 const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -523,7 +529,7 @@ const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const lerp=(a,b,t)=>a+(b-a)*t,clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const ease=t=>t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
-const ENT={},WIRE={},ITEMD=S.items||{};
+const ENT=Object.fromEntries(S.entities.map(e=>[e.id,e])),WIRE={},ITEMD=S.items||{};
 
 const col=c=>c&&c.startsWith('c')?`var(--${c})`:(c||'var(--c6)');
 const tcol=id=>id==='other'?'var(--faint)':col((ITEMD[id]||{}).color);
@@ -532,10 +538,25 @@ const tw=s=>{let n=0;for(const ch of String(s))n+=ch.charCodeAt(0)>255?1:.6;retu
 /* ---------------- entities ---------------- */
 const TS={w:52,h:26};                                   // plain token size
 function itemSize(id){const d=ITEMD[id]||{};if(d.kind==='req')return {w:150,h:38};if(d.kind==='gray')return {w:30,h:22};return {w:Math.max(46,tw(d.label||id)*8.4+20),h:26}}
-function buildEnt(e){ENT[e.id]=e;const g=e.g=E('g',{class:'ent st-'+(e.state||'idle'),transform:`translate(${e.x},${e.y})`},e.type==='group'?LG:LE);const w=e.w,h=e.h;
-  if(e.type==='group'){E('rect',{width:w,height:h,rx:16,class:'grp'},g);E('text',{x:14,y:-7,class:'grpt'},g,e.title);return}
-  // queue / grid / bar draw their title above the shape and their caption below it: the panel wraps all three
-  const P=e.pad=(e.type==='queue'||e.type==='array'||e.type==='capacity')?{l:16,t:40,r:Math.max(16,tw(e.sub||'')*11.5-w+14),b:(e.sub?30:8)+(e.cap?8:0)}:{l:0,t:0,r:0,b:0};
+const titleAbove=e=>['queue','stack','array','capacity'].includes(e.type);
+/* array geometry: labels and lanes live inside w × h. A row gets a lane above / below its cells only if a cursor or a span ever visits it */
+const LANE=28,SPANH=15,LABH=15;
+const cellAt=(e,at)=>Array.isArray(at)?at[0]*e.cols+at[1]:at;
+const allOps=()=>[...(S.setup||[]),...S.steps.flatMap(s=>(s.beats||[]).flat())];
+function arrayGeom(e){const rowOf=at=>Math.floor(cellAt(e,at)/e.cols),side={},up=new Set(),down=new Set(),spans=new Set(),rowBy={};
+  for(const c of e.cursors||[]){side[c.id]=c.side==='b'?down:up;side[c.id].add(rowOf(c.at))}
+  for(const o of allOps())if(o.ent===e.id){if(o.op==='cursor')side[o.id].add(rowOf(o.at));if(o.op==='span'&&!o.off)spans.add(rowBy[o.id]=o.row??rowBy[o.id]??0)}
+  e.colNames=e.colLabels||(e.index?Array.from({length:e.cols},(_,i)=>i):null);
+  const left=e.rowLabels?Math.max(...e.rowLabels.map(tw))*11+10:0,top=e.colNames?LABH:0,cw=(e.w-left)/e.cols;
+  const ch=(e.h-top-LANE*(up.size+down.size)-SPANH*spans.size)/e.rowsN;let y=top;
+  e.rowBox=Array.from({length:e.rowsN},(_,i)=>{y+=up.has(i)?LANE:0;const R={y,h:ch,spanY:y+ch+(down.has(i)?LANE:0)+12};y+=ch+(down.has(i)?LANE:0)+(spans.has(i)?SPANH:0);return R});
+  e.cellBox=i=>{const row=Math.floor(i/e.cols),R=e.rowBox[row];return {x:left+(i%e.cols)*cw,y:R.y,w:cw,h:ch,top:R.y-(row===0&&top&&!up.has(0)?LABH:0),left:i%e.cols?left+(i%e.cols)*cw:0}}}   // top / left: where an arrow from above / from the left lands, clear of the column / row label
+function buildCursors(e,g){e.mk={};for(const m of e.cursors||[]){const up=m.side!=='b';const mg=E('g',{class:'mk','data-id':m.id},g);E('path',{d:up?'M0 -5l-6 -9h12z':'M0 5l-6 9h12z',fill:col(m.color)},mg);
+  const t=E('text',{y:up?-19:28,'text-anchor':'middle'},mg,'');e.mk[m.id]={g:mg,t,label:m.label,up}}}
+function buildEnt(e){const g=e.g=E('g',{class:'ent st-'+(e.state||'idle'),'data-ent':e.id,transform:`translate(${e.x},${e.y})`},e.type==='group'?LG:LE);const w=e.w,h=e.h;
+  if(e.type==='group'){e.pad={l:0,t:0,r:0,b:0};E('rect',{width:w,height:h,rx:16,class:'grp'},g);E('text',{x:14,y:-7,class:'grpt'},g,e.title);return}
+  // queue / stack / array / capacity draw their title above the shape and their caption below it: the panel wraps all three
+  const P=e.pad=titleAbove(e)?{l:16,t:40,r:Math.max(16,tw(e.sub||'')*11.5-w+14),b:(e.sub?30:8)+(e.cap?8:0)}:{l:0,t:0,r:0,b:0};
   E('rect',{x:4-P.l,y:5-P.t,width:w+P.l+P.r,height:h+P.t+P.b,rx:14,class:'shadow'},g);
   if(P.t)E('rect',{x:-P.l,y:-P.t,width:w+P.l+P.r,height:h+P.t+P.b,rx:14,class:'box'},g);
   if(e.type==='thread'||e.type==='external'){E('rect',{width:w,height:h,rx:14,class:'box','stroke-dasharray':e.type==='external'?'6 5':null},g);E('text',{x:14,y:17,class:'kind'},g,e.type==='external'?(e.kind||'external'):(e.kind||'thread'));
@@ -547,17 +568,25 @@ function buildEnt(e){ENT[e.id]=e;const g=e.g=E('g',{class:'ent st-'+(e.state||'i
     if(e.cap){E('rect',{x:10,y:h+6,width:w-20,height:4,rx:2,fill:'var(--line)'},g);e.fill=E('rect',{x:10,y:h+6,width:0,height:4,rx:2,class:'fillbar'},g)}
     if(e.sub)E('text',{x:0,y:h+(e.cap?26:18),class:'es'},g,e.sub);
     if(!v){E('path',{d:`M${w+4} ${h/2-6}l8 6l-8 6`,fill:'none',stroke:'var(--faint)','stroke-width':1.6},g);E('path',{d:`M-12 ${h/2-6}l8 6l-8 6`,fill:'none',stroke:'var(--faint)','stroke-width':1.6},g)}}
+  if(e.type==='stack'){E('text',{x:0,y:-22,class:'kind'},g,e.kind||'stack');E('text',{x:0,y:-6,class:'et'},g,e.title);e.cntT=E('text',{x:w,y:-6,'text-anchor':'end',class:'cnt'},g,'');
+    E('path',{d:`M0 0V${h-12}Q0 ${h} 12 ${h}H${w-12}Q${w} ${h} ${w} ${h-12}V0`,class:'pipe'},g);   // open at the top: the only way in and out
+    if(e.cap){E('rect',{x:10,y:h+6,width:w-20,height:4,rx:2,fill:'var(--line)'},g);e.fill=E('rect',{x:10,y:h+6,width:0,height:4,rx:2,class:'fillbar'},g)}
+    if(e.sub)E('text',{x:0,y:h+(e.cap?26:18),class:'es'},g,e.sub)}
+  if(e.type==='counter'){E('rect',{width:w,height:h,rx:14,class:'box'},g);E('text',{x:14,y:17,class:'kind'},g,e.kind||'counter');E('text',{x:14,y:36,class:'et'},g,e.title);
+    if(e.sub)E('text',{x:14,y:h-10,class:'es'},g,e.sub);const n=E('g',{class:'num'},g);e.num={g:n,v:E('text',{x:w/2,y:(36+h-(e.sub?22:0))/2+12,'text-anchor':'middle'},n,''),val:null}}
   if(e.type==='map'){E('rect',{width:w,height:h,rx:14,class:'box'},g);E('text',{x:14,y:17,class:'kind'},g,e.kind||'map');E('text',{x:14,y:36,class:'et'},g,e.title);if(e.sub)E('text',{x:14,y:52,class:'es'},g,e.sub);
-    const top=e.sub?62:48,rh=(h-top-8)/e.rows.length;e.rowY={};e.rows.forEach((r,i)=>{const y=top+i*rh;E('path',{d:`M10 ${y}H${w-10}`,class:'rowl'},g);E('text',{x:14,y:y+rh/2+4,class:'rowk'},g,r.label);e.rowY[r.id]={y:y+rh/2,x:14+tw(r.label.trimEnd())*11.6+12}})}
+    const top=e.sub?62:48,rh=(h-top-8)/e.rows.length;e.rowY={};e.rows.forEach((r,i)=>{const y=top+i*rh;E('path',{d:`M10 ${y}H${w-10}`,class:'rowl'},g);E('text',{x:14,y:y+rh/2+4,class:'rowk'},g,r.label);e.rowY[r.id]={y:y+rh/2,h:rh,x:14+tw(r.label.trimEnd())*11.6+12}})}
   if(e.type==='tree'){E('rect',{width:w,height:h,rx:14,class:'box'},g);E('text',{x:14,y:17,class:'kind'},g,e.kind||'tree');E('text',{x:14,y:36,class:'et'},g,e.title);if(e.sub)E('text',{x:14,y:52,class:'es'},g,e.sub);
     e.tE=E('path',{class:'tne'},g);e.tN=E('g',{},g);e.tn={}}
   if(e.type==='log'){E('rect',{width:w,height:h,rx:14,class:'box'},g);E('text',{x:14,y:17,class:'kind'},g,e.kind||'log');E('text',{x:14,y:36,class:'et'},g,e.title);if(e.sub)E('text',{x:14,y:52,class:'es'},g,e.sub);
-    e.ty=h/2+22;E('path',{d:`M22 ${e.ty}H${w-22}`,class:'track'},g);e.mk={};
-    (e.markers||[]).forEach((m,i)=>{const up=m.side!=='b';const mg=E('g',{class:'mk'},g);E('path',{d:up?'M0 -5l-6 -9h12z':'M0 5l-6 9h12z',fill:col(m.color)},mg);const t=E('text',{y:up?-19:28,'text-anchor':'middle',fill:col(m.color)},mg,'');e.mk[m.id]={g:mg,t,label:m.label,v:null}})}
+    e.ty=h/2+22;E('path',{d:`M22 ${e.ty}H${w-22}`,class:'track'},g);e.spG=E('g',{},g);e.sp={};buildCursors(e,g)}
   if(e.type==='array'){E('text',{x:0,y:-22,class:'kind'},g,e.kind||'array');E('text',{x:0,y:-6,class:'et'},g,e.title);e.cntT=E('text',{x:w,y:-6,'text-anchor':'end',class:'cnt'},g,'');
-    E('rect',{x:-6,y:-4,width:w+12,height:h+8,rx:8,class:'pipe'},g);const cw=w/e.cols,ch=h/e.rowsN;e.cells=[];e.hashes=[];
-    for(let i=0;i<e.cols*e.rowsN;i++){const cx=(i%e.cols)*cw,cy=Math.floor(i/e.cols)*ch;e.cells.push(E('rect',{x:cx+1,y:cy+1,width:cw-2,height:ch-2,rx:2.5,class:'cell',fill:'var(--panel2)'},g));
-      e.hashes.push(E('path',{d:`M${cx+cw*.3} ${cy+ch*.7}L${cx+cw*.7} ${cy+ch*.3}`,class:'hash',opacity:0},g))}
+    E('rect',{x:-6,y:-4,width:w+12,height:h+8,rx:8,class:'pipe'},g);arrayGeom(e);e.cells=[];e.hashes=[];
+    for(let i=0;i<e.cols*e.rowsN;i++){const b=e.cellBox(i);e.cells.push(E('rect',{x:b.x+1,y:b.y+1,width:b.w-2,height:b.h-2,rx:2.5,class:'cell','data-i':i,fill:'var(--panel2)'},g));
+      e.hashes.push(E('path',{d:`M${b.x+b.w*.3} ${b.y+b.h*.7}L${b.x+b.w*.7} ${b.y+b.h*.3}`,class:'hash',opacity:0},g))}
+    (e.colNames||[]).forEach((l,i)=>{const b=e.cellBox(i);E('text',{x:b.x+b.w/2,y:11,'text-anchor':'middle',class:'cidx',style:`font-size:${Math.min(11,(b.w-2)/tw(l))}px`},g,l)});
+    (e.rowLabels||[]).forEach((l,i)=>E('text',{x:2,y:e.rowBox[i].y+e.rowBox[i].h/2+4,class:'ridx'},g,l));
+    e.spG=E('g',{},g);e.sp={};e.vG=E('g',{},g);e.vals=[];buildCursors(e,g);
     if(e.sub)E('text',{x:0,y:h+18,class:'es'},g,e.sub)}
   if(e.type==='capacity'){E('text',{x:0,y:-22,class:'kind'},g,e.kind||'capacity');E('text',{x:0,y:-6,class:'et'},g,e.title);e.cntT=E('text',{x:w,y:-6,'text-anchor':'end',class:'cnt'},g,'');
     E('rect',{width:w,height:h,rx:6,class:'pipe'},g);e.segG=E('g',{},g);if(e.sub)E('text',{x:0,y:h+18,class:'es'},g,e.sub)}
@@ -566,6 +595,8 @@ function slotPos(loc,i,n,id,st){const [eid,slot]=loc;const e=ENT[eid];const s=it
   if(e.type==='tree'){const L=treeLayout(e,st.ent[eid].nodes),p=L[slot]||Object.values(L)[0]||{x:e.w/2,y:e.h/2,w:0,h:0};return {x:e.x+p.x+p.w/2-s.w/2+8-i*(s.w+4),y:e.y+p.y-p.h/2-3,o:1}}
   if(e.type==='queue'){if(e.dir==='v')return {x:e.x+e.w/2,y:e.y+10+s.h/2+i*(s.h+7),o:(10+(i+1)*(s.h+7)>e.h+4)?0:1};
     const x=e.x+e.w-14-s.w/2-i*(s.w+7);return {x,y:e.y+e.h/2,o:x-s.w/2<e.x+4?0:1}}
+  if(e.type==='stack'){const fit=Math.max(1,Math.floor((e.h-4)/(s.h+7))),up=i-Math.max(0,n.length-fit);   // a pile standing on the floor; too tall, and the bottom goes out of sight, never the top
+    return {x:e.x+e.w/2,y:e.y+e.h-8-s.h/2-Math.max(0,up)*(s.h+7),o:up<0?0:1}}
   if(e.type==='map'){const r=e.rowY[slot]||Object.values(e.rowY)[0];return {x:e.x+r.x+s.w/2+i*(s.w+6),y:e.y+r.y,o:1}}
   const gap=6;let tot=0;const ws=[];for(const t of n)ws.push(itemSize(t).w);tot=ws.reduce((a,b)=>a+b,0)+gap*(ws.length-1);let x=e.x+e.w/2-tot/2;for(let k=0;k<i;k++)x+=ws[k]+gap;
   return {x:x+s.w/2,y:e.y+e.h-45,o:1}}
@@ -582,9 +613,10 @@ function buildWire(w){WIRE[w.id]=w;const a=anchor(w.a),b=anchor(w.b);const d=Mat
 const wpt=(w,t)=>{const p=w.el.getPointAtLength(w.L*t);return [p.x,p.y]};
 
 /* ---------------- state ---------------- */
-// state = {loc:{'ent/slot':[itemIds]}, item:{id:{done,total,tag}}, ent:{id:{state,on,vars:{},mk:{},cells:[],hash:[],segs:[]}}, wires:{id:shown}}
-function init(){const st={loc:{},item:{},ent:{},wires:{}};for(const e of S.entities){const x=st.ent[e.id]={state:e.state||'idle',on:e.on||'',vars:{...(e.vars||{})},mk:{},segs:[]};
-    for(const m of e.markers||[])x.mk[m.id]=m.v;if(e.type==='array'){x.cells=Array(e.cols*e.rowsN).fill(null);x.hash=Array(e.cols*e.rowsN).fill(false)}
+// state = {loc:{'ent/slot':[itemIds]}, item:{id:{done,total,tag}}, ent:{id:{state,on,vars:{},cur:{k:at},spans:{id:{from,to,row,color,label}},cells:[],hash:[],vals:[],n,segs:[]}}, ptr:{id:{from,to,color,label}}, wires:{id:shown}}
+function init(){const st={loc:{},item:{},ent:{},ptr:{},wires:{}};for(const e of S.entities){const x=st.ent[e.id]={state:e.state||'idle',on:e.on||'',vars:{...(e.vars||{})},cur:{},spans:{},segs:[]};
+    for(const m of e.cursors||[])x.cur[m.id]=m.at;if(e.type==='array'){const n=e.cols*e.rowsN;x.cells=Array(n).fill(null);x.hash=Array(n).fill(false);x.vals=Array(n).fill(null)}
+    if(e.type==='counter')x.n=e.value||0;
     if(e.type==='tree')x.nodes=(e.nodes||[]).map(n=>({...n}))}
   for(const w of S.wires||[])st.wires[w.id]=!w.hidden;for(const o of S.setup||[])apply(st,o);return st}
 const key=l=>l[0]+'/'+(l[1]||'hand');
@@ -597,7 +629,14 @@ function apply(st,o){const x=o.ent&&st.ent[o.ent];
     case 'set':Object.assign(st.item[o.item],o.set);break;
     case 'state':x.state=o.s;x.on=o.on||'';break;
     case 'var':x.vars[o.k]=o.v;break;
-    case 'mark':x.mk[o.k]=o.v;break;
+    case 'cursor':x.cur[o.id]=o.at;break;
+    case 'put':x.vals[cellAt(ENT[o.ent],o.at)]={v:o.v,who:o.who};break;
+    case 'clear':x.vals[cellAt(ENT[o.ent],o.at)]=null;break;
+    case 'span':if(o.off)delete x.spans[o.id];else{const {op,ent,id,...q}=o;x.spans[id]={...x.spans[id],...q}}break;
+    case 'point':if(o.off)delete st.ptr[o.id];else{const {op,id,...q}=o;st.ptr[id]={...st.ptr[id],...q}}break;
+    case 'lookup':break;   // a walk over the picture: nothing stays behind
+    case 'count':x.n=o.set??x.n+o.by;break;
+    case 'transfer':st.ent[o.from].n-=o.n;st.ent[o.to].n+=o.n;break;
     case 'wire':st.wires[o.id]=o.show!==false;break;
     case 'segs':x.segs=o.segs;break;
     case 'batch':{let i=0;x.cells.fill(null);for(const [who,n] of o.segs)for(let k=0;k<n&&i<x.cells.length;k++)x.cells[i++]=who}break;
@@ -620,30 +659,85 @@ function itemEl(id){if(ITEM[id])return ITEM[id];const d=ITEMD[id]||{};const s=it
 function put(T){T.g.setAttribute('transform',`translate(${T.x},${T.y}) scale(${T.sc})`);T.g.setAttribute('opacity',T.o)}
 function setPg(T,done,total){T.done=done;T.total=total;T.pgT.textContent=`${Math.round(done)} / ${Math.round(total)}`;T.pgB.setAttribute('width',Math.max(0,(T.s.w-18)*clamp(done/Math.max(1,total),0,1)))}
 function targets(st){const out={};for(const k in st.loc){const [eid,slot]=k.split('/');st.loc[k].forEach((id,i)=>{out[id]=slotPos([eid,slot],i,st.loc[k],id,st)})}return out}
-function renderEnt(st,animate){for(const e of S.entities){const x=st.ent[e.id];if(e.type==='group')continue;
+function renderEnt(st,animate,jobs=[]){for(const e of S.entities){const x=st.ent[e.id];if(e.type==='group')continue;
     e.g.setAttribute('class','ent st-'+x.state+(e.g.classList.contains('dim')?' dim':''));
     if(e.chipT){const t=x.state==='run'?'● running':x.state==='blocked'?'‖ blocked'+(x.on?' on '+x.on:''):('○ '+(x.on||'idle'));e.chipT.textContent=t;const wd=tw(t)*7.2+20;e.chipR.setAttribute('x',e.w/2-wd/2);e.chipR.setAttribute('width',wd)}
-    if(e.type==='queue'){const n=(st.loc[e.id+'/hand']||[]).length;e.cntT.textContent=e.cap?`${n+(x.vars._base||0)} / ${e.cap}`:(e.count===false?'':`${n}`);if(e.fill)e.fill.setAttribute('width',Math.max(n?4:0,(e.w-20)*clamp((n+(x.vars._base||0))/(e.capShow||e.cap),0,1)))}
+    if(e.type==='queue'||e.type==='stack'){const n=(st.loc[e.id+'/hand']||[]).length;e.cntT.textContent=e.cap?`${n+(x.vars._base||0)} / ${e.cap}`:(e.count===false?'':`${n}`);if(e.fill)e.fill.setAttribute('width',Math.max(n?4:0,(e.w-20)*clamp((n+(x.vars._base||0))/(e.capShow||e.cap),0,1)))}
     // vars
     const ks=Object.keys(x.vars).filter(k=>!k.startsWith('_'));ks.forEach((k,i)=>{let v=e.varEl[k];if(!v){const vg=E('g',{class:'var'},e.varG);v=e.varEl[k]={g:vg,k:E('text',{class:'k'},vg,k),v:E('text',{class:'v'},vg,''),val:null}}
-      const by=(e.type==='queue'||e.type==='array'||e.type==='capacity')?e.h+(e.sub?46:26)+(e.cap?8:0):e.h+(e.type==='thread'?30:20);v.g.setAttribute('transform',`translate(${e.varX||4},${by+i*17})`);v.v.setAttribute('x',tw(k)*11.6+9);
+      const by=titleAbove(e)?e.h+(e.sub?46:26)+(e.cap?8:0):e.h+(e.type==='thread'?30:20);v.g.setAttribute('transform',`translate(${e.varX||4},${by+i*17})`);v.v.setAttribute('x',tw(k)*11.6+9);
       if(v.val!==x.vars[k]){roll(v,v.val,x.vars[k],animate);v.val=x.vars[k]}});
     for(const k in e.varEl)if(!(k in x.vars)){e.varEl[k].g.remove();delete e.varEl[k]}
     if(e.type==='tree')renderTree(e,x,animate);
-    if(e.type==='log')for(const m of e.markers){const M=e.mk[m.id];const v=x.mk[m.id];if(M.v===null||!animate){M.v=v;placeMk(e,M)}else if(M.v!==v)tween(700,t=>{M.cur=lerp(M.from,v,ease(t));placeMk(e,M,M.cur)},()=>{M.v=v},M.from=M.v)}
-    if(e.type==='array'){let d=0,used=0;x.cells.forEach((who,i)=>{const f=who?`color-mix(in srgb,${tcol(who)} 62%,var(--panel))`:'var(--panel2)';const c=e.cells[i];if(c.dataset.f!==f){c.style.transitionDelay=animate?(d++*18)+'ms':'0ms';c.setAttribute('fill',f);c.dataset.f=f}
-        e.hashes[i].style.opacity=x.hash[i]?.6:0;if(who)used++});e.cntT.textContent=e.count===false?'':`空闲 ${x.cells.length-used} 格`}
+    if(e.mk)renderCursors(e,x,animate,jobs);
+    if(e.sp)renderSpans(e,x,animate,jobs);
+    if(e.type==='counter'&&e.num.val!==x.n){const f=n=>n+(e.unit?' '+e.unit:'');e.num.v.style.fontSize=Math.min(30,(e.w-24)/tw(f(x.n)))+'px';jobs.push(roll(e.num,e.num.val===null?null:f(e.num.val),f(x.n),animate));e.num.val=x.n}
+    if(e.type==='array'){let d=0,used=0;x.cells.forEach((owner,i)=>{const val=x.vals[i],who=(val&&val.who)||owner;const f=who?`color-mix(in srgb,${tcol(who)} ${val?34:62}%,var(--panel))`:'var(--panel2)';const c=e.cells[i];if(c.dataset.f!==f){c.style.transitionDelay=animate?(d++*18)+'ms':'0ms';c.setAttribute('fill',f);c.dataset.f=f}
+        e.hashes[i].style.opacity=x.hash[i]?.6:0;if(owner)used++;renderVal(e,i,val,animate)});e.cntT.textContent=e.count===false?'':`空闲 ${x.cells.length-used} 格`}
     if(e.type==='capacity'){const tot=e.total;let acc=0;const els=[...e.segG.children];x.segs.forEach(([who,n],i)=>{let r=els[i];if(!r)r=E('rect',{y:2,height:e.h-4,rx:4,x:0,width:0,style:'transition:all .6s'},e.segG);
         r.setAttribute('fill',`color-mix(in srgb,${tcol(who)} 62%,var(--panel))`);r.setAttribute('x',2+(e.w-4)*acc/tot);r.setAttribute('width',Math.max(n?3:0,(e.w-4)*n/tot));acc+=n});els.forEach((r,i)=>r.style.opacity=i<x.segs.length?1:0);e.cntT.textContent=`剩 ${tot-acc} / ${tot}`}}
-  for(const w of S.wires||[]){const on=st.wires[w.id];w.el.classList.toggle('hid',!on);if(w.lab)w.lab.classList.toggle('hid',!on)}}
-function placeMk(e,M,v){v=v??M.v;const x=22+(e.w-44)*clamp((v-e.range[0])/(e.range[1]-e.range[0]),0,1);M.g.setAttribute('transform',`translate(${x},${e.ty})`);M.t.textContent=`${M.label} ${Math.round(v)}`}
+  for(const w of S.wires||[]){const on=st.wires[w.id];w.el.classList.toggle('hid',!on);if(w.lab)w.lab.classList.toggle('hid',!on)}
+  renderPtrs(st,animate,jobs)}
+/* cursors, spans and values: marks on an array or a log */
+const axisX=(e,v)=>22+(e.w-44)*(v-e.range[0])/(e.range[1]-e.range[0]);
+function renderCursors(e,x,animate,jobs){for(const k in e.mk){const M=e.mk[k],at=x.cur[k];let to;
+    if(e.type==='log')to=[axisX(e,at),e.ty,at];else{const b=e.cellBox(cellAt(e,at));to=[b.x+b.w/2,M.up?b.y+3:b.y+b.h-3,0]}
+    const draw=p=>{M.p=p;M.g.setAttribute('transform',`translate(${p[0]},${p[1]})`);M.t.textContent=e.type==='log'?`${M.label} ${Math.round(p[2])}`:M.label};
+    const from=M.p;if(!animate||!from)draw(to);else if(String(from)!==String(to))jobs.push(tween(700,t=>draw(from.map((v,i)=>lerp(v,to[i],ease(t))))))}}
+function spanBox(e,s){if(e.type==='log'){const a=axisX(e,s.from);return [a,e.ty-7,axisX(e,s.to)-a,14,e.ty+((e.cursors||[]).some(c=>c.side==='b')?43:22)]}
+  const r=(s.row||0)*e.cols,a=e.cellBox(r+s.from),b=e.cellBox(r+s.to);return [a.x,a.y,b.x+b.w-a.x,a.h,e.rowBox[s.row||0].spanY]}
+function renderSpans(e,x,animate,jobs){if(!animate){e.spG.innerHTML='';e.sp={}}
+  for(const id in e.sp)if(!(id in x.spans)){const g=e.sp[id].g;delete e.sp[id];jobs.push(tween(400,t=>g.setAttribute('opacity',1-t),()=>g.remove()))}
+  for(const id in x.spans){const s=x.spans[id],to=spanBox(e,s),c=col(s.color);let P=e.sp[id];
+    if(!P){const g=E('g',{class:'span','data-id':id},e.spG);P=e.sp[id]={g,r:E('rect',{rx:5},g),t:E('text',{'text-anchor':'middle'},g,''),p:animate?[to[0],to[1],0,to[3],to[4]]:null}}   // a new span opens from its first cell
+    P.r.style.fill=P.r.style.stroke=c;P.t.textContent=s.label||'';
+    const draw=p=>{P.p=p;['x','y','width','height'].forEach((k,i)=>P.r.setAttribute(k,p[i]));P.t.setAttribute('x',p[0]+p[2]/2);P.t.setAttribute('y',p[4])};
+    const from=P.p;if(!from)draw(to);else if(String(from)!==String(to))jobs.push(tween(650,t=>draw(from.map((v,i)=>lerp(v,to[i],ease(t))))))}}
+function renderVal(e,i,val,animate){let t=e.vals[i];if(!t&&!val)return;const b=e.cellBox(i),v=val?String(val.v):'';if(!t)t=e.vals[i]=E('text',{x:b.x+b.w/2,'text-anchor':'middle',class:'cv','data-i':i},e.vG,'');
+  if(t.textContent===v)return;const fs=Math.min(15,(b.h-2)*.66,(b.w-5)/Math.max(.6,tw(v)));t.textContent=v;t.style.fontSize=fs+'px';t.setAttribute('y',b.y+b.h/2+fs*.36);
+  if(animate)glow({...b,x:b.x+e.x,y:b.y+e.y})}
+/* pointers: an arrow between two places. A place (REF) is [array, cell], [map, row], [tree, node] or [entity] */
+const PTR={};
+const refKey=([id,at])=>id+'/'+(at===undefined?'':ENT[id].type==='array'?cellAt(ENT[id],at):at);
+function refBox([id,at],st){const e=ENT[id];let b;
+  if(at===undefined)b={x:-e.pad.l,y:-e.pad.t,w:e.w+e.pad.l+e.pad.r,h:e.h+e.pad.t+e.pad.b};
+  else if(e.type==='array')b=e.cellBox(cellAt(e,at));
+  else if(e.type==='map'){const r=e.rowY[at];b={x:8,y:r.y-r.h/2,w:e.w-16,h:r.h}}
+  else{const n=treeLayout(e,st.ent[id].nodes)[at];b={x:n.x-n.w/2,y:n.y-n.h/2,w:n.w,h:n.h}}
+  return {...b,x:e.x+b.x,y:e.y+b.y,top:e.y+(b.top??b.y),left:e.x+(b.left??b.x)}}
+const mid=b=>[b.x+b.w/2,b.y+b.h/2];
+function ptrGeom(p,st){const A=refBox(p.from,st),B=refBox(p.to,st),a=mid(A),b=mid(B);
+  // cells are left through the top or bottom (their neighbours sit left and right), map rows through the sides; anything else by where the other end is
+  const end=([id,at],R,from,to)=>{const e=ENT[id],dx=to[0]-from[0],dy=to[1]-from[1];
+    const side=at!==undefined&&e.type==='map'?true:at!==undefined&&e.type==='array'?e.cols===1:Math.abs(dx)*(A.h+B.h)>Math.abs(dy)*(A.w+B.w);
+    return side?(dx<0?[R.left,from[1],-1,0]:[R.x+R.w,from[1],1,0]):(dy<0?[from[0],R.top,0,-1]:[from[0],R.y+R.h,0,1])};
+  const s=end(p.from,A,a,b),t=end(p.to,B,b,a),d=clamp(Math.hypot(t[0]-s[0],t[1]-s[1])*.4,24,120);
+  return [s[0],s[1],s[0]+s[2]*d,s[1]+s[3]*d,t[0]+t[2]*d,t[1]+t[3]*d,t[0],t[1]]}
+function ptrHead(color){const id='ph-'+(color||'c6');if(!svg.querySelector('#'+id)){const m=E('marker',{id,viewBox:'0 0 10 10',refX:9,refY:5,markerWidth:5.5,markerHeight:5.5,orient:'auto'},svg.querySelector('defs')||E('defs',{},svg));E('path',{d:'M0 0L10 5L0 10z',fill:col(color)},m)}return `url(#${id})`}
+function renderPtrs(st,animate,jobs){if(!animate){LP.innerHTML='';for(const id in PTR)delete PTR[id]}
+  const f=si<0?null:STEPS[si].focus;
+  for(const id in PTR)if(!(id in st.ptr)){const g=PTR[id].g;delete PTR[id];jobs.push(tween(400,t=>g.setAttribute('opacity',1-t),()=>g.remove()))}
+  for(const id in st.ptr){const p=st.ptr[id],to=ptrGeom(p,st);let P=PTR[id];
+    if(!P){const g=E('g',{'data-id':id},LP);P=PTR[id]={g,el:E('path',{},g),t:E('text',{'text-anchor':'middle'},g,''),p:animate?[0,1,2,3].flatMap(()=>to.slice(0,2)):null}}   // a new pointer grows out of where it starts
+    P.g.setAttribute('class','ptr'+(f&&!(f.includes(p.from[0])&&f.includes(p.to[0]))?' dim':''));P.el.style.stroke=col(p.color);P.el.setAttribute('marker-end',ptrHead(p.color));P.t.textContent=p.label||'';
+    const draw=q=>{P.p=q;P.el.setAttribute('d',`M${q[0]} ${q[1]}C${q.slice(2)}`);P.t.setAttribute('x',(q[0]+3*q[2]+3*q[4]+q[6])/8);P.t.setAttribute('y',(q[1]+3*q[3]+3*q[5]+q[7])/8+4)};
+    const from=P.p;if(!from)draw(to);else if(String(from)!==String(to))jobs.push(tween(650,t=>draw(from.map((v,i)=>lerp(v,to[i],ease(t))))))}}
+function glow(b,c){const r=E('rect',{x:b.x+1,y:b.y+1,width:b.w-2,height:b.h-2,rx:3,style:`fill:${c?col(c):'var(--hot)'}`,'pointer-events':'none'},LFX);tween(900,t=>r.setAttribute('opacity',.6*(1-t)),()=>r.remove())}
+// one lookup: a dot visits the places in turn, along the pointer between two of them when there is one
+async function lookup(o,st,ms){const my=token,dot=E('circle',{r:6,class:'lookup',style:`fill:${col(o.color)};stroke:var(--panel);stroke-width:1.5`},LFX);let at=refBox(o.path[0],st),[x,y]=mid(at);
+  const place=()=>{dot.setAttribute('cx',x);dot.setAttribute('cy',y)};place();glow(at,o.color);
+  for(let i=1;i<o.path.length;i++){await wait(RM?0:260);if(my!==token)return;const [a,b]=[o.path[i-1],o.path[i]].map(refKey),x0=x,y0=y;at=refBox(o.path[i],st);const to=mid(at);
+    const id=Object.keys(st.ptr).find(k=>refKey(st.ptr[k].from)===a&&refKey(st.ptr[k].to)===b);
+    const pt=id?t=>{const q=PTR[id].el.getPointAtLength(PTR[id].el.getTotalLength()*t);return [q.x,q.y]}:t=>[lerp(x0,to[0],t),lerp(y0,to[1],t)];
+    await tween(ms,t=>{const e=ease(t),s=pt(0),q=pt(e);x=q[0]+(1-e)*(x0-s[0]);y=q[1]+(1-e)*(y0-s[1]);place()});if(my!==token)return;glow(at,o.color)}
+  await wait(RM?0:260);dot.remove()}
 function roll(v,a,b,animate){const el=v.v;const na=String(a??'').match(/-?\d+(\.\d+)?/g),nb=String(b).match(/-?\d+(\.\d+)?/g);const shape=s=>String(s??'').replace(/-?\d+(\.\d+)?/g,'#');
   if(animate&&a!=null){v.g.classList.add('flash');setTimeout(()=>v.g.classList.remove('flash'),1400)}
   if(!animate||a==null||!na||!nb||na.length!==nb.length||shape(a)!==shape(b)){el.textContent=b;return}
-  tween(650,t=>{let i=0;el.textContent=String(b).replace(/-?\d+(\.\d+)?/g,()=>{const x=lerp(+na[i],+nb[i],ease(t));i++;return Math.round(x)})},()=>{el.textContent=b})}
+  return tween(650,t=>{let i=0;el.textContent=String(b).replace(/-?\d+(\.\d+)?/g,()=>{const x=lerp(+na[i],+nb[i],ease(t));i++;return Math.round(x)})},()=>{el.textContent=b})}
 const anims=new Set();
-function tween(ms,f,done){if(RM||!ms){f(1);done&&done();return Promise.resolve()}return new Promise(res=>{const t0=performance.now();const a={stop:false};anims.add(a);const step=now=>{if(a.stop){anims.delete(a);return res()}const t=Math.min(1,(now-t0)/ms);f(t);if(t<1)requestAnimationFrame(step);else{anims.delete(a);done&&done();res()}};requestAnimationFrame(step)})}
-function snap(st){for(const a of anims)a.stop=true;anims.clear();LFX.innerHTML='';const tg=targets(st);for(const id in ITEM)if(!(id in tg)){ITEM[id].g.remove();delete ITEM[id]}
+function tween(ms,f,done){if(RM||!ms){f(1);done&&done();return Promise.resolve()}return new Promise(res=>{const t0=performance.now();const a={stop:false};anims.add(a);const step=now=>{if(a.stop){anims.delete(a);return res()}const t=clamp((now-t0)/ms,0,1);f(t);if(t<1)requestAnimationFrame(step);else{anims.delete(a);done&&done();res()}};requestAnimationFrame(step)})}
+function snap(st){for(const a of anims)a.stop=true;anims.clear();LFX.innerHTML='';const tg=targets(st);LT.innerHTML='';for(const id in ITEM)delete ITEM[id];   // also clears an item whose exit was cut short
   for(const id in tg){const T=itemEl(id);Object.assign(T,{x:tg[id].x,y:tg[id].y,o:tg[id].o,sc:1});put(T);const k=st.item[id]||{};if(T.pgT)setPg(T,k.done||0,k.total||1);T.tagT.textContent=k.tag||''}
   renderEnt(st,false)}
 // animate from the rendered picture to state `st`, using the beat's ops as hints (which wire a token rides, pulses…)
@@ -659,10 +753,13 @@ async function animateTo(st,ops,ms){const tg=targets(st);const jobs=[];const via
   for(const o of ops){
     if(o.op==='pulse'){const w=WIRE[o.wire];w.el.classList.add('hot');const dot=E('circle',{r:6,fill:w.color},LFX);const go=(a,b)=>tween(ms*.8,t=>{const q=wpt(w,lerp(a,b,ease(t)));dot.setAttribute('cx',q[0]);dot.setAttribute('cy',q[1])});
       jobs.push((async()=>{await go(o.rev?1:0,o.rev?0:1);if(o.back)await go(o.rev?0:1,o.rev?1:0);dot.remove();w.el.classList.remove('hot')})())}
+    if(o.op==='lookup')jobs.push(lookup(o,st,ms));
+    if(o.op==='transfer'){const [x0,y0]=mid(ENT[o.from]),[x1,y1]=mid(ENT[o.to]),s=String(o.n),wd=tw(s)*12.5+18,g=E('g',{class:'chipn'},LFX);E('rect',{x:-wd/2,y:-13,width:wd,height:26,rx:8,style:'fill:var(--panel);stroke:var(--hot);stroke-width:2'},g);E('text',{y:4.5,'text-anchor':'middle'},g,s);
+      jobs.push(tween(ms*1.25,t=>{const k=ease(t);g.setAttribute('transform',`translate(${lerp(x0,x1,k)},${lerp(y0,y1,k)})`)},()=>g.remove()))}
     if(o.op==='flash'){const e=ENT[o.ent];ring(e.x+e.w/2,e.y+e.h/2,Math.max(e.w,e.h)/2+8,o.color,e)}
     if(o.op==='wire'&&o.show!==false){const w=WIRE[o.id];w.el.style.strokeDasharray=w.L;w.el.style.strokeDashoffset=w.L;w.el.classList.remove('hid');if(w.lab)w.lab.classList.remove('hid');jobs.push(tween(ms,t=>{w.el.style.strokeDashoffset=w.L*(1-ease(t))},()=>{w.el.style.strokeDasharray='';w.el.style.strokeDashoffset=''}))}
     if(o.op==='run'){const e=ENT[o.ent];const sw=E('rect',{x:e.x,y:e.y,width:18,height:e.h,fill:'var(--ink)',opacity:.22,rx:4},LFX);jobs.push(tween(ms*1.2,t=>sw.setAttribute('x',e.x+(e.w-18)*ease(t)),()=>sw.remove()))}}
-  renderEnt(st,true);await Promise.all(jobs)}
+  renderEnt(st,true,jobs);await Promise.all(jobs)}
 function ring(x,y,r,c,e){const el=e?E('rect',{x:e.x-6,y:e.y-6,width:e.w+12,height:e.h+12,rx:16,class:'ring',stroke:c?col(c):null},LFX):E('circle',{cx:x,cy:y,r,class:'ring'},LFX);tween(900,t=>{el.setAttribute('opacity',1-t);if(!e)el.setAttribute('r',r+14*t)},()=>el.remove())}
 
 /* ---------------- tree: a data structure drawn as itself; nodes come, go, split and change while the walk runs ---------------- */
@@ -699,7 +796,7 @@ async function go(n,animate){n=clamp(n,-1,STEPS.length-1);const my=++token;const
   for(const b of STEPS[si].beats||[]){const ops=[].concat(b);for(const o of ops)apply(st,o);const ms=ops.find(o=>o.ms)?.ms||780;await animateTo(st,ops,ms);if(my!==token)return;await wait(RM?0:160);if(my!==token)return}
   busy=false}
 /* ---------------- camera ---------------- */
-function bbox(ids){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const e of S.entities){if(ids&&!ids.includes(e.id))continue;if(ids&&e.type==='group')continue;const top=(e.type==='queue'||e.type==='array'||e.type==='capacity')?46:(e.type==='group'?22:12);
+function bbox(ids){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const e of S.entities){if(ids&&!ids.includes(e.id))continue;if(ids&&e.type==='group')continue;const top=titleAbove(e)?46:(e.type==='group'?22:12);
     x0=Math.min(x0,e.x-22);y0=Math.min(y0,e.y-top);x1=Math.max(x1,e.x+e.w+22);y1=Math.max(y1,e.y+e.h+44)}return {x:x0,y:y0,w:x1-x0,h:y1-y0}}
 function frame(focus){const r0=getArea();const r={width:r0.w,height:r0.h};const all=bbox(null);let b=all;const phone=r.width<760;const narrow=phone||Math.min(r.width/all.w,r.height/all.h)<.85;   // the whole scene would be too small to read: follow the focus instead
   if(narrow&&focus&&focus.length){b=bbox(focus);const minW=Math.min(all.w,r.width/(phone?0.78:1.05));if(b.w<minW){b.x-=(minW-b.w)/2;b.w=minW}}

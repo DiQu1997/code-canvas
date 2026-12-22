@@ -10841,18 +10841,18 @@
      98,
      105
     ],
-    "markers": [
+    "cursors": [
      {
       "id": "hw",
       "label": "HW",
       "color": "c4",
-      "v": 100
+      "at": 100
      },
      {
       "id": "leo",
       "label": "LEO",
       "color": "c1",
-      "v": 100,
+      "at": 100,
       "side": "b"
      }
     ],
@@ -11340,10 +11340,10 @@
     "beats": [
      [
       {
-       "op": "mark",
+       "op": "cursor",
        "ent": "log",
-       "k": "leo",
-       "v": 103
+       "id": "leo",
+       "at": 103
       }
      ]
     ]
@@ -11739,10 +11739,10 @@
      ],
      [
       {
-       "op": "mark",
+       "op": "cursor",
        "ent": "log",
-       "k": "hw",
-       "v": 103
+       "id": "hw",
+       "at": 103
       }
      ]
     ]

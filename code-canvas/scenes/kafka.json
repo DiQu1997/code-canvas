@@ -136,18 +136,18 @@
     998,
     1007
    ],
-   "markers": [
+   "cursors": [
     {
      "id": "hw",
      "label": "HW",
      "color": "c4",
-     "v": 1000
+     "at": 1000
     },
     {
      "id": "leo",
      "label": "LEO",
      "color": "c1",
-     "v": 1000,
+     "at": 1000,
      "side": "b"
     }
    ],
@@ -536,10 +536,10 @@
       "back": true
      },
      {
-      "op": "mark",
+      "op": "cursor",
       "ent": "log",
-      "k": "leo",
-      "v": 1005
+      "id": "leo",
+      "at": 1005
      },
      {
       "op": "var",
@@ -722,10 +722,10 @@
     ],
     [
      {
-      "op": "mark",
+      "op": "cursor",
       "ent": "log",
-      "k": "hw",
-      "v": 1005
+      "id": "hw",
+      "at": 1005
      }
     ]
    ],

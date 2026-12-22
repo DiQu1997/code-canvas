@@ -36,10 +36,10 @@
 
 | 工具 | 是什么 | 操作 | 选项 | 2D | 3D |
 |---|---|---|---|---|---|
-| **Array** ● | 一排或一张带下标的格子。格子里放值，或者格子归谁（一池可复用的资源） | `put` `get` `clear`；`alloc` `free`；`grow`（装满了换一块更大的，拷过去）；`flash` | 一维 / 二维；`bits`（位图）；`mask`（盖住不算的格子）；列名（当表用） | 半 | 半 |
+| **Array** ● | 一排或一张带下标的格子。格子里放值，或者格子归谁（一池可复用的资源） | `put` `get` `clear`；`alloc` `free`；`grow`（装满了换一块更大的，拷过去）；`flash` | 一维 / 二维；`bits`（位图）；`mask`（盖住不算的格子）；列名（当表用） | 有 | 半 |
 | **Ring** | 首尾相接的一圈格子：环形缓冲、时间轮、哈希环 | `put` `get`，游标走到头**绕回**；`place`（把一个节点 / 键放到环上的某个位置） | `head` `tail` 两个游标；满 / 空怎么判 | 凑 | 无 |
 | **Queue** ● | 先进先出 | `push` `shift` | `cap`；`deque`（两头都能进出） | 有 | 有 |
-| **Stack** ● | 后进先出 | `push` `pop` | `cap` | 凑 | 有 |
+| **Stack** ● | 后进先出 | `push` `pop` | `cap` | 有 | 有 |
 | **Call stack** | 调用栈：一帧一帧摞着，每帧有自己的局部变量 | `call`（压一帧）`return`（弹一帧）`unwind`（异常一路弹到有人接） | 每帧显示哪几个变量 | 凑 | 无 |
 | **Heap** ● | 优先队列。既画成一棵树，也画成一排数组，两个视图对得上 | `push`（上浮）`pop`（下沉） | 小顶 / 大顶 | 无 | 无 |
 | **Linked list** ● | 带 next 的节点链 | `insert` `unlink` `moveToFront` | 单向 / 双向 | 无 | 无 |
@@ -57,11 +57,11 @@
 
 | 工具 | 是什么 | 挂在谁身上 | 操作 | 2D | 3D |
 |---|---|---|---|---|---|
-| **Cursor** ● | 读到哪、写到哪、执行到哪 | Array、Ring、Log、Record | `move` | 凑 | 无 |
-| **Span** ● | 一段着色的区间：借来的前缀、滑动窗口、键范围 | Array、Log、一条轴 | `set` `grow` `slide` | 无 | 无 |
-| **Pointer** ● | 这一格指向那一格 | 任意两个格子 / 节点 | `grow` `retarget` `pulse` | 凑 | 有 |
-| **Lookup** ● | 一次多级查表：沿 Pointer 一跳一跳走到底 | 几个 Array / Map / Tree | `lookup(路径)` | 无 | 无 |
-| **Counter** ● | 一个会跳的数；几个数之间挪账（总数不变）叫 Ledger | 任何东西旁边 | `inc` `dec` `transfer` `cas`（比较再换：看到的还是原来的值才改，否则重来） | 凑 | 无 |
+| **Cursor** ● | 读到哪、写到哪、执行到哪 | Array、Ring、Log、Record | `move` | 有 | 无 |
+| **Span** ● | 一段着色的区间：借来的前缀、滑动窗口、键范围 | Array、Log、一条轴 | `set` `grow` `slide` | 有 | 无 |
+| **Pointer** ● | 这一格指向那一格 | 任意两个格子 / 节点 | `grow` `retarget` `pulse` | 有 | 有 |
+| **Lookup** ● | 一次多级查表：沿 Pointer 一跳一跳走到底 | 几个 Array / Map / Tree | `lookup(路径)` | 有 | 无 |
+| **Counter** ● | 一个会跳的数；几个数之间挪账（总数不变）叫 Ledger | 任何东西旁边 | `inc` `dec` `transfer` `cas`（比较再换：看到的还是原来的值才改，否则重来） | 有（`cas` 还没有） | 无 |
 | **Version** ● | 旧的不动，另建新的，指针一换 | 任何容器 | `fork` `swap`；`chain`（一串带时间戳的旧版本） | 无 | 无 |
 
 ### 1.4 等待和同步（5）
@@ -344,6 +344,7 @@
 ## 5. 改名对照（不留旧名）
 
 已改的标 ✓（2026-12-22：渲染器、校验器、规程、三个例子、两个夹具一起改；旧名字校验时直接报错）。
+Log 上的 `markers` / `mark` 也已并进 `cursors` / `cursor` ✓（第一批工具时改的）。
 
 | 现在的名字 | 在哪 | 统一后 | 为什么 |
 |---|---|---|---|
@@ -352,7 +353,7 @@
 | `grid` ✓ | 2D 场景 | **Array**（`array`）| 同上；和结构图的排版原语 `grid` 也撞名 |
 | `bar` ✓ | 2D 场景 | **Capacity**（`capacity`）| 和 3D 同名 |
 | `ext` ✓ | 2D 场景 | **External**（`external`）| 写全 |
-| 竖着的 `queue` | 2D 场景 | **Stack** | 栈不是队列。**还没改**：这不是改名，要新做一个后进先出的实体，放到第一批新工具里做 |
+| 竖着的 `queue` ✓ | 2D 场景 | **Stack**（`stack`） | 栈不是队列。第一批工具时新做了后进先出的实体：只有顶上那个能拿走 |
 | 结构图的字段图标 | 2D 结构图 | 按第 1 节的名字 | 结构图和动画场景用同一套。**改了一部分** ✓：纯别名去掉了（`table` → `map`、`wheel` → `ring`、`bitmap` → `array`）；`pool` `set` `flag` `list` `scalar` 画的图形不同，等对应的工具做出来再并 |
 | 调研的 24 种 `pattern` | `research-spec.md` | 第 3 节机制目录的名字 | 调研标什么，画面就用什么配方。**还没改**：要连 `check_research.py` 和它的测试一起改，而且目录里的配方得先有工具可用 |
 
@@ -361,7 +362,7 @@
 39 个工具里，现在 2D 和 3D 都已是固定构件的 7 个，两边都完全没有的 14 个，其余 18 个是只有一边有、只有一半或靠凑的。做的顺序按"多少机制要靠它"排：
 
 1. **统一名字**：改 2D 的场景格式、三个例子和测试。不加新能力。
-2. **第一批（表和关系）**：Array 补全（格子里放值、行列标签）、Cursor（连同把 Log 上的 `markers` / `mark` 改叫 `cursors` / `cursor`）、Span、Pointer 连到格子、Lookup、Counter（含挪账）、Stack。
+2. **第一批（表和关系）——2D 已做完（2026-12-22），示范页 `demo/toolbox.html`，3D 还没跟进**：Array 补全（格子里放值、行列标签）、Cursor（连同把 Log 上的 `markers` / `mark` 改叫 `cursors` / `cursor`）、Span、Pointer 连到格子、Lookup、Counter（含挪账）、Stack。
    目录里约一半的配方要用到这几个。Version 原来排在这一批，挪到第二批：它要拿一个真实的例子（LevelDB 内存表冻结）来定画法，凭空定容易定歪。
 3. **第二批（等待和时间）**：Lock、Bell、Future、Channel、Timer、Timeline、Gate、Version。并发、分布式、异步这三大类靠它们。
 4. **第三批（形状特殊的容器）**：Ring、Heap、Linked list、Hash table、Skip list、Graph、Call stack、Record、Log、Tensor、Distribution、Buckets。

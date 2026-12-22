@@ -7,7 +7,7 @@
 - **每一步都从上一个画面动画过去**，并且带着这一步的代码：侧栏显示对应的伪代码和源码，可以一键放大到那几行。
 - **放大某个实体** → 进到它对应模块的内部结构图 → 函数卡 → 伪代码 / 源码。
 
-渲染器 `template/zoom.html`，构建和检查 `build_zoom.py`，截图 `zoom_shot.js`。完整例子：`scenes/kafka.json`（一个请求穿过线程和队列）、`scenes/vllm.json`（调度循环的一拍）、`scenes/radix.json`（一棵树被匹配、分裂、插入、淘汰）——**先读和你这次故事形态最接近的那个再动手**。
+渲染器 `template/zoom.html`，构建和检查 `build_zoom.py`，截图 `zoom_shot.js`。完整例子：`scenes/kafka.json`（一个请求穿过线程和队列）、`scenes/vllm.json`（调度循环的一拍）、`scenes/radix.json`（一棵树被匹配、分裂、插入、淘汰）、`scenes/toolbox.json`（一次两级查表：格子里的值、游标、区间、指针、查表、计数、栈都用到）——**先读和你这次故事形态最接近的那个再动手**。
 
 ---
 
@@ -72,16 +72,25 @@
 | `thread` | 执行者：线程 / 进程 / 主循环。底边有状态徽标（running / blocked on X / 自定义），中间一个"手里拿着什么"的槽 | `state`: `run` `blocked` `idle`；`on`: 阻塞在哪 / 空闲时在干什么 | 200 × 135 |
 | `external` | 外部角色（客户端、别的机器、内核）。虚线框，也有一个槽 | | 150 × 120 |
 | `queue` | 队列 / 列表。横向时队首在右；`"dir": "v"` 竖向时队首在上 | `cap`: 容量（显示 n / cap 和填充条），`capShow`: 填充条按多少算满；`count: false` 不显示个数 | 横 210 × 46；竖 180 × 150–190 |
+| `stack` | 后进先出：竖着摞，新来的在最上面。**只有顶上那个能 `move` 走或 `gone`**，从中间拿是 ERROR | `cap`: 容量（显示 n / cap 和填充条），`capShow`；`count: false` 不显示个数 | 120 × 118（放得下 3 个；放不下时藏起最底下的） |
 | `map` | 键 → 值的表：几行，每行一个 key，后面放 Item | `rows: [{"id": "w", "label": "orders-0"}]` | 235 × 150 |
-| `log` | 一条刻度轴上的几个游标（offset、水位） | `range: [min, max]`，`markers: [{"id","label","color","v","side":"b"}]`（`side: "b"` 画在轴下方，避免两个游标同值时重叠） | 235 × 150 |
-| `array` | 一格一格的资源：GPU 批次、块池、槽位 | `cols` `rowsN`；`count: false` 不显示空闲数 | 330 × 90–120 |
+| `log` | 一条刻度轴上的几个游标（offset、水位） | `range: [min, max]`，`cursors: [{"id","label","color","at","side"}]`（`at` 是轴上的值；`side`: `"t"` 画在轴上方（默认）/ `"b"` 下方，避免两个游标同值时重叠） | 235 × 150 |
+| `array` | 一排或一张带下标的格子。格子里可以写值（`put`），也可以表示这格归谁（`batch` / `alloc`：GPU 批次、块池、槽位），两样可以同时有 | `cols` `rowsN`；`rowLabels: [...]` 每行的名字（左边）；`colLabels: [...]` 每列的名字（上边），或 `index: true` 自动标 0、1、2…；`cursors`: 同 `log`，但 `at` 是格子（AT）；`count: false` 不显示空闲数（格子里写的是值而不是归属时写上它） | 330 × 90–120；要写值的，每格 ≥ 26 宽、≥ 24 高 |
+| `counter` | 一个会跳的数：引用计数、余额、版本号 | `value`: 初始的数（默认 0）；`unit`: 跟在数后面的单位 | 190 × 104 |
 | `tree` | 一棵树，画成树：节点自动排版，父子连线。节点可以随步骤新增、改写、换父节点（分裂）、删除 | `nodes: [{"id", "label", "parent"?, "note"?, "tag"?, "color"?}]` 开场时就有的节点（空树写 `[]`）。`label` 节点上的字（≤ 14 字）；`note` 下面一行小字；`tag` 左上角的小标签（计数、状态，如 `ref 1`）；`color` 整个节点上色 | 300–360 × 260–320（同一层最多 4 个节点、最多 4 层） |
 | `capacity` | 一条会被分段吃掉的预算 | `total` | 330 × 30 |
 | `group` | 包住几个实体的虚线框：线程池、进程边界 | | 比里面的实体每边多 20，上边多 30 |
 
-`queue` / `array` / `capacity` 的标题画在框的**上方**（占 ~34 高），`sub` 和 `vars` 画在框的**下方**——排位置时把这两条空间留出来。`thread` 的 `vars` 也在框下方。
+`queue` / `stack` / `array` / `capacity` 的标题画在框的**上方**（占 ~34 高），`sub` 和 `vars` 画在框的**下方**——排位置时把这两条空间留出来。`thread` 的 `vars` 也在框下方。
 
-Item 可以放在 `thread` `external`（槽里）、`queue`、`map`（要写行：`["purg", "w"]`）、`tree`（要写节点：`["tree", "n2"]`，贴在节点右上角——表示"谁正指着 / 锁着这个节点"）里；不能放在 `log` `array` `capacity` `group` 里。
+`array` 的行列名、游标和区间的标签都画在 `h` **以内**：列名占 15；会有游标经过的行，游标那一侧多占 28；会有区间的行，下面多占 15。
+`h` ≥ 行数 × 每行格子的高 + 这几项（格子剩不到 16 高时报 ERROR）。指针从上方落到第一行时停在列名上面；它会穿过框上方的标题，
+所以标题写短，别让指针落到标题正下方的那几格。
+
+**位置**。`AT` 是 `array` 里的一格：平铺下标（整数，行优先），或 `[行, 列]`。`REF` 是画面上任何一个位置：
+`[array, AT]`、`[map, 行id]`、`[tree, 节点id]`，或 `[任意实体]`（指整个实体）。
+
+Item 可以放在 `thread` `external`（槽里）、`queue`、`stack`、`map`（要写行：`["purg", "w"]`）、`tree`（要写节点：`["tree", "n2"]`，贴在节点右上角——表示"谁正指着 / 锁着这个节点"）里；不能放在 `log` `array` `capacity` `counter` `group` 里（要让 `array` 的一格属于某个 Item，用 `put` 的 `who` 或 `alloc`）。
 
 ### 连线
 
@@ -99,7 +108,14 @@ Item 可以放在 `thread` `external`（槽里）、`queue`、`map`（要写行�
 | `{"op":"set","item":T,"set":{"done":480,"total":1000,"tag":"PREEMPTED"}}` | `req` 类 Item 的进度和头顶的标签 |
 | `{"op":"state","ent":E,"s":"run｜blocked｜idle","on":"requestQueue"}` | 线程状态 |
 | `{"op":"var","ent":E,"k":"连接","v":"muted"}` | 实体下方的 名: 值（数字会滚动过去） |
-| `{"op":"mark","ent":E,"k":"hw","v":1005}` | `log` 的游标滑到新值 |
+| `{"op":"put","ent":E,"at":AT,"v":"18","who":T}` | 往 `array` 的一格写一个值（短文本或数字），那一格闪一下；`who` 可省，给了就按它的颜色着色（不算占用，不影响空闲数） |
+| `{"op":"clear","ent":E,"at":AT}` | 清掉一格的值（归属不动） |
+| `{"op":"cursor","ent":E,"id":"hw","at":1005}` | 游标滑到新位置：`log` 上是值，`array` 上是 AT |
+| `{"op":"span","ent":E,"id":"pre","from":0,"to":7,"color":"c2","label":"借来的"}` | 把一段（含两端）框起来，标签在下面。`array` 上是一行里的第几格，二维加 `"row": r`；`log` 上是轴上的值。同一个 `id` 再发就是改它，只写要改的字段；`"off": true` 去掉 |
+| `{"op":"point","id":"p1","from":REF,"to":REF,"color":"c3","label":"…"}` | 一根带箭头的弯线，从一个位置指向另一个。同一个 `id` 再发就是改指向，只写要改的字段；`"off": true` 去掉。两端有一个不在 `focus` 里就变淡 |
+| `{"op":"lookup","path":[REF, REF, REF],"color":"c1"}` | 一个亮点沿路径一站一站走，每站闪一下；两站之间已经有同向的指针就沿着它走。走完不留痕迹 |
+| `{"op":"count","ent":E,"by":1}` / `{"op":"count","ent":E,"set":3}` | `counter` 加减 / 直接改成 |
+| `{"op":"transfer","from":E1,"to":E2,"n":8}` | 挪账：写着 8 的小块从 E1 飞到 E2，一个减 8、一个加 8；不够减是 ERROR |
 | `{"op":"segs","ent":E,"segs":[["A",1],["B",2047]]}` | `capacity` 被谁占了多少（`[]` 清空） |
 | `{"op":"batch","ent":E,"segs":[["A",1],["B",63]]}` | `array` 从头按顺序填格子（`[]` 清空） |
 | `{"op":"alloc","ent":E,"who":"C","n":8}` | `array` 里给 who 分 n 个空格；`"hashed": true` 只取带标记的空格；`"hash": true` 分到的格子打上标记 |
@@ -126,17 +142,19 @@ Item 可以放在 `thread` `external`（槽里）、`queue`、`map`（要写行�
 | pattern | 动画场景里 | 模块结构图里（zoom-spec 的 primitive） |
 |---|---|---|
 | `tree` | `tree` 实体；`node` / `unnode` 表达插入、分裂、删除 | `flow`（它的几个操作怎么互相调用） |
-| `queue` `stack` | `queue` 实体（栈用 `"dir": "v"`） | 字段图标 `queue` / `stack` |
+| `queue` | `queue` 实体 | 字段图标 `queue` |
+| `stack` | `stack` 实体 | 字段图标 `stack` |
 | `map` | `map` 实体，一行一个 key | 字段图标 `map` |
-| `pool` `ring` | `array` 实体；`alloc` / `free` | 字段图标 `pool` / `ring` |
-| `counter` | 数值少用实体的 `vars`；是一条会被吃掉的预算用 `capacity` | 字段图标 `scalar` |
-| `log` | `log` 实体，游标用 `mark` | 字段图标 `array` |
+| `pool` `ring` | `array` 实体；`alloc` / `free`；`ring` 的读写位置用 `cursor` | 字段图标 `pool` / `ring` |
+| `counter` | `counter` 实体，`count`；几个数之间挪账用 `transfer`；是一条会被吃掉的预算用 `capacity`。顺带一提的数放在实体的 `vars` 里 | 字段图标 `scalar` |
+| `log` | `log` 实体，游标用 `cursor`，一段范围用 `span` | 字段图标 `array` |
 | `thread` `coroutine` | `thread` 实体；挂起 = `state: blocked` + `on` 写等什么 | `loop` 或 `statemachine` |
 | `loop` `pipeline` `dispatch` `statemachine` | 执行它的那个 `thread` 实体；循环走到哪一站写在 `vars` 里 | 同名的 primitive |
 | `call` | `pulse` + `back` | 边 |
 | `enqueue` | 两次 `move`：放进队列，另一个执行者取走 | 边连到字段 |
 | `callback` | `closure` 类 Item + 先隐藏的 `cb` 连线 | 虚线边 |
-| `refcount` `lock` | 挂在被计数 / 被锁的那个东西上：树节点的 `tag`，或实体的 `vars` | 字段图标 `lock` / `scalar` |
+| `refcount` | `counter` 实体，`count` 加减；计数的是树节点时用节点的 `tag` | 字段图标 `scalar` |
+| `lock` | 挂在被锁的那个东西上：树节点的 `tag`，或实体的 `vars` | 字段图标 `lock` |
 | `evict` | `unnode`（树）/ `gone`（Item）+ `free`（把格子还回 `array`） | `flow` |
 | `switch` `retry` `linked` `other` | 没有固定画法 | 没有固定画法 |
 
@@ -147,7 +165,7 @@ python3 build_zoom.py zoom.json --repo <仓库根> --out zoom.html   # scene.jso
 node zoom_shot.js zoom.html shots/                                # s-step-N.png：每一步结束时的画面，逐张看
 ```
 
-`build_zoom.py` 会重放整个场景：未知的实体 / 连线 / Item、还没 spawn 就用的 Item、实体重叠、`at` 指向不存在的卡或行，都报 ERROR。
+`build_zoom.py` 会重放整个场景：未知的实体 / 连线 / Item、还没 spawn 就用的 Item、不存在的格子 / 行 / 节点 / 游标、从栈的中间拿、不够减的 `transfer`、实体重叠、`at` 指向不存在的卡或行，都报 ERROR。
 
 看截图时查：Item 是不是停在该停的地方；连线和标签有没有压在实体上或互相重叠（调 `a` / `b` 的边和位置、`lt`、实体间距）；`vars` 有没有和下方的实体撞上；每一步点亮的实体是不是就是文字在讲的那几个；线程状态和文字是否一致（文字说"阻塞在队列上"，徽标就得是 blocked）。
 

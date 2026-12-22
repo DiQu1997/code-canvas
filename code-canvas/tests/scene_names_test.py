@@ -46,6 +46,7 @@ for old, new in (("ext", "external"), ("store", "map"), ("grid", "array")):
     case("the old entity name %r is refused" % old, lambda v, old=old, new=new: ent(v, new).update(type=old), "type must be one of")
 case("the old entity name 'bar' is refused", lambda v: ent(v, "array").update(type="bar"), "type must be one of")
 case("the old op name 'tok' is refused", lambda v: first_op(v, lambda o: o.get("op") == "set").update(op="tok"), "unknown op tok")
+case("the old op name 'mark' is refused", lambda v: first_op(v, lambda o: o.get("op") == "set").update(op="mark"), "unknown op mark")
 case("an op that names an item nobody declared", lambda v: first_op(v, lambda o: o.get("op") == "move").update(item="ghost"), "unknown item ghost")
 case("an item cannot sit in an array", lambda v: first_op(v, lambda o: o.get("op") == "move").update(to=[ent(v, "array")["id"]]), "items cannot sit in a array")
 case("a map location needs a row", lambda v: first_op(v, lambda o: o.get("op") == "move").update(to=[ent(v, "map")["id"]]), "needs a row id")

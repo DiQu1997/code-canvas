@@ -1,0 +1,1217 @@
+{
+ "meta": {
+  "mode": "zoom",
+  "title": "工具箱示范：一次两级查表",
+  "short": "两级查表",
+  "subtitle": "请求表的一格写着槽号，槽号指向 KV 池的一格。B 借用 A 的前 8 格，只新算 2 格",
+  "overview": [
+   "示意性的小例子：代码是为测试写的，不来自真实仓库。"
+  ],
+  "judgment": {
+   "scope": "工具箱第一批 7 样的示范和测试夹具",
+   "shape": "structure",
+   "protagonist": "请求 B",
+   "parts": [],
+   "cut": "没有真实仓库"
+  }
+ },
+ "modules": [
+  {
+   "id": "kv",
+   "title": "KV 请求表",
+   "kind": "component",
+   "pos": [
+    0,
+    0
+   ],
+   "span": [
+    1,
+    1
+   ],
+   "oneliner": "行和位置 → 槽号 → KV",
+   "anatomy": {
+    "primitive": "pipeline",
+    "items": [
+     {
+      "id": "s1",
+      "label": "拿 / 还一行",
+      "card": "take_row"
+     },
+     {
+      "id": "s2",
+      "label": "填一行",
+      "card": "fill_row"
+     },
+     {
+      "id": "s3",
+      "label": "查表",
+      "card": "lookup"
+     }
+    ]
+   }
+  }
+ ],
+ "channels": [],
+ "cards": [
+  {
+   "id": "take_row",
+   "title": "take_row() / give_row()",
+   "file": "kv_table.py",
+   "ranges": [
+    [
+     1,
+     6
+    ]
+   ],
+   "blocks": [
+    [
+     1,
+     2,
+     "从栈顶拿一行"
+    ],
+    [
+     5,
+     6,
+     "还回栈顶"
+    ]
+   ],
+   "code": [
+    [
+     1,
+     "def take_row(free_rows):"
+    ],
+    [
+     2,
+     "    return free_rows.pop()          # 后进先出：拿顶上那个"
+    ],
+    [
+     3,
+     ""
+    ],
+    [
+     4,
+     ""
+    ],
+    [
+     5,
+     "def give_row(free_rows, row):"
+    ],
+    [
+     6,
+     "    free_rows.append(row)"
+    ]
+   ]
+  },
+  {
+   "id": "fill_row",
+   "title": "fill_row()",
+   "file": "kv_table.py",
+   "ranges": [
+    [
+     9,
+     15
+    ]
+   ],
+   "blocks": [
+    [
+     9,
+     13,
+     "前缀：加引用，抄槽号"
+    ],
+    [
+     14,
+     15,
+     "后面：分新槽，写进表"
+    ]
+   ],
+   "code": [
+    [
+     9,
+     "def fill_row(table, row, prefix, pool, n_new):"
+    ],
+    [
+     10,
+     "    \"\"\"前面几格借用已有的槽，后面几格新分。\"\"\""
+    ],
+    [
+     11,
+     "    k = len(prefix)"
+    ],
+    [
+     12,
+     "    pool.refs[prefix] += 1          # 多一条请求在用"
+    ],
+    [
+     13,
+     "    table[row, :k] = prefix         # 只抄槽号，不抄 KV"
+    ],
+    [
+     14,
+     "    new = pool.alloc(n_new)"
+    ],
+    [
+     15,
+     "    table[row, k:k + n_new] = new"
+    ]
+   ]
+  },
+  {
+   "id": "lookup",
+   "title": "lookup()",
+   "file": "kv_table.py",
+   "ranges": [
+    [
+     18,
+     23
+    ]
+   ],
+   "blocks": [
+    [
+     18,
+     21,
+     "越界检查"
+    ],
+    [
+     22,
+     23,
+     "表 → 槽号 → KV"
+    ]
+   ],
+   "code": [
+    [
+     18,
+     "def lookup(table, kv, row, pos):"
+    ],
+    [
+     19,
+     "    \"\"\"两级查表：行和位置 → 槽号 → KV。\"\"\""
+    ],
+    [
+     20,
+     "    if pos >= table.shape[1]:"
+    ],
+    [
+     21,
+     "        raise IndexError(pos)"
+    ],
+    [
+     22,
+     "    slot = table[row, pos]"
+    ],
+    [
+     23,
+     "    return kv[slot]"
+    ]
+   ]
+  }
+ ],
+ "stories": [],
+ "scene": {
+  "title": "一次两级查表：B 的第 5 个位置在哪一格",
+  "subtitle": "请求表的一格写着槽号，槽号指向 KV 池的一格。B 借用 A 的前 8 格，只新算 2 格",
+  "intro": "左边线程处理请求；中间是请求表（每个请求一行，格子里写槽号），下面是 KV 池（24 格）。跟着请求 B 走。设定：A 还在运行，占着行 0 和槽 1–17；槽 0 留空不用；B 结束后它新算的格子直接还回，不留作缓存。",
+  "items": {
+   "B": {
+    "label": "请求 B",
+    "color": "c1"
+   },
+   "A": {
+    "label": "请求 A",
+    "color": "c2"
+   },
+   "r1": {
+    "label": "行 1",
+    "color": "c4"
+   },
+   "r2": {
+    "label": "行 2",
+    "color": "c4"
+   },
+   "r3": {
+    "label": "行 3",
+    "color": "c4"
+   }
+  },
+  "entities": [
+   {
+    "id": "client",
+    "type": "external",
+    "kind": "client",
+    "x": 20,
+    "y": 60,
+    "w": 170,
+    "h": 120,
+    "title": "客户端",
+    "sub": "发来 10 个 token"
+   },
+   {
+    "id": "sched",
+    "type": "thread",
+    "kind": "scheduler",
+    "x": 20,
+    "y": 370,
+    "w": 200,
+    "h": 135,
+    "title": "调度线程",
+    "sub": "分配行和槽，再读表",
+    "state": "idle",
+    "on": "等请求",
+    "module": "kv"
+   },
+   {
+    "id": "rows",
+    "type": "stack",
+    "x": 290,
+    "y": 100,
+    "w": 120,
+    "h": 118,
+    "title": "空闲行",
+    "sub": "后还的先用",
+    "module": "kv"
+   },
+   {
+    "id": "table",
+    "type": "array",
+    "kind": "请求表",
+    "x": 470,
+    "y": 90,
+    "w": 590,
+    "h": 212,
+    "cols": 12,
+    "rowsN": 4,
+    "index": true,
+    "count": false,
+    "rowLabels": [
+     "行 0",
+     "行 1",
+     "行 2",
+     "行 3"
+    ],
+    "title": "行 = 请求，列 = 第几个位置，格 = 槽号",
+    "cursors": [
+     {
+      "id": "rd",
+      "label": "读到",
+      "color": "c5",
+      "at": [
+       3,
+       0
+      ],
+      "side": "t"
+     }
+    ],
+    "module": "kv"
+   },
+   {
+    "id": "pool",
+    "type": "array",
+    "kind": "KV 池",
+    "x": 470,
+    "y": 440,
+    "w": 590,
+    "h": 62,
+    "cols": 24,
+    "rowsN": 1,
+    "index": true,
+    "count": false,
+    "title": "24 个槽",
+    "module": "kv"
+   },
+   {
+    "id": "free",
+    "type": "counter",
+    "x": 1120,
+    "y": 40,
+    "w": 190,
+    "h": 104,
+    "title": "空闲槽",
+    "value": 6,
+    "unit": "格"
+   },
+   {
+    "id": "own",
+    "type": "counter",
+    "x": 1120,
+    "y": 164,
+    "w": 190,
+    "h": 104,
+    "title": "B 占用",
+    "value": 0,
+    "unit": "格"
+   },
+   {
+    "id": "ref",
+    "type": "counter",
+    "x": 1120,
+    "y": 288,
+    "w": 190,
+    "h": 104,
+    "title": "槽 1–8 的引用",
+    "value": 1,
+    "sub": "几条请求在用"
+   }
+  ],
+  "wires": [
+   {
+    "id": "w_in",
+    "a": [
+     "client",
+     "b"
+    ],
+    "b": [
+     "sched",
+     "t",
+     0.42
+    ],
+    "kind": "data",
+    "label": "请求"
+   },
+   {
+    "id": "w_row",
+    "a": [
+     "rows",
+     "b"
+    ],
+    "b": [
+     "sched",
+     "r",
+     0.4
+    ],
+    "kind": "queue",
+    "label": "拿 / 还一行",
+    "lt": 0.55
+   }
+  ],
+  "setup": [
+   {
+    "op": "spawn",
+    "item": "r1",
+    "at": [
+     "rows"
+    ]
+   },
+   {
+    "op": "spawn",
+    "item": "r2",
+    "at": [
+     "rows"
+    ]
+   },
+   {
+    "op": "spawn",
+    "item": "r3",
+    "at": [
+     "rows"
+    ]
+   },
+   {
+    "op": "put",
+    "ent": "table",
+    "at": [
+     0,
+     0
+    ],
+    "v": 1,
+    "who": "A"
+   },
+   {
+    "op": "put",
+    "ent": "table",
+    "at": [
+     0,
+     1
+    ],
+    "v": 2,
+    "who": "A"
+   },
+   {
+    "op": "put",
+    "ent": "table",
+    "at": [
+     0,
+     2
+    ],
+    "v": 3,
+    "who": "A"
+   },
+   {
+    "op": "put",
+    "ent": "table",
+    "at": [
+     0,
+     3
+    ],
+    "v": 4,
+    "who": "A"
+   },
+   {
+    "op": "put",
+    "ent": "table",
+    "at": [
+     0,
+     4
+    ],
+    "v": 5,
+    "who": "A"
+   },
+   {
+    "op": "put",
+    "ent": "table",
+    "at": [
+     0,
+     5
+    ],
+    "v": 6,
+    "who": "A"
+   },
+   {
+    "op": "put",
+    "ent": "table",
+    "at": [
+     0,
+     6
+    ],
+    "v": 7,
+    "who": "A"
+   },
+   {
+    "op": "put",
+    "ent": "table",
+    "at": [
+     0,
+     7
+    ],
+    "v": 8,
+    "who": "A"
+   },
+   {
+    "op": "put",
+    "ent": "table",
+    "at": [
+     0,
+     8
+    ],
+    "v": 9,
+    "who": "A"
+   },
+   {
+    "op": "put",
+    "ent": "table",
+    "at": [
+     0,
+     9
+    ],
+    "v": 10,
+    "who": "A"
+   },
+   {
+    "op": "put",
+    "ent": "table",
+    "at": [
+     0,
+     10
+    ],
+    "v": 11,
+    "who": "A"
+   },
+   {
+    "op": "put",
+    "ent": "table",
+    "at": [
+     0,
+     11
+    ],
+    "v": 12,
+    "who": "A"
+   },
+   {
+    "op": "batch",
+    "ent": "pool",
+    "segs": [
+     [
+      "other",
+      1
+     ],
+     [
+      "A",
+      17
+     ]
+    ]
+   }
+  ],
+  "steps": [
+   {
+    "text": "请求 B 到了，提示 10 个 token。更早的请求 A 还在运行：它占着行 0 和槽 1–17（表里只画前 12 个位置）。",
+    "value": "B：10 个 token",
+    "tick": "准备",
+    "focus": [
+     "client",
+     "sched"
+    ],
+    "beats": [
+     [
+      {
+       "op": "spawn",
+       "item": "B",
+       "at": [
+        "client"
+       ]
+      }
+     ],
+     [
+      {
+       "op": "move",
+       "item": "B",
+       "to": [
+        "sched"
+       ],
+       "via": "w_in"
+      },
+      {
+       "op": "state",
+       "ent": "sched",
+       "s": "run"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "先和 A 比：B 的前 8 个 token 和 A 完全相同。它们的 KV 已经在槽 1–8 里，不用再算；B 只剩 2 个要算。",
+    "value": "相同 8 个，新算 2 个",
+    "tick": "准备",
+    "focus": [
+     "sched",
+     "table"
+    ],
+    "beats": [
+     [
+      {
+       "op": "span",
+       "ent": "table",
+       "id": "pre",
+       "row": 0,
+       "from": 0,
+       "to": 7,
+       "color": "c3",
+       "label": "和 B 相同"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "B 需要请求表里的一行。空闲行是一个栈，里面是 1、2、3，顶上是 3：B 拿到行 3。",
+    "value": "row = 3",
+    "tick": "准备",
+    "focus": [
+     "rows",
+     "sched"
+    ],
+    "at": {
+     "card": "take_row",
+     "line": 2
+    },
+    "beats": [
+     [
+      {
+       "op": "move",
+       "item": "r3",
+       "to": [
+        "sched"
+       ],
+       "via": "w_row"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "槽 1–8 现在有两条请求在用：引用从 1 加到 2。只要它不是 0，这 8 格就不能收走。",
+    "value": "引用 1 → 2",
+    "tick": "准备",
+    "focus": [
+     "pool",
+     "ref"
+    ],
+    "at": {
+     "card": "fill_row",
+     "line": 12
+    },
+    "beats": [
+     [
+      {
+       "op": "span",
+       "ent": "pool",
+       "id": "share",
+       "from": 1,
+       "to": 8,
+       "color": "c3",
+       "label": "A 和 B 共用"
+      },
+      {
+       "op": "count",
+       "ent": "ref",
+       "by": 1
+      }
+     ]
+    ]
+   },
+   {
+    "text": "把槽号 1–8 抄进行 3 的前 8 格。抄的只是 8 个数字，KV 本身没有复制。",
+    "value": "行 3 [0..7] = 1..8",
+    "tick": "填表",
+    "focus": [
+     "table",
+     "pool"
+    ],
+    "at": {
+     "card": "fill_row",
+     "line": 13
+    },
+    "beats": [
+     [
+      {
+       "op": "span",
+       "ent": "table",
+       "id": "pre",
+       "row": 3,
+       "label": "借来的"
+      }
+     ],
+     [
+      {
+       "op": "put",
+       "ent": "table",
+       "at": [
+        3,
+        0
+       ],
+       "v": 1,
+       "who": "A"
+      },
+      {
+       "op": "put",
+       "ent": "table",
+       "at": [
+        3,
+        1
+       ],
+       "v": 2,
+       "who": "A"
+      },
+      {
+       "op": "put",
+       "ent": "table",
+       "at": [
+        3,
+        2
+       ],
+       "v": 3,
+       "who": "A"
+      },
+      {
+       "op": "put",
+       "ent": "table",
+       "at": [
+        3,
+        3
+       ],
+       "v": 4,
+       "who": "A"
+      },
+      {
+       "op": "put",
+       "ent": "table",
+       "at": [
+        3,
+        4
+       ],
+       "v": 5,
+       "who": "A"
+      },
+      {
+       "op": "put",
+       "ent": "table",
+       "at": [
+        3,
+        5
+       ],
+       "v": 6,
+       "who": "A"
+      },
+      {
+       "op": "put",
+       "ent": "table",
+       "at": [
+        3,
+        6
+       ],
+       "v": 7,
+       "who": "A"
+      },
+      {
+       "op": "put",
+       "ent": "table",
+       "at": [
+        3,
+        7
+       ],
+       "v": 8,
+       "who": "A"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "剩下 2 个 token 要新的槽：从池子里分到 18、19。空闲槽 6 → 4，B 占用 0 → 2，总数不变。",
+    "value": "6 + 0 = 4 + 2",
+    "tick": "填表",
+    "focus": [
+     "pool",
+     "free",
+     "own"
+    ],
+    "at": {
+     "card": "fill_row",
+     "line": 14
+    },
+    "beats": [
+     [
+      {
+       "op": "alloc",
+       "ent": "pool",
+       "who": "B",
+       "n": 2
+      }
+     ],
+     [
+      {
+       "op": "transfer",
+       "from": "free",
+       "to": "own",
+       "n": 2
+      }
+     ]
+    ]
+   },
+   {
+    "text": "18、19 写进行 3 的第 8、9 格。B 的 10 个位置现在都有槽号：前 8 个是借来的，后 2 个是新算的。",
+    "value": "行 3 [8..9] = 18, 19",
+    "tick": "填表",
+    "focus": [
+     "table",
+     "pool"
+    ],
+    "at": {
+     "card": "fill_row",
+     "line": 15
+    },
+    "beats": [
+     [
+      {
+       "op": "put",
+       "ent": "table",
+       "at": [
+        3,
+        8
+       ],
+       "v": 18,
+       "who": "B"
+      },
+      {
+       "op": "put",
+       "ent": "table",
+       "at": [
+        3,
+        9
+       ],
+       "v": 19,
+       "who": "B"
+      }
+     ],
+     [
+      {
+       "op": "span",
+       "ent": "table",
+       "id": "new",
+       "row": 3,
+       "from": 8,
+       "to": 9,
+       "color": "c1",
+       "label": "新算的"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "开始读。游标在行 3 的第 0 格，格子里写着 1，意思是“去 KV 池的槽 1”。每读一个位置都要这样走两步：先查表，再取 KV。",
+    "value": "表[3][0] = 1",
+    "tick": "查表",
+    "focus": [
+     "table",
+     "pool"
+    ],
+    "at": {
+     "card": "lookup",
+     "line": 22
+    },
+    "beats": [
+     [
+      {
+       "op": "lookup",
+       "path": [
+        [
+         "table",
+         [
+          3,
+          0
+         ]
+        ],
+        [
+         "pool",
+         1
+        ]
+       ],
+       "color": "c5"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "读到第 5 个位置：表[行 3][5] 是 6，这个数字就是指针，指向槽 6。这一格是 A 算的，B 直接用。",
+    "value": "表[3][5] = 6 → 槽 6",
+    "tick": "查表",
+    "focus": [
+     "table",
+     "pool"
+    ],
+    "at": {
+     "card": "lookup",
+     "line": 22,
+     "line2": 23
+    },
+    "beats": [
+     [
+      {
+       "op": "cursor",
+       "ent": "table",
+       "id": "rd",
+       "at": [
+        3,
+        5
+       ]
+      },
+      {
+       "op": "point",
+       "id": "p",
+       "from": [
+        "table",
+        [
+         3,
+         5
+        ]
+       ],
+       "to": [
+        "pool",
+        6
+       ],
+       "color": "c5"
+      }
+     ],
+     [
+      {
+       "op": "lookup",
+       "path": [
+        [
+         "table",
+         [
+          3,
+          5
+         ]
+        ],
+        [
+         "pool",
+         6
+        ]
+       ],
+       "color": "c5"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "读到第 9 个位置：表[行 3][9] 是 19，槽 19 是 B 自己算的。读法和刚才一样，不用区分是借的还是自己的。",
+    "value": "表[3][9] = 19 → 槽 19",
+    "tick": "查表",
+    "focus": [
+     "table",
+     "pool"
+    ],
+    "at": {
+     "card": "lookup",
+     "line": 22,
+     "line2": 23
+    },
+    "beats": [
+     [
+      {
+       "op": "cursor",
+       "ent": "table",
+       "id": "rd",
+       "at": [
+        3,
+        9
+       ]
+      },
+      {
+       "op": "point",
+       "id": "p",
+       "from": [
+        "table",
+        [
+         3,
+         9
+        ]
+       ],
+       "to": [
+        "pool",
+        19
+       ]
+      }
+     ],
+     [
+      {
+       "op": "lookup",
+       "path": [
+        [
+         "table",
+         [
+          3,
+          9
+         ]
+        ],
+        [
+         "pool",
+         19
+        ]
+       ],
+       "color": "c5"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "B 结束。行 3 清空，两段区间和指针都撤掉；游标回到第 0 格。",
+    "value": "行 3 = 空",
+    "tick": "归还",
+    "focus": [
+     "table",
+     "pool"
+    ],
+    "beats": [
+     [
+      {
+       "op": "point",
+       "id": "p",
+       "off": true
+      }
+     ],
+     [
+      {
+       "op": "span",
+       "ent": "table",
+       "id": "pre",
+       "off": true
+      },
+      {
+       "op": "span",
+       "ent": "table",
+       "id": "new",
+       "off": true
+      },
+      {
+       "op": "cursor",
+       "ent": "table",
+       "id": "rd",
+       "at": [
+        3,
+        0
+       ]
+      },
+      {
+       "op": "clear",
+       "ent": "table",
+       "at": [
+        3,
+        0
+       ]
+      },
+      {
+       "op": "clear",
+       "ent": "table",
+       "at": [
+        3,
+        1
+       ]
+      },
+      {
+       "op": "clear",
+       "ent": "table",
+       "at": [
+        3,
+        2
+       ]
+      },
+      {
+       "op": "clear",
+       "ent": "table",
+       "at": [
+        3,
+        3
+       ]
+      },
+      {
+       "op": "clear",
+       "ent": "table",
+       "at": [
+        3,
+        4
+       ]
+      },
+      {
+       "op": "clear",
+       "ent": "table",
+       "at": [
+        3,
+        5
+       ]
+      },
+      {
+       "op": "clear",
+       "ent": "table",
+       "at": [
+        3,
+        6
+       ]
+      },
+      {
+       "op": "clear",
+       "ent": "table",
+       "at": [
+        3,
+        7
+       ]
+      },
+      {
+       "op": "clear",
+       "ent": "table",
+       "at": [
+        3,
+        8
+       ]
+      },
+      {
+       "op": "clear",
+       "ent": "table",
+       "at": [
+        3,
+        9
+       ]
+      }
+     ]
+    ]
+   },
+   {
+    "text": "槽 18、19 还回池子：B 占用 2 → 0，空闲槽 4 → 6。",
+    "value": "空闲槽 = 6",
+    "tick": "归还",
+    "focus": [
+     "pool",
+     "free",
+     "own"
+    ],
+    "beats": [
+     [
+      {
+       "op": "free",
+       "ent": "pool",
+       "who": "B"
+      },
+      {
+       "op": "transfer",
+       "from": "own",
+       "to": "free",
+       "n": 2
+      }
+     ]
+    ]
+   },
+   {
+    "text": "借来的槽 1–8 只减引用：2 → 1。A 还在用，所以这 8 格原样留着。",
+    "value": "引用 2 → 1",
+    "tick": "归还",
+    "focus": [
+     "pool",
+     "ref"
+    ],
+    "beats": [
+     [
+      {
+       "op": "count",
+       "ent": "ref",
+       "by": -1
+      },
+      {
+       "op": "span",
+       "ent": "pool",
+       "id": "share",
+       "off": true
+      }
+     ]
+    ]
+   },
+   {
+    "text": "行 3 压回空闲行的栈顶：下一个请求来了，拿到的还是行 3。结果返回客户端，B 走完了。",
+    "value": "栈顶 = 行 3",
+    "tick": "归还",
+    "focus": [
+     "rows",
+     "sched",
+     "client"
+    ],
+    "at": {
+     "card": "take_row",
+     "line": 6
+    },
+    "beats": [
+     [
+      {
+       "op": "move",
+       "item": "r3",
+       "to": [
+        "rows"
+       ],
+       "via": "w_row",
+       "rev": true
+      }
+     ],
+     [
+      {
+       "op": "move",
+       "item": "B",
+       "to": [
+        "client"
+       ],
+       "via": "w_in",
+       "rev": true
+      },
+      {
+       "op": "state",
+       "ent": "sched",
+       "s": "idle",
+       "on": "等请求"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

@@ -272,6 +272,26 @@ def validate(spec, R):
                 R.e(f"{where}: at needs card/item/module")
 
 
+def is_num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def cell_index(e, at):
+    """A cell of an array as a flat index: at is that index, or [row, col]. None when there is no such cell."""
+    cols, rows = e.get("cols") or 0, e.get("rowsN") or 0
+    if isinstance(at, list):
+        ok = len(at) == 2 and all(type(v) is int for v in at) and 0 <= at[0] < rows and 0 <= at[1] < cols
+        return at[0] * cols + at[1] if ok else None
+    return at if type(at) is int and 0 <= at < cols * rows else None
+
+
+def place_ok(e, at):
+    """A place on an array (a cell) or on a log (a value on its axis)."""
+    if e.get("type") == "array":
+        return cell_index(e, at) is not None
+    return bool(e.get("range")) and is_num(at) and e["range"][0] <= at <= e["range"][1]
+
+
 def validate_scene(spec, R):
     """动画场景：每个实体、连线、Item 都存在，整个场景重放一遍，每个操作遇到的都是它该遇到的状态。"""
     sc = spec.get("scene")
@@ -300,7 +320,7 @@ def validate_scene(spec, R):
                 if f not in ents:
                     R.e(f"scene step {i + 1}: focus on unknown entity {f}")
         # every op must refer to things that exist, in an order that makes sense (replay the scene)
-        ET = {"thread", "external", "queue", "map", "log", "array", "capacity", "group", "tree"}
+        ET = {"thread", "external", "queue", "map", "log", "array", "capacity", "group", "tree", "stack", "counter"}
         E = {e["id"]: e for e in sc.get("entities") or []}
         for e in E.values():
             if e.get("type") not in ET:
@@ -310,8 +330,20 @@ def validate_scene(spec, R):
                     R.e(f"scene entity {e['id']}: {k} missing")
             if e.get("type") == "array" and not (e.get("cols") and e.get("rowsN")):
                 R.e(f"scene entity {e['id']}: array needs cols and rowsN")
-            if e.get("type") == "log" and not (e.get("range") and e.get("markers")):
-                R.e(f"scene entity {e['id']}: log needs range and markers")
+            if e.get("type") == "log" and not (e.get("range") and e.get("cursors")):
+                R.e(f"scene entity {e['id']}: log needs range and cursors")
+            if "markers" in e:
+                R.e(f"scene entity {e['id']}: unknown field markers; a log's marks are cursors: [{{id, label, color, at, side}}]")
+            for c in e.get("cursors") or []:
+                if e.get("type") not in ("array", "log"):
+                    R.e(f"scene entity {e['id']}: only an array or a log has cursors"); break
+                if not c.get("id") or not place_ok(e, c.get("at")):
+                    R.e(f"scene entity {e['id']}: cursor {c.get('id')} needs an id and an at inside the {e['type']}, got {c.get('at')}")
+            for k, n in (("rowLabels", "rowsN"), ("colLabels", "cols")):
+                if e.get(k) and len(e[k]) != e.get(n):
+                    R.e(f"scene entity {e['id']}: {k} has {len(e[k])} labels for {e.get(n)}")
+            if e.get("type") == "counter" and not is_num(e.get("value", 0)):
+                R.e(f"scene entity {e['id']}: counter value must be a number")
             if e.get("type") == "capacity" and not e.get("total"):
                 R.e(f"scene entity {e['id']}: capacity needs total")
             if e.get("type") == "map" and not e.get("rows"):
@@ -325,14 +357,47 @@ def validate_scene(spec, R):
             for nid, par in nodes.items():
                 if par is not None and par not in nodes:
                     R.e(f"scene entity {tid}: node {nid} has unknown parent {par}")
+        # the lanes for cursors and span labels take their room out of an array's h (arrayGeom in zoom.html): cells must stay readable
+        all_ops = list(sc.get("setup") or []) + [o for st in sc.get("steps") or [] for b in st.get("beats") or [] for o in (b if isinstance(b, list) else [b])]
+        for e in E.values():
+            if e.get("type") != "array" or not (e.get("cols") and e.get("rowsN")) or not is_num(e.get("h")):
+                continue
+            side = {c.get("id"): c.get("side", "t") for c in e.get("cursors") or []}
+            at = [(c.get("id"), c.get("at")) for c in e.get("cursors") or []]
+            at += [(o.get("id"), o.get("at")) for o in all_ops if o.get("op") == "cursor" and o.get("ent") == e["id"]]
+            lanes = {(side.get(k), cell_index(e, a) // e["cols"]) for k, a in at if cell_index(e, a) is not None}
+            row, rows = {}, set()
+            for o in all_ops:
+                if o.get("op") == "span" and o.get("ent") == e["id"] and not o.get("off"):
+                    row[o.get("id")] = o.get("row", row.get(o.get("id"), 0))
+                    rows.add(row[o.get("id")])
+            left = e["h"] - (15 if e.get("colLabels") or e.get("index") else 0) - 28 * len(lanes) - 15 * len(rows)
+            if (lanes or rows) and left / e["rowsN"] < 16:
+                R.e(f"scene entity {e['id']}: h {e['h']} leaves {left / e['rowsN']:.0f} per row of cells (need 16) after {len(lanes)} cursor lanes (28 each) and {len(rows)} span labels (15 each); make it taller")
         boxes = [e for e in E.values() if e.get("type") != "group" and all(isinstance(e.get(k), (int, float)) for k in "xywh")]
         for i, p in enumerate(boxes):
             for q in boxes[i + 1:]:
                 if p["x"] < q["x"] + q["w"] and q["x"] < p["x"] + p["w"] and p["y"] < q["y"] + q["h"] and q["y"] < p["y"] + p["h"]:
                     R.e(f"scene: entities {p['id']} and {q['id']} overlap")
         W = {w["id"] for w in sc.get("wires") or []}
+        stacks = {e["id"]: [] for e in E.values() if e.get("type") == "stack"}
+        counts = {e["id"]: e.get("value", 0) for e in E.values() if e.get("type") == "counter"}
+        spans, points = {}, {}   # (entity, span id) / pointer id -> what it covers / joins right now
+
+        def ref_ok(ref):
+            """[array, cell] / [map, row] / [tree, node] / [entity]"""
+            if not (isinstance(ref, list) and ref and ref[0] in E): return False
+            e = E[ref[0]]
+            if len(ref) == 1: return True
+            if len(ref) != 2: return False
+            if e.get("type") == "array": return cell_index(e, ref[1]) is not None
+            if e.get("type") == "map": return ref[1] in [r["id"] for r in e.get("rows") or []]
+            return e.get("type") == "tree" and ref[1] in list(trees[e["id"]])
+
         items, alive = sc.get("items") or {}, set()
-        OPS = {"spawn", "move", "gone", "set", "state", "var", "mark", "wire", "segs", "batch", "alloc", "free", "hash", "pulse", "flash", "run", "node", "unnode"}
+        OPS = {"spawn", "move", "gone", "set", "state", "var", "wire", "segs", "batch", "alloc", "free", "hash", "pulse", "flash", "run", "node", "unnode",
+               "put", "clear", "cursor", "span", "point", "lookup", "count", "transfer"}
+        NEEDS = {"put": ("array",), "clear": ("array",), "cursor": ("array", "log"), "span": ("array", "log"), "count": ("counter",)}
         def chk(o, where):
             op = o.get("op")
             if op not in OPS:
@@ -342,13 +407,19 @@ def validate_scene(spec, R):
                 elif op == "spawn": alive.add(o["item"])
                 elif o["item"] not in alive: R.e(f"{where}: item {o['item']} used before spawn (or after gone)")
                 if op == "gone": alive.discard(o["item"])
-            for k in ("at", "to"):
-                if k in o:
-                    loc = o[k]
-                    if not (isinstance(loc, list) and loc and loc[0] in E): R.e(f"{where}: {k} must be [entity] or [map, row]; got {loc}")
-                    elif E[loc[0]].get("type") == "map" and (len(loc) < 2 or loc[1] not in {r["id"] for r in E[loc[0]].get("rows") or []}): R.e(f"{where}: map {loc[0]} needs a row id, got {loc}")
-                    elif E[loc[0]].get("type") == "tree" and (len(loc) < 2 or loc[1] not in trees[loc[0]]): R.e(f"{where}: tree {loc[0]} needs a node that exists at this point, got {loc}")
-                    elif E[loc[0]].get("type") in ("group", "log", "array", "capacity"): R.e(f"{where}: items cannot sit in a {E[loc[0]]['type']} ({loc[0]})")
+                for sid, pile in stacks.items():   # wherever the item was, it leaves now; a stack only gives up its top
+                    if op in ("spawn", "move", "gone") and o["item"] in pile:
+                        if pile[-1] != o["item"]: R.e(f"{where}: {o['item']} is not on top of stack {sid} (top is {pile[-1]}); only the top can leave")
+                        pile.remove(o["item"])
+            for k in ({"spawn": ["at"], "move": ["to"]}.get(op) or []):
+                loc = o.get(k)
+                if not (isinstance(loc, list) and loc and loc[0] in E): R.e(f"{where}: {k} must be [entity] or [map, row]; got {loc}")
+                elif E[loc[0]].get("type") == "map" and (len(loc) < 2 or loc[1] not in {r["id"] for r in E[loc[0]].get("rows") or []}): R.e(f"{where}: map {loc[0]} needs a row id, got {loc}")
+                elif E[loc[0]].get("type") == "tree" and (len(loc) < 2 or loc[1] not in trees[loc[0]]): R.e(f"{where}: tree {loc[0]} needs a node that exists at this point, got {loc}")
+                elif E[loc[0]].get("type") in ("group", "log", "array", "capacity", "counter"): R.e(f"{where}: items cannot sit in a {E[loc[0]]['type']} ({loc[0]})")
+                elif loc[0] in stacks:
+                    if o.get("front"): R.e(f"{where}: front does not apply to a stack ({loc[0]}); a new item always goes on top")
+                    stacks[loc[0]].append(o.get("item"))
             if "ent" in o and o["ent"] not in E: R.e(f"{where}: unknown entity {o['ent']}")
             for k in ("via", "wire"):
                 if k in o and o[k] not in W: R.e(f"{where}: unknown wire {o[k]}")
@@ -359,7 +430,10 @@ def validate_scene(spec, R):
                 elif op == "unnode":
                     if o.get("id") not in nodes: R.e(f"{where}: node {o.get('id')} is not in the tree")
                     elif o["id"] in nodes.values(): R.e(f"{where}: node {o['id']} still has children; remove or move them first")
-                    else: del nodes[o["id"]]
+                    else:
+                        del nodes[o["id"]]
+                        for pid, p in points.items():
+                            if [o["ent"], o["id"]] in (p.get("from"), p.get("to")): R.e(f"{where}: pointer {pid} still points at node {o['id']}; take it off first")
                 elif o.get("id") in nodes:   # change a node that exists
                     st_ = o.get("set")
                     if not isinstance(st_, dict): R.e(f"{where}: node {o['id']} exists; change it with \"set\": {{label / note / tag / color / parent}}")
@@ -371,7 +445,51 @@ def validate_scene(spec, R):
                     elif o.get("parent") is not None and o["parent"] not in nodes: R.e(f"{where}: node {o['id']}: unknown parent {o.get('parent')}")
                     else: nodes[o["id"]] = o.get("parent")
             if op == "state" and o.get("s") not in ("run", "blocked", "idle"): R.e(f"{where}: state s must be run / blocked / idle")
-            if op == "mark" and "ent" in o and o["ent"] in E and o.get("k") not in {m["id"] for m in E[o["ent"]].get("markers") or []}: R.e(f"{where}: unknown marker {o.get('k')}")
+            if op in NEEDS and "ent" not in o: R.e(f"{where}: {op} needs ent")
+            elif op in NEEDS and o["ent"] not in E: pass   # reported above
+            elif op in NEEDS and E[o["ent"]].get("type") not in NEEDS[op]: R.e(f"{where}: {op} needs ent to be {' or '.join(NEEDS[op])}, and {o['ent']} is a {E[o['ent']].get('type')}")
+            elif op in ("put", "clear"):
+                if not place_ok(E[o["ent"]], o.get("at")): R.e(f"{where}: {o['ent']} has no cell {o.get('at')}")
+                if op == "put" and not str(o.get("v", "")).strip(): R.e(f"{where}: put needs a value v (use clear to empty a cell)")
+                if o.get("who") and o["who"] != "other" and o["who"] not in items: R.e(f"{where}: unknown item {o['who']}")
+            elif op == "cursor":
+                if o.get("id") not in [c.get("id") for c in E[o["ent"]].get("cursors") or []]: R.e(f"{where}: unknown cursor {o.get('id')}")
+                if not place_ok(E[o["ent"]], o.get("at")): R.e(f"{where}: cursor {o.get('id')} cannot go to {o.get('at')}: outside {o['ent']}")
+            elif op == "span":
+                e, key = E[o["ent"]], (o["ent"], o.get("id"))
+                if not o.get("id"): R.e(f"{where}: span needs an id")
+                elif o.get("off"):
+                    if spans.pop(key, None) is None: R.e(f"{where}: span {o['id']} is not on {o['ent']}")
+                else:
+                    s = spans[key] = dict(spans.get(key) or {}, **o)
+                    a, b, row = s.get("from"), s.get("to"), s.get("row", 0)
+                    if not (is_num(a) and is_num(b)): R.e(f"{where}: span {o['id']} needs from and to")
+                    elif a > b: R.e(f"{where}: span {o['id']}: from {a} is after to {b}")
+                    elif not all(place_ok(e, [row, v] if e.get("type") == "array" else v) for v in (a, b)): R.e(f"{where}: span {o['id']}: {a}-{b} (row {row}) is outside {o['ent']}")
+            elif op == "point":
+                if not o.get("id"): R.e(f"{where}: point needs an id")
+                elif o.get("off"):
+                    if points.pop(o["id"], None) is None: R.e(f"{where}: pointer {o['id']} is not there")
+                else:
+                    p = points[o["id"]] = dict(points.get(o["id"]) or {}, **o)
+                    for k in ("from", "to"):
+                        if not ref_ok(p.get(k)): R.e(f"{where}: pointer {o['id']}: {k} names no cell, row, node or entity that exists at this point: {p.get(k)}")
+            elif op == "lookup":
+                if not isinstance(o.get("path"), list) or len(o["path"]) < 2: R.e(f"{where}: lookup needs a path of at least two places")
+                else:
+                    for ref in o["path"]:
+                        if not ref_ok(ref): R.e(f"{where}: lookup goes through a cell, row, node or entity that does not exist at this point: {ref}")
+            elif op == "count":
+                if ("by" in o) == ("set" in o) or not is_num(o.get("by", o.get("set"))): R.e(f"{where}: count needs a number, either by or set")
+                else: counts[o["ent"]] = o["set"] if "set" in o else counts[o["ent"]] + o["by"]
+            elif op == "transfer":
+                a, b, n = o.get("from"), o.get("to"), o.get("n")
+                if a not in counts or b not in counts: R.e(f"{where}: transfer goes from one counter to another, got {a} -> {b}")
+                elif not is_num(n) or n <= 0: R.e(f"{where}: transfer needs n > 0")
+                else:
+                    if counts[a] < n: R.e(f"{where}: transfer of {n} from {a}, which only has {counts[a]}")
+                    counts[a] -= n
+                    counts[b] += n
         for j, o in enumerate(sc.get("setup") or []):
             chk(o, f"scene setup op {j + 1}")
         steps = sc.get("steps") or []
