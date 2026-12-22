@@ -361,8 +361,9 @@
 39 个工具里，现在 2D 和 3D 都已是固定构件的 7 个，两边都完全没有的 14 个，其余 18 个是只有一边有、只有一半或靠凑的。做的顺序按"多少机制要靠它"排：
 
 1. **统一名字**：改 2D 的场景格式、三个例子和测试。不加新能力。
-2. **第一批（表和关系）**：Array 补全、Cursor、Span、Pointer 连到格子、Lookup、Counter、Version。目录里约一半的配方要用到这几个。
-3. **第二批（等待和时间）**：Lock、Bell、Future、Channel、Timer、Timeline、Gate。并发、分布式、异步这三大类靠它们。
+2. **第一批（表和关系）**：Array 补全（格子里放值、行列标签）、Cursor（连同把 Log 上的 `markers` / `mark` 改叫 `cursors` / `cursor`）、Span、Pointer 连到格子、Lookup、Counter（含挪账）、Stack。
+   目录里约一半的配方要用到这几个。Version 原来排在这一批，挪到第二批：它要拿一个真实的例子（LevelDB 内存表冻结）来定画法，凭空定容易定歪。
+3. **第二批（等待和时间）**：Lock、Bell、Future、Channel、Timer、Timeline、Gate、Version。并发、分布式、异步这三大类靠它们。
 4. **第三批（形状特殊的容器）**：Ring、Heap、Linked list、Hash table、Skip list、Graph、Call stack、Record、Log、Tensor、Distribution、Buckets。
 5. **第四批**：把 Loop / Pipeline / Dispatch / State 从静态图变成能在动画场景里走的；动词 `copy` `fanout` `borrow` `rpc` `compare`。
 6. 每一批都是 2D 先做，3D 跟进；每做完一批，把机制目录里已经"拼得出来"的配方各做一个最小的示范，确认配方是对的。
