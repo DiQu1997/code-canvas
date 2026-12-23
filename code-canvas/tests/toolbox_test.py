@@ -70,7 +70,7 @@ C = {"op": "cursor", "ent": "table", "id": "rd", "at": 5}
 case("a cursor that does not exist", then(dict(C, id="wr")), "unknown cursor wr")
 case("a cursor sent outside the array", then(dict(C, at=[4, 0])), "cursor rd cannot go to [4, 0]")
 case("a cursor that starts nowhere", lambda sc: ent(sc, "table")["cursors"][0].pop("at"), "cursor rd needs an id and an at")
-case("the old op name 'mark' is refused", then({"op": "mark", "ent": "table", "k": "rd", "v": 5}), "unknown op mark")
+case("the old cursor op 'mark' is refused (mark now belongs to graph)", then({"op": "mark", "ent": "table", "k": "rd", "v": 5}), "mark needs ent to be graph")
 case("the old field 'markers' is refused", lambda sc: ent(sc, "table").update(markers=[]), "unknown field markers")
 
 # span

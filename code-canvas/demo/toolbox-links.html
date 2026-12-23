@@ -307,6 +307,15 @@ body.withInfo .story{left:calc(50% - 180px);width:min(700px,calc(100% - 400px))}
 .scn .rseg.pad text{paint-order:stroke;stroke:var(--panel);stroke-width:4px;stroke-linejoin:round}.scn .fdl{fill:var(--muted);font-family:var(--mono)}.scn .brk{fill:none;stroke:var(--panel);stroke-width:6}.scn .brk2{fill:none;stroke:var(--muted);stroke-width:1.4}.scn .unf{stroke:var(--muted);stroke-width:1.4;stroke-dasharray:4 3;fill:none}
 .scn .frm rect{fill:var(--panel);stroke:var(--faint);stroke-width:1.3}.scn .frm.top rect{stroke:var(--hot);stroke-width:3.2;fill:color-mix(in srgb,var(--hot) 10%,var(--panel))}.scn .frm.err rect{stroke:var(--c5);stroke-width:3;fill:color-mix(in srgb,var(--c5) 16%,var(--panel))}
 .scn .frm text{font-family:var(--mono)}.scn .frm .fn{font-weight:500}.scn .frm.top .fn{font-weight:700}.scn .frm .fv{fill:var(--muted)}.scn .frm.top .fv{fill:var(--ink)}.scn .frm.flash .fv{fill:var(--hot);font-weight:700}.scn .uncaught{font-size:13px;font-weight:700;fill:var(--c5)}.scn .lostb{fill:color-mix(in srgb,var(--c5) 12%,transparent);stroke:var(--c5);stroke-width:2;stroke-dasharray:5 4}
+.scn .tcell{stroke:color-mix(in srgb,var(--h,var(--muted)) 45%,var(--line));stroke-width:1}.scn .tcell.gap{stroke-dasharray:3 3;fill:none}.scn .tval{font-family:var(--mono);font-weight:600}.scn .tdim{font-size:11px;font-weight:600;fill:var(--muted)}.scn .tshape{font-size:12px;font-family:var(--mono);font-weight:700}
+.scn .tsl path{fill:none;stroke-width:3;stroke-linejoin:round}.scn .tcap{font-size:11px;font-weight:600}.scn .ghost{fill:color-mix(in srgb,var(--hot) 32%,transparent);stroke:var(--hot);stroke-width:2.4}
+.scn .dbar rect,.scn .useg rect{stroke-width:1.6}.scn .dbar .dval{font-family:var(--mono);font-weight:700}.scn .dbar .dlab{font-weight:600}.scn .dbar.cut text,.scn .useg.cut text{fill:var(--muted);font-weight:500}.scn .dbar.cut .dval{text-decoration:line-through}.scn .dbar.got rect,.scn .useg.got rect{stroke:var(--c6)!important;stroke-width:3.6}.scn .dbar.got text{fill:var(--c6)}
+.scn .dzero{stroke:var(--muted);stroke-width:1.4}.scn .umk path{fill:var(--c5)}.scn .umk text{font-size:11px;font-family:var(--mono);font-weight:700;fill:var(--c5)}
+.scn .bruler{stroke:var(--muted);stroke-width:2.4;stroke-linecap:round}.scn .btick path{stroke:var(--muted);stroke-width:2.4;stroke-linecap:round}.scn .btick text{font-size:13px;font-family:var(--mono);font-weight:600}.scn .btick.got path{stroke:var(--c6);stroke-width:5}.scn .btick.got text{fill:var(--c6);font-weight:800;font-size:15px}
+.scn .bdrop text{font-size:11.5px;font-weight:600}.scn .bdrop .barc{fill:none;stroke-width:2.4}.scn .bdrop .bstem{stroke-width:1.4;stroke-dasharray:2 3}.scn .bdrop.no .barc{stroke-dasharray:5 4;stroke:var(--c5)}.scn .bdrop.no .bsay{fill:var(--c5)}
+.scn .gedge path{fill:none;stroke:var(--muted);stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}.scn .gedge text{font-size:11px;font-family:var(--mono);paint-order:stroke;stroke:var(--panel);stroke-width:4px;stroke-linejoin:round}.scn .gedge.been path{stroke:var(--h,var(--ink));stroke-width:2.6}.scn .gedge.loop path{stroke:var(--c5);stroke-width:3.4}
+.scn .gnode .gbox{fill:var(--panel);stroke:var(--h,var(--faint));stroke-width:1.8}.scn .gnode.been .gbox{fill:color-mix(in srgb,var(--h,var(--ink)) 34%,var(--panel));stroke-width:3}.scn .gnode.loop .gbox{stroke:var(--c5)!important;stroke-width:3.6}
+.scn .gbdg text{font-size:10.5px;font-family:var(--mono);font-weight:700}.scn .gbdg .n1{fill:var(--ink)}.scn .gbdg .n1+text{fill:var(--panel)}.scn .gbdg .n2{fill:var(--panel);stroke:var(--muted);stroke-width:1.4;stroke-dasharray:2 2}.scn .gleg{font-size:11.5px;font-weight:600}
 .scn .hash{fill:none;stroke:var(--ink);stroke-width:1.2;opacity:0;pointer-events:none;transition:opacity .4s}
 .scn .wire{fill:none;stroke-width:1.8;transition:opacity .5s,stroke-width .3s}
 .scn .wire.dim{opacity:.18}.scn .wire.hot{stroke-width:3.2}
@@ -2089,6 +2098,7 @@ function buildEnt(e){const g=e.g=E('g',{class:'ent st-'+(e.state||'idle'),'data-
 function slotPos(loc,i,n,id,st){const [eid,slot]=loc;const e=ENT[eid];const s=itemSize(id);
   if(e.type==='tree'){const L=treeLayout(e,st.ent[eid].nodes),p=L[slot]||Object.values(L)[0]||{x:e.w/2,y:e.h/2,w:0,h:0};return {x:e.x+p.x+p.w/2-s.w/2+8-i*(s.w+4),y:e.y+p.y-p.h/2-3,o:1}}
   if(e.type==='list'){const b=TOOLS.list.box(e,st.ent[eid],slot);return {x:e.x+b.x+b.w-s.w/2+8-i*(s.w+4),y:e.y+b.y-9,o:1}}
+  if(e.type==='graph'){const b=TOOLS.graph.box(e,st.ent[eid],slot);return {x:e.x+b.x+b.w-s.w/2+8-i*(s.w+4),y:e.y+b.y-3,o:1}}
   if(e.type==='queue'){if(e.dir==='v')return {x:e.x+e.w/2,y:e.y+10+s.h/2+i*(s.h+7),o:(10+(i+1)*(s.h+7)>e.h+4)?0:1};
     const x=e.x+e.w-14-s.w/2-i*(s.w+7);return {x,y:e.y+e.h/2,o:x-s.w/2<e.x+4?0:1}}
   if(e.type==='stack'){const fit=Math.max(1,Math.floor((e.h-4)/(s.h+7))),up=i-Math.max(0,n.length-fit);   // a pile standing on the floor; too tall, and the bottom goes out of sight, never the top
@@ -2116,7 +2126,9 @@ const wpt=(w,t)=>{const p=w.el.getPointAtLength(w.L*t);return [p.x,p.y]};
 // version {vs:[{id,label,note,from,s:'new'|'cur'|'old'}],pins:[{id,who}]}, a counter's last cas {ok,expect,was},
 // list {nodes:[{id,label,note,color}]}, skiplist {nodes:[{id,key,h,label}] by key,found}, heap {items:[{id,key,label}],swaps:[[i,j]]}, hashtable {buckets,entries:[{key,value,hash}] as they came,slots:null|[null|{key}],found}; found = the last search {key,path,hit},
 // ring {slots:[null|{v,who}],r,w (where the next read / write happens),len,places:[{id,at,label,kind}],found:null|{from,at,id}}, log {recs:[{id,size,label,who,segs:[[a,b]]}],pads:[[a,b]],start,end},
-// record {vals:{'field' or 'field.inner':v},open: the field that is unfolded}, callstack {frames:[{id,fn,vars}] the running one last,last: the return or throw just done {op,v,catch,gone:[ids]}}; a future is item.fut {s:'wait'|'ok'|'err',v,waiters:[who],then:[label]}
+// record {vals:{'field' or 'field.inner':v},open: the field that is unfolded}, callstack {frames:[{id,fn,vars}] the running one last,last: the return or throw just done {op,v,catch,gone:[ids]}},
+// tensor {shape:[n,..],vals:{'row,col':v} (only cells that have one),slices:{id:{dim,from,to,label,color}}}, dist {bars:[{id,label,v,cut}],prob: they are probabilities,pick:null|{id,u}}, buckets {drops:[{id,v,label,mark: the one it goes to or null,ok}]},
+// graph {nodes:[{id,label,note,tag,color}],edges:[{from,to,label}],layer:{id:n},order:null|[ids],visited:[{id,n}],marks:{id:{color,label}},found:null|{cycle:null|[ids]}}; a future is item.fut {s:'wait'|'ok'|'err',v,waiters:[who],then:[label]}
 function init(){const st={loc:{},item:{},ent:{},ptr:{},wires:{}};for(const e of S.entities){const x=st.ent[e.id]={state:e.state||'idle',on:e.on||'',vars:{...(e.vars||{})},cur:{},spans:{},segs:[]};
     for(const m of e.cursors||[])x.cur[m.id]=m.at;if(e.type==='array'){const n=e.cols*e.rowsN;x.cells=Array(n).fill(null);x.hash=Array(n).fill(false);x.vals=Array(n).fill(null)}
     if(e.type==='counter')x.n=e.value||0;
@@ -2143,8 +2155,8 @@ function apply(st,o){const x=o.ent&&st.ent[o.ent];
     case 'state':x.state=o.s;x.on=o.on||'';break;
     case 'var':x.vars[o.k]=o.v;break;
     case 'cursor':x.cur[o.id]=o.at;break;
-    case 'put':x.vals[cellAt(ENT[o.ent],o.at)]={v:o.v,who:o.who};break;
-    case 'clear':x.vals[cellAt(ENT[o.ent],o.at)]=null;break;
+    case 'put':if(ENT[o.ent].type==='tensor'){TOOLS.tensor.apply(x,o);break}x.vals[cellAt(ENT[o.ent],o.at)]={v:o.v,who:o.who};break;
+    case 'clear':if(ENT[o.ent].type==='tensor'){TOOLS.tensor.apply(x,o);break}x.vals[cellAt(ENT[o.ent],o.at)]=null;break;
     case 'span':if(o.off)delete x.spans[o.id];else{const {op,ent,id,...q}=o;x.spans[id]={...x.spans[id],...q}}break;
     case 'point':if(o.off)delete st.ptr[o.id];else{const {op,id,...q}=o;st.ptr[id]={...st.ptr[id],...q}}break;
     case 'lookup':break;   // a walk over the picture: nothing stays behind
@@ -2157,9 +2169,9 @@ function apply(st,o){const x=o.ent&&st.ent[o.ent];
       else{for(let i=0;i<x.cells.length&&n;i++)if(x.cells[i]===null&&!x.hash[i]){x.cells[i]=o.who;if(o.hash)x.hash[i]=true;n--}for(let i=x.cells.length-1;i>=0&&n;i--)if(x.cells[i]===null){x.cells[i]=o.who;x.hash[i]=!!o.hash;n--}}}break;
     case 'free':for(let i=0;i<x.cells.length;i++)if(x.cells[i]===o.who){x.cells[i]=null;if(o.dropHash)x.hash[i]=false}break;
     case 'hash':for(let i=0;i<x.cells.length;i++)if(x.cells[i]===o.who)x.hash[i]=true;break;
-    case 'node':if(ENT[o.ent].type==='list'){TOOLS.list.apply(x,o);break}{const n=x.nodes.find(q=>q.id===o.id);if(n)Object.assign(n,o.set||{});else x.nodes.push({id:o.id,parent:o.parent??null,label:o.label,note:o.note,tag:o.tag,color:o.color})}break;
-    case 'insert':case 'remove':case 'find':case 'tofront':case 'push':case 'pop':case 'rekey':case 'rehash':case 'enq':case 'deq':case 'place':case 'unplace':case 'append':case 'truncate':case 'write':case 'zoom':case 'call':case 'return':case 'local':case 'throw':TOOLS[ENT[o.ent].type].apply(x,o,ENT[o.ent]);break;
-    case 'unnode':x.nodes=x.nodes.filter(q=>q.id!==o.id);break;
+    case 'node':if(ENT[o.ent].type!=='tree'){TOOLS[ENT[o.ent].type].apply(x,o,ENT[o.ent]);break}{const n=x.nodes.find(q=>q.id===o.id);if(n)Object.assign(n,o.set||{});else x.nodes.push({id:o.id,parent:o.parent??null,label:o.label,note:o.note,tag:o.tag,color:o.color})}break;
+    case 'insert':case 'remove':case 'find':case 'tofront':case 'push':case 'pop':case 'rekey':case 'rehash':case 'enq':case 'deq':case 'place':case 'unplace':case 'append':case 'truncate':case 'write':case 'zoom':case 'call':case 'return':case 'local':case 'throw':case 'slice':case 'take':case 'split':case 'concat':case 'add':case 'matmul':case 'reshape':case 'score':case 'scale':case 'softmax':case 'cut':case 'pick':case 'land':case 'edge':case 'sort':case 'visit':case 'mark':TOOLS[ENT[o.ent].type].apply(x,o,ENT[o.ent],st);break;
+    case 'unnode':if(ENT[o.ent].type==='graph'){TOOLS.graph.apply(x,o,ENT[o.ent]);break}x.nodes=x.nodes.filter(q=>q.id!==o.id);break;
     // who gets it, who waits and who is woken follow from the state, never from the scene's author (same rules in build_zoom.py)
     case 'acquire':{const q={who:o.who,mode:o.mode};if(!x.waitq.length&&lockOpen(ENT[o.ent],x,o.mode)){x.held.push(q);wake(st,o.who)}else{x.waitq.push(q);block(st,o.who,o.ent)}}break;
     case 'release':x.held=x.held.filter(q=>q.who!==o.who);while(x.waitq.length&&lockOpen(ENT[o.ent],x,x.waitq[0].mode)){const q=x.waitq.shift();x.held.push(q);wake(st,q.who)}break;
@@ -2249,7 +2261,7 @@ function renderSpans(e,x,animate,jobs){if(!animate){e.spG.innerHTML='';e.sp={}}
 function renderVal(e,i,val,animate){let t=e.vals[i];if(!t&&!val)return;const b=e.cellBox(i),v=val?String(val.v):'';if(!t)t=e.vals[i]=E('text',{x:b.x+b.w/2,'text-anchor':'middle',class:'cv','data-i':i},e.vG,'');
   if(t.textContent===v)return;const fs=Math.min(15,(b.h-2)*.66,(b.w-5)/Math.max(.6,tw(v)));t.textContent=v;t.style.fontSize=fs+'px';t.setAttribute('y',b.y+b.h/2+fs*.36);
   if(animate)glow({...b,x:b.x+e.x,y:b.y+e.y})}
-/* pointers: an arrow between two places. A place (REF) is [array, cell], [map, row], [tree / list / skiplist / heap / hashtable / log / record / callstack, one of its elements] or [entity] */
+/* pointers: an arrow between two places. A place (REF) is [array or tensor, cell], [map, row], [tree / graph / list / skiplist / heap / hashtable / log / record / callstack, one of its elements] or [entity] */
 const PTR={};
 const refKey=([id,at])=>id+'/'+(at===undefined?'':ENT[id].type==='array'?cellAt(ENT[id],at):at);
 function refBox([id,at],st){const e=ENT[id];let b;
@@ -2320,6 +2332,7 @@ async function animateTo(st,ops,ms){const my=token,tg=targets(st);const jobs=[];
     if(o.op==='check'){const e=ENT[o.ent],r=ruleOf(o);glow({x:e.x+8,y:e.y+e.ry(e.rules.indexOf(r))-12,w:e.armX-e.armL-12,h:24},st.ent[o.ent].res[r.id].ok?'c6':'c5')}
     if(o.op==='vote'){const e=ENT[o.ent],i=st.ent[o.ent].votes.findIndex(v=>v.who===o.who);ring(e.x+e.dots[i].cx,e.y+e.dots[i].cy,e.dots[i].r+2,o.yes?'c6':'c5')}
     if(o.op==='tofront'||o.op==='insert')glow(refBox([o.ent,o.id??o.key],st));
+    if(o.op in FLIGHTS)jobs.push(...FLIGHTS[o.op](o,st).map(([a,b])=>flight(tensorBox(st,...a),tensorBox(st,...b),ms)));
     if(o.op==='cas')casNote(ENT[o.ent],st.ent[o.ent].cas);
     if(o.op==='flash'){const e=ENT[o.ent];ring(e.x+e.w/2,e.y+e.h/2,Math.max(e.w,e.h)/2+8,o.color,e)}
     if(o.op==='wire'&&o.show!==false){const w=WIRE[o.id];w.el.style.strokeDasharray=w.L;w.el.style.strokeDashoffset=w.L;w.el.classList.remove('hid');if(w.lab)w.lab.classList.remove('hid');jobs.push(tween(ms,t=>{w.el.style.strokeDashoffset=w.L*(1-ease(t))},()=>{w.el.style.strokeDasharray='';w.el.style.strokeDashoffset=''}))}
@@ -2741,6 +2754,146 @@ Object.assign(TOOLS,{
         if(f&&L&&L.v!=null){const y=e.y+frameY(e,n,n-1).y,box={x:e.x+12,y,w:e.w-24,h:FRMH};if(thrown){ring(0,0,0,'c5',box);sayAt(X,y-16,`接到 ${cut(L.v,16)}`,'c5',2600)}
           else{const g=sayAt(X,y-FRMP-10,`返回 ${cut(L.v,16)}`,'c6',900);await tween(620,t=>g.setAttribute('transform',`translate(${X},${lerp(y-FRMP-10,y+FRMH/2,ease(t))})`));if(my!==token)return;glow(box,'c6')}}
         await settle()})())}}});
+
+/* ---------------- a tensor, a distribution, a ruler with marks, a graph ---------------- */
+// The rules are in each tool's apply(); build_zoom.py (class Maths) plays the same ones: change both together
+const NEAR=1e-9;                                           // sums of probabilities this close count as equal: exp() may differ in the last digit from machine to machine
+const num3=v=>Math.abs(v)<1e-9?'0':String(+v.toPrecision(3)),pct=v=>num3(v*100)+'%';
+// tensor. A long side shows its first cells, a gap and the last one; of three dimensions the first one is the layers, drawn one behind the other
+const TOFF=12,TFOOT=14,seenOf=(n,max)=>n<=max?[...Array(n).keys()]:[...Array(max-2).keys(),null,n-1],spot=(L,i)=>L.includes(i)?L.indexOf(i):L.indexOf(null);
+const tFlat=(v,at=[])=>Array.isArray(v)?Object.assign({},...v.map((q,i)=>tFlat(q,[...at,i]))):{[at]:v},cellsOf=s=>s.reduce((a,b)=>a*b,1);
+const tMap=(vals,f)=>Object.fromEntries(Object.entries(vals).map(([k,v])=>[f(k.split(',').map(Number)),v]).filter(([k])=>k));   // f(index): where the number goes, null when it does not come along
+function tGeom(e,s){const n=s.length,L=n>2?seenOf(s[0],3):[0],R=n>1?seenOf(s[n-2],8):[0],C=seenOf(s[n-1],8),far=TOFF*(L.length-1),x0=n>1?28+6*String(s[n-2]-1).length:14,y=e.top+14+far;
+  const cw=Math.min(64,(e.w-x0-12-far)/C.length),ch=Math.min(34,(e.h-y-TFOOT-(e.cap?16:0))/R.length),x=x0+Math.max(0,(e.w-x0-12-far-cw*C.length)/2);return {n,L,R,C,far,x,y,cw,ch,w:cw*C.length,h:ch*R.length}}
+// the part of dimension d from a to b, or everything (d null), as a box in the entity. The layers behind stand further up and to the right
+function tPart(G,d,a,b){const all={x:G.x,y:G.y,w:G.w,h:G.h};if(d==null)return all;const k=d-G.n;
+  if(k===-1){const i=spot(G.C,a);return {...all,x:G.x+i*G.cw,w:(spot(G.C,b)-i+1)*G.cw}}if(k===-2){const i=spot(G.R,a);return {...all,y:G.y+i*G.ch,h:(spot(G.R,b)-i+1)*G.ch}}
+  const i=spot(G.L,a);return {...all,x:G.x+i*TOFF,y:G.y-i*TOFF}}
+function tensorBox(st,id,d,a,b){const e=ENT[id],p=tPart(tGeom(e,st.ent[id].shape),d,a,b);return {...p,x:e.x+p.x,y:e.y+p.y}}
+// which part goes where when a new tensor is made: [[tensor, dim, from, to], [the same of the other one]]
+const along=(o,st,ids,f)=>{let at=0;return ids.map(id=>{const n=st.ent[id].shape[o.dim],q=f(id,[o.ent,o.dim,at,at+n-1]);at+=n;return q})},both=o=>o.from.map(id=>[[id],[o.ent]]);
+const FLIGHTS={take:o=>[[[o.ent,o.dim,o.index,o.index],[o.into]]],split:(o,st)=>along(o,st,o.into,(id,q)=>[q,[id]]),concat:(o,st)=>along(o,st,o.from,(id,q)=>[[id],q]),add:both,matmul:both};
+function flight(a,b,ms){const r=E('rect',{rx:4,class:'ghost'},LFX),lift=Math.min(34,Math.hypot(b.x-a.x,b.y-a.y)*.14);
+  return tween(ms*1.1,t=>{const k=ease(t);for(const [n,q] of [['x','x'],['y','y'],['width','w'],['height','h']])r.setAttribute(n,lerp(a[q],b[q],k)-(q==='y'?lift*Math.sin(Math.PI*k):0));r.setAttribute('opacity',t<.8?1:5-5*t)},()=>r.remove())}
+
+// graph: depth first, from every node and along every edge as declared. back: the edges to a node still being walked; cycle: the first one met
+function graphWalk(ids,edges){const seen={},path=[],back=[];let cycle=null;const go=a=>{seen[a]=1;path.push(a);
+    for(const q of edges)if(q.from===a){if(seen[q.to]===1){back.push(q);cycle??=path.slice(path.indexOf(q.to))}else if(!seen[q.to])go(q.to)}path.pop();seen[a]=2};for(const i of ids)if(!seen[i])go(i);return {back,cycle}}
+function graphLayers(ids,edges){const {back}=graphWalk(ids,edges),fwd=edges.filter(q=>!back.includes(q)),L=Object.fromEntries(ids.map(i=>[i,0]));for(let moved=true;moved;){moved=false;for(const q of fwd)if(L[q.to]<=L[q.from]){L[q.to]=L[q.from]+1;moved=true}}return L}
+// layers side by side along u, the nodes of a layer along v in the order declared, below them a lane for every edge that passes this layer. u is x for LR and y for TB
+const GH=34,GLANE=14;
+function gGeom(e,x){const lr=(e.dir||'LR')==='LR',ids=x.nodes.map(n=>n.id),N=Math.max(0,...Object.values(x.layer))+1,backs=x.edges.filter(q=>x.layer[q.to]<=x.layer[q.from]),room=backs.length?18:0,B={},E2={};if(!ids.length)return {B,E:E2};
+  const U0=(lr?14:e.top)+room,U1=(lr?e.w-14:e.h-14)-room,V0=lr?e.top:10,V1=(lr?e.h:e.w)-8-10*backs.length,rows=Array.from({length:N},(_,k)=>[...ids.filter(i=>x.layer[i]===k),...x.edges.filter(q=>x.layer[q.from]<k&&k<x.layer[q.to])]);
+  const most=Math.max(...rows.map(r=>r.filter(q=>typeof q==='string').length)),lanes=Math.max(...rows.map(r=>r.filter(q=>typeof q!=='string').length*GLANE));
+  const nw=clamp(e.want,48,lr?(U1-U0-34*(N-1))/N:Math.min(150,(V1-V0-lanes)/most-18)),nu=lr?nw:GH,nv=lr?GH:nw,gap=N>1?Math.min(lr?110:64,(U1-U0-N*nu)/(N-1)):0,u0=(U0+U1-N*nu-(N-1)*gap)/2,at=(u,v)=>lr?[u,v]:[v,u],lane=new Map();
+  rows.forEach((r,k)=>{const n=r.filter(q=>typeof q==='string').length,gv=Math.min(34,(V1-V0-(r.length-n)*GLANE)/n-nv),tot=n*(nv+gv)+(r.length-n)*GLANE;let v=(V0+V1-tot)/2;const u=u0+k*(nu+gap);
+    for(const q of r)if(typeof q==='string'){const [X,Y]=at(u,v+gv/2);B[q]={x:X,y:Y,w:nw,h:GH,u,v:v+gv/2+nv/2};v+=nv+gv}else{lane.set(q,[...(lane.get(q)||[]),[u,v+GLANE/2],[u+nu,v+GLANE/2]]);v+=GLANE}});
+  for(const q of x.edges){const a=B[q.from],b=B[q.to],i=backs.indexOf(q),end=[b.u-2,b.v];let P;
+    if(i<0)P=[[a.u+nu,a.v],...(lane.get(q)||[]),end];else{const low=V1+6+10*i,r=a.u+nu+9+5*i%20,l=b.u-14-5*i%20;P=[[a.u+nu,a.v+6],[r,a.v+6],[r,low],[l,low],[l,b.v],end]}   // back: out, down past everything, and in again from the front
+    E2[JSON.stringify([q.from,q.to])]={q,back:i>=0,p:P.flatMap(p=>at(...p))}}
+  return {lr,B,E:E2}}
+function edgePath(p,back,lr){const Q=[];for(let i=0;i<p.length;i+=2)Q.push([p[i],p[i+1]]);let d='M'+Q[0];
+  if(back)for(let i=1;i<Q.length;i++){const [a,b,c]=[Q[i-1],Q[i],Q[i+1]];if(!c){d+='L'+b;break}const s=q=>{const L=Math.hypot(q[0]-b[0],q[1]-b[1])||1,k=Math.min(6,L/2)/L;return [b[0]+(q[0]-b[0])*k,b[1]+(q[1]-b[1])*k]};d+=`L${s(a)}Q${b} ${s(c)}`}
+  else for(let i=1;i<Q.length;i++){const a=Q[i-1],b=Q[i];if(i%2){const m=lr?(a[0]+b[0])/2:(a[1]+b[1])/2;d+=lr?`C${m} ${a[1]} ${m} ${b[1]} ${b}`:`C${a[0]} ${m} ${b[0]} ${m} ${b}`}else d+='L'+b}   // across a gap in a curve, past a layer straight along its lane
+  const [x,y]=Q[Q.length-1];return d+(lr?`M${x-7} ${y-4.5}L${x} ${y}L${x-7} ${y+4.5}`:`M${x-4.5} ${y-7}L${x} ${y}L${x+4.5} ${y-7}`)}
+
+Object.assign(TOOLS,{
+  tensor:{init:e=>({shape:[...e.shape],vals:tFlat(e.values||[]),slices:{}}),
+    apply(x,o,e,st){const d=o.dim,T=id=>st.ent[id],full=y=>Object.keys(y.vals).length===cellsOf(y.shape);
+      if(o.op==='put')x.vals[o.at]=o.v;if(o.op==='clear')delete x.vals[o.at];
+      if(o.op==='slice'){if(o.off)delete x.slices[o.id];else{const {op,ent,id,...q}=o;x.slices[id]={...x.slices[id],...q}}}
+      if(o.op==='take')T(o.into).vals=tMap(x.vals,k=>k[d]===o.index&&k.filter((_,i)=>i!==d));
+      if(o.op==='split'){let at=0;for(const y of o.into.map(T)){const n=y.shape[d],a=at;y.vals=tMap(x.vals,k=>k[d]>=a&&k[d]<a+n&&k.map((v,i)=>i===d?v-a:v));at+=n}}
+      if(o.op==='concat'){let at=0;const all={};for(const y of o.from.map(T)){const a=at;Object.assign(all,tMap(y.vals,k=>k.map((v,i)=>i===d?v+a:v)));at+=y.shape[d]}x.vals=all}
+      if(o.op==='add'||o.op==='matmul'){const [A,B]=o.from.map(T),out={};
+        if(full(A)&&full(B)){if(o.op==='add'){const wide=String(A.shape)!==String(B.shape);for(const k in A.vals)out[k]=A.vals[k]+B.vals[wide?k.split(',').pop():k]}   // one row, added to every row
+          else for(let i=0;i<A.shape[0];i++)for(let j=0;j<B.shape[1];j++){let s=0;for(let k=0;k<A.shape[1];k++)s+=A.vals[[i,k]]*B.vals[[k,j]];out[[i,j]]=s}}
+        x.vals=out}
+      if(o.op==='reshape'){const was=x.shape;x.vals=tMap(x.vals,k=>{let n=k.reduce((a,v,i)=>a*was[i]+v,0);return [...o.shape].reverse().map(m=>{const i=n%m;n=(n-i)/m;return i}).reverse()});x.shape=[...o.shape];x.slices={}}},
+    box(e,x,at){const G=tGeom(e,x.shape),n=at.length,k=n>2?spot(G.L,at[0]):0,c=G.x+spot(G.C,at[n-1])*G.cw,y=G.y+(n>1?spot(G.R,at[n-2]):0)*G.ch;return k?{x:G.x+G.w+TOFF*(k-1),y:y-TOFF*k,w:TOFF,h:G.ch}:{x:c,y,w:G.cw,h:G.ch}},
+    build(e,g){tint(e,g);E('text',{x:14,y:17,class:'kind'},g,e.kind||'tensor');fitTitle(e,g,14,e.w-26);if(e.sub)E('text',{x:14,y:52,class:'es'},g,e.sub);e.top=e.sub?66:50;e.shT=E('text',{x:e.w-12,y:18,'text-anchor':'end',class:'tshape'},g,'');
+      e.cap=opsOn(e,'slice').some(o=>o.label);e.cG=E('g',{},g);e.tc={};e.slG=E('g',{},g);e.sl={};e.capT=E('text',{x:e.w/2,y:e.h-7,'text-anchor':'middle',class:'tcap'},g,'')},
+    render(e,x,animate,jobs){const s=x.shape,n=s.length,G=tGeom(e,s),nums=Object.values(x.vals),lo=Math.min(...nums),hi=Math.max(...nums),again=animate&&String(e.sh)!==String(s);
+      const cell=(l,r,c)=>[l,r,c].slice(3-n),shown=G.R.flatMap(r=>G.C.map(c=>r===null||c===null?null:x.vals[cell(0,r,c)])).filter(v=>v!=null).map(num3),fs=clamp(Math.min(G.ch*.62,(G.cw-4)/Math.max(.6,...shown.map(tw))),8,13);
+      if(!animate||again){e.cG.innerHTML='';e.cG.removeAttribute('opacity');e.tc={};e.sh=s;const named=e.dims&&String(s)===String(e.shape),lab=i=>`${named?e.dims[i]+' ':''}${s[i]}`;e.shT.textContent=s.join(' × ');   // other sides after a reshape: their names no longer hold
+        for(const l of [...G.L.keys()].reverse())for(const [i,r] of G.R.entries())for(const [j,c] of G.C.entries()){const X=G.x+j*G.cw+l*TOFF,Y=G.y+i*G.ch-l*TOFF,gap=r===null||c===null||G.L[l]===null,R=E('rect',{x:X+.5,y:Y+.5,width:G.cw-1,height:G.ch-1,rx:2,class:'tcell'+(gap?' gap':''),'data-i':gap?null:cell(G.L[l],r,c)},e.cG);
+          if(gap&&l)R.style.fill='var(--panel2)';const t=l?null:E('text',{x:X+G.cw/2,'text-anchor':'middle',class:gap?'none':'tval'},e.cG,gap?'…':'');if(gap){t?.setAttribute('y',Y+G.ch/2+4);continue}e.tc[cell(G.L[l],r,c)]={R,t,X,Y}}
+        const w=G.w+G.far,cx=G.x+G.w/2,cy=G.y+G.h/2;E('text',{x:n>2?G.x+G.far:cx,y:G.y-G.far-5,'text-anchor':n>2?'start':'middle',class:'tdim'},e.cG,lab(n-1));if(n>2)E('text',{x:G.x+w,y:G.y-G.far-5,'text-anchor':'end',class:'tdim'},e.cG,`${named?e.dims[0]+' ':''}× ${s[0]}`);
+        G.C.forEach((c,j)=>E('text',{x:G.x+(j+.5)*G.cw,y:G.y+G.h+10,'text-anchor':'middle',class:'ofs'},e.cG,c??''));if(n>1){E('text',{transform:`translate(${G.x-10-6*String(s[n-2]-1).length},${cy})rotate(-90)`,'text-anchor':'middle',class:'tdim'},e.cG,lab(n-2));G.R.forEach((r,i)=>E('text',{x:G.x-4,y:G.y+(i+.5)*G.ch+3.5,'text-anchor':'end',class:'ofs'},e.cG,r??''))}
+        if(again)jobs.push(tween(600,t=>t===1?e.cG.removeAttribute('opacity'):e.cG.setAttribute('opacity',t)))}
+      const fresh=[];for(const k in e.tc){const P=e.tc[k],v=x.vals[k];P.f=v===undefined?'var(--panel2)':e.heat?`color-mix(in srgb,var(--c1) ${Math.round(hi>lo?6+64*(v-lo)/(hi-lo):35)}%,var(--panel))`:'color-mix(in srgb,var(--h,var(--muted)) 13%,var(--panel))';
+        if(P.t){P.t.textContent=v===undefined?'':num3(v);P.t.style.fontSize=fs+'px';P.t.setAttribute('y',P.Y+G.ch/2+fs*.36);if(animate&&!again&&P.v!==v&&v!==undefined)fresh.push(P)}if(!fresh.includes(P))P.R.style.fill=P.f;P.v=v}
+      if(fresh.length)jobs.push(tween(1000,t=>{for(const P of fresh){if(t>.6)P.R.style.fill=P.f;t===1?P.t.removeAttribute('opacity'):P.t.setAttribute('opacity',Math.max(0,2.6*t-1.6))}},()=>{for(const P of fresh)glow({x:e.x+P.X,y:e.y+P.Y,w:G.cw,h:G.ch})}));   // the numbers and their colours come out when what carries them has landed
+      const S={};for(const id in x.slices){const q=x.slices[id],p=tPart(G,q.dim,q.from,q.to),lay=q.dim-n===-3?[...G.L.keys()].filter(k=>k>=spot(G.L,q.from)&&k<=spot(G.L,q.to)):null;S[id]={q,lay,to:[p.x,p.y,p.w,p.h],from:[p.x,p.y,lay||q.dim===n-1?p.w:0,lay||q.dim!==n-1?p.h:0]}}
+      keyed(e.sl,e.slG,S,animate,jobs,g=>({g,l:E('path',{},g)}),(P,[X,Y,w,h],{q,lay})=>{P.g.setAttribute('class','tsl');P.g.dataset.slice=[q.dim,q.from,q.to];P.l.style.stroke=col(q.color);   // of a layer further back only what sticks out can be framed
+        P.l.setAttribute('d',lay?lay.map(k=>{const a=G.x+k*TOFF,b=G.y-k*TOFF,z=k?TOFF:0;return k?`M${a} ${b}H${a+G.w}V${b+G.h}H${a+G.w-z}V${b+z}H${a}Z`:`M${a} ${b}H${a+G.w}V${b+G.h}H${a}Z`}).join(''):`M${X} ${Y}H${X+w}V${Y+h}H${X}Z`)});
+      e.capT.innerHTML='';const L=Object.values(x.slices).filter(q=>q.label);e.capT.style.fontSize=clamp((e.w-20)/Math.max(1,tw(L.map(q=>q.label).join('　'))),8,11)+'px';L.forEach((q,i)=>E('tspan',{style:`fill:${col(q.color)}`},e.capT,(i?'　':'')+q.label))}},
+  dist:{init:e=>({bars:e.items.map(q=>({id:q.id,label:q.label,v:q.v,cut:false})),prob:false,pick:null}),
+    apply(x,o){const live=x.bars.filter(q=>!q.cut),norm=L=>{let s=0;for(const q of L)s+=q.v;for(const q of L)q.v/=s};x.pick=null;
+      if(o.op==='score')x.bars.find(q=>q.id===o.id).v=o.v;if(o.op==='scale')for(const q of x.bars)q.v/=o.div;
+      if(o.op==='softmax'){const m=Math.max(...live.map(q=>q.v));for(const q of x.bars)q.v=q.cut?0:Math.exp(q.v-m);norm(live);x.prob=true}
+      if(o.op==='cut'){const order=[...live].sort((a,b)=>b.v-a.v);let keep=[];   // of equals the one declared first comes first (sort is stable)
+        if(o.top!==undefined)keep=order.slice(0,o.top);else{let s=0;for(const q of order){keep.push(q);s+=q.v;if(s>=o.p-NEAR)break}}
+        for(const q of live)q.cut=!keep.includes(q);if(x.prob)norm(live.filter(q=>!q.cut))}
+      if(o.op==='pick'){let hit=live[live.length-1];if(o.how)hit=live.reduce((a,q)=>q.v>a.v?q:a);else{let s=0;for(const q of live){s+=q.v;if(s>o.u+NEAR){hit=q;break}}}x.pick={id:hit.id,u:o.u??null}}},
+    build(e,g){headOf(e,g,e.kind||'distribution',100);e.ft.setAttribute('class','cnt');const n=e.items.length,all=SNAP.map(s=>s.ent[e.id]),ext=(p,f)=>f(0,...all.filter(x=>x.prob===p).flatMap(x=>x.bars.map(q=>q.v)));
+      e.span={false:[ext(false,Math.min),Math.max(ext(false,Math.max),1e-6)],true:[0,Math.max(ext(true,Math.max),1e-6)]};   // one scale for the whole walk, or dividing everything by a number would change nothing in the picture
+      e.lying=n>8;e.bnd=opsOn(e,'pick').some(o=>o.u!==undefined);const low=e.h-(e.bnd?46:0);e.hue={};e.items.forEach((q,i)=>e.hue[q.id]=HEAPC[i%6]);
+      if(e.lying){e.lw=Math.min(e.w*.3,Math.max(...e.items.map(q=>tw(q.label)))*11.5+6);e.st=(low-e.top-6)/n;e.c0=14+e.lw+4;e.c1=e.w-58}else{e.st=(e.w-28)/n;e.c0=low-24;e.c1=e.top+14}
+      e.bG=E('g',{},g);e.bs={};e.zero=E('path',{class:'dzero'},g);e.uG=E('g',{},g);e.us={};e.um=E('g',{class:'umk'},g);e.umP=E('path',{d:'M-6 -9H6L0 0Z'},e.um);e.umT=E('text',{y:-1},e.um,'')},
+    render(e,x,animate,jobs){const [lo,hi]=e.span[x.prob],at=v=>e.c0+(e.c1-e.c0)*clamp((v-lo)/(hi-lo),0,1),z=at(0),B={},pick=x.pick,k=JSON.stringify(pick),fresh=animate&&pick&&e.pk!==k,txt=q=>x.prob?pct(q.v):num3(q.v),bw=e.lying?Math.min(22,e.st*.72):Math.min(46,e.st*.66);e.pk=k;
+      e.ft.textContent=x.prob?'概率 %':'分数'+(e.unit?'（'+e.unit+'）':'');e.zero.setAttribute('d',e.lying?`M${z} ${e.top}V${e.top+4+e.st*x.bars.length}`:`M14 ${z}H${e.w-14}`);
+      x.bars.forEach((q,i)=>{const a=at(q.v),c=e.lying?e.top+4+e.st*(i+.5):14+e.st*(i+.5);B[q.id]={q,to:e.lying?[Math.min(a,z),c-bw/2,Math.abs(a-z),bw,c,1]:[c-bw/2,Math.min(a,z),bw,Math.abs(a-z),c,1]};B[q.id].from=B[q.id].to});
+      keyed(e.bs,e.bG,B,animate,jobs,g=>({g,r:E('rect',{rx:3},g),v:E('text',{class:'dval'},g,''),l:E('text',{class:'dlab'},g,'')}),(P,[X,Y,w,h,c],{q})=>{const C=q.cut?'var(--faint)':col(e.hue[q.id]);['x','y','width','height'].forEach((k,i)=>P.r.setAttribute(k,[X,Y,w,h][i]));P.r.setAttribute('style',`fill:color-mix(in srgb,${C} ${q.cut?14:42}%,var(--panel));stroke:${C}`);
+        if(e.lying){P.l.setAttribute('text-anchor','end');fitText(P.l,q.label,e.c0-6,c,e.lw,11.5);fitText(P.v,txt(q),X+w+5,c,48,Math.min(12,e.st*.8))}else{P.l.setAttribute('text-anchor','middle');P.v.setAttribute('text-anchor','middle');fitText(P.l,q.label,c,e.c0+12,e.st-4,12);fitText(P.v,txt(q),c,Y-8,e.st-3,12.5)}});
+      const U={};let s=0;const W=e.w-28,y=e.h-26;if(e.bnd&&x.prob)for(const q of x.bars)if(!q.cut){U[q.id]={q,to:[14+W*s,W*q.v],from:[14+W*s,0]};s+=q.v}
+      keyed(e.us,e.uG,U,animate,jobs,g=>({g,r:E('rect',{y,height:16},g),t:E('text',{'text-anchor':'middle',class:'dlab'},g,'')}),(P,[X,w],{q,to})=>{P.r.setAttribute('x',X);P.r.setAttribute('width',Math.max(0,w));P.r.setAttribute('style',`fill:color-mix(in srgb,${col(e.hue[q.id])} 42%,var(--panel));stroke:${col(e.hue[q.id])}`);const t=Math.min(w,to[1])>=tw(q.label)*9+4;fitText(P.t,t?q.label:'',X+w/2,y+8,Math.max(1,w-4),11)});
+      const u=pick&&pick.u!=null?pick.u:null,mark=(v,end)=>{e.um.setAttribute('opacity',u===null?0:1);e.um.setAttribute('transform',`translate(${14+W*v},${y-4})`);e.umT.textContent=u===null?'':'u = '+(end?u:num3(v));const right=14+W*v+70>e.w;e.umT.setAttribute('x',right?-9:9);e.umT.setAttribute('text-anchor',right?'end':'start');
+        for(const id in e.bs){const got=end&&pick&&id===pick.id?' got':'';e.bs[id].g.setAttribute('class','dbar'+(B[id].q.cut?' cut':'')+got);if(e.us[id])e.us[id].g.setAttribute('class','useg'+got)}};
+      if(fresh&&u!==null)jobs.push(tween(1100,t=>mark(t===1?u:u*ease(t),t===1)));else mark(u??0,true);if(fresh){const b=B[pick.id].to;jobs.push(tween(u===null?1:1100,()=>{},()=>glow({x:e.x+b[0],y:e.y+b[1],w:b[2],h:b[3]},'c6')))}}},
+  buckets:{init:()=>({drops:[]}),
+    apply(x,o,e){if(o.op==='remove'){x.drops=x.drops.filter(q=>q.id!==o.id);return}
+      const m=(e.mode==='down'?e.marks.filter(m=>m<=o.v).pop():e.marks.find(m=>m>=o.v))??null;x.drops.push({id:o.id,v:o.v,label:o.label,mark:m,ok:m!==null&&!(e.maxRatio!==undefined&&m/o.v>e.maxRatio)})},
+    build(e,g){headOf(e,g,(e.kind||'buckets')+(e.mode==='down'?' · 往下落':' · 往上凑'),0);if(e.maxRatio!==undefined)E('text',{x:e.w-12,y:17,'text-anchor':'end',class:'cnt'},g,`最多 ${e.maxRatio} 倍`);let n=0,most=1;for(const o of opsOn(e,'land','remove')){n+=o.op==='land'?1:-1;most=Math.max(most,n)}
+      const st=(e.w-40)/e.marks.length;e.at=v=>{const M=e.marks,i=M.findIndex(m=>m>=v);if(i===0&&v<M[0])return 20;if(i<0)return e.w-20;return 20+st*(i+.5-(i?(M[i]-v)/(M[i]-M[i-1]):0))};   // the marks stand evenly; between two of them a value stands in proportion
+      e.ry=e.top+24*most+Math.min(20,(e.h-e.top-42*most-34)/2);E('path',{d:`M14 ${e.ry}H${e.w-14}`,class:'bruler'},g);e.dG=E('g',{},g);e.ds={};e.tk=e.marks.map(m=>{const k=E('g',{class:'btick','data-mark':m},g);E('path',{d:`M${e.at(m)} ${e.ry-7}V${e.ry+7}`},k);E('text',{x:e.at(m),y:e.ry+22,'text-anchor':'middle'},k,m);return {m,k}});
+      e.hue={};opsOn(e,'land').forEach(o=>e.hue[o.id]??=['c1','c2','c3','c4'][Object.keys(e.hue).length%4])},
+    render(e,x,animate,jobs){const unit=e.unit?' '+e.unit:'',D={};x.drops.forEach((q,i)=>{const a=e.at(q.v),b=q.mark===null?a:e.at(q.mark),H=16+24*i,L=e.ry+38+18*i;D[q.id]={q,to:[a,b,H,L,1],from:[a,a,H,L,0]}});
+      keyed(e.ds,e.dG,D,animate,jobs,g=>({g,s:E('path',{class:'bstem'},g),a:E('path',{class:'barc'},g),c:E('circle',{r:5.5},g),t:E('text',{'text-anchor':'middle'},g,''),n:E('text',{'text-anchor':'middle',class:'bsay'},g,'')}),(P,[a,b,H,L,o],{q,to})=>{const c=col(e.hue[q.id]),pad=+num3(Math.abs((q.mark??0)-q.v)),up=e.mode!=='down',near=e.marks.some(m=>Math.abs(e.at(m)-a)<11);
+        P.g.setAttribute('class','bdrop'+(q.ok?'':' no'));P.g.setAttribute('opacity',Math.min(1,2*o));P.c.setAttribute('cx',a);P.c.setAttribute('cy',e.ry);P.c.style.fill=P.s.style.stroke=P.t.style.fill=c;P.a.style.stroke=q.ok?c:'';P.s.setAttribute('d',`M${a} ${e.ry+(near?26:8)}V${L-11}`);
+        const k=b===a?0:H*1.33;P.a.setAttribute('d',b===a?'':`M${a} ${e.ry-6}C${a} ${e.ry-6-k} ${b} ${e.ry-6-k} ${b} ${e.ry-8}`+(o===1?`m-4 -5l4 5l4 -5`:''));
+        const put=(t,s,x0,y)=>{const w=tw(s)*11.5;t.textContent=s;t.style.fontSize=Math.min(11.5,(e.w-16)/tw(s))+'px';t.setAttribute('x',clamp(x0,Math.min(e.w/2,w/2+8),Math.max(e.w/2,e.w-8-w/2)));t.setAttribute('y',y)};
+        put(P.t,q.label??`${q.v}${unit}`,a,L);const verdict=q.mark===null?'没有合适的档':pad===0?'正好':up?`补 ${pad}${unit}`:`多出 ${pad}${unit}`;put(P.n,q.mark!==null&&!q.ok?`要${verdict}，补得太多，不用这一档`:verdict,(to[0]+to[1])/2,e.ry-10-H)});
+      const got=x.drops.filter(q=>q.ok).map(q=>q.mark),tick=on=>{for(const {m,k} of e.tk)k.setAttribute('class','btick'+(on&&got.includes(m)?' got':''))};if(animate)jobs.push(tween(650,t=>t===1&&tick(true)));else tick(true)}},
+  graph:{init(e){const x={nodes:e.nodes.map(n=>({...n})),edges:e.edges.map(([from,to])=>({from,to})),order:null,visited:[],marks:{},found:null};this.relay(x);return x},
+    relay(x){x.layer=graphLayers(x.nodes.map(n=>n.id),x.edges)},
+    apply(x,o,e){const ids=x.nodes.map(n=>n.id),L=x.visited;
+      if(o.op==='sort'){x.order=[];while(x.order.length<ids.length)x.order.push(ids.find(i=>!x.order.includes(i)&&x.edges.every(q=>q.to!==i||x.order.includes(q.from))));return}   // again and again the first declared one whose predecessors are all in
+      if(o.op==='visit'){L.push({id:o.id,n:L.length?L[L.length-1].n+1:1});return}
+      if(o.op==='mark'){if(o.off){x.marks={};x.visited=[]}else for(const i of o.ids)x.marks[i]={color:o.color,label:o.label};return}
+      if(o.op==='find'){x.found=o.off?null:{cycle:graphWalk(ids,x.edges).cycle};return}
+      if(o.op==='node'&&ids.includes(o.id)){Object.assign(x.nodes.find(n=>n.id===o.id),o.set);return}
+      if(o.op==='node')x.nodes.push({id:o.id,label:o.label,note:o.note,tag:o.tag,color:o.color});
+      if(o.op==='unnode'){x.nodes=x.nodes.filter(n=>n.id!==o.id);x.visited=L.filter(q=>q.id!==o.id);delete x.marks[o.id]}
+      if(o.op==='edge'){if(o.off)x.edges=x.edges.filter(q=>q.from!==o.from||q.to!==o.to);else x.edges.push({from:o.from,to:o.to,label:o.label})}
+      x.order=x.found=null;this.relay(x)},                   // another graph now: its order and its cycle are no longer known
+    box:(e,x,id)=>gGeom(e,x).B[id],
+    build(e,g){headOf(e,g,e.kind||'graph',opsOn(e,'find').length?120:0);e.want=Math.max(48,...[...e.nodes,...opsOn(e,'node').map(o=>o.set||o)].map(n=>Math.max(tw(n.label||'')*13,tw(n.note||'')*10.5)))+22;
+      if(opsOn(e,'mark').some(o=>o.label)){e.leg=E('text',{x:14,y:e.top+6,class:'gleg'},g,'');e.top+=16}e.eG=E('g',{},g);e.ge={};e.nG=E('g',{},g);e.gn={}},
+    render(e,x,animate,jobs){const G=gGeom(e,x),V={},W={},been=Object.fromEntries(x.visited.map(q=>[q.id,q.n])),C=x.found?.cycle||[],inC=q=>C.length&&C.some((a,i)=>q.from===a&&q.to===C[(i+1)%C.length]);
+      for(const k in G.E){const q=G.E[k];W[k+q.p.length]={...q,to:q.p,from:q.p.map((_,i)=>q.p[i%2])}}
+      keyed(e.ge,e.eG,W,animate,jobs,g=>({g,l:E('path',{},g),t:E('text',{'text-anchor':'middle'},g,'')}),(P,p,{q,back})=>{P.g.dataset.edge=q.from+'>'+q.to;P.g.setAttribute('class','gedge'+(back?' back':'')+(inC(q)?' loop':q.from in been&&q.to in been?' been':''));P.l.setAttribute('d',edgePath(p,back,G.lr));const i=back?4:0;P.t.textContent=q.label||'';P.t.setAttribute('x',(p[i]+p[i+2])/2);P.t.setAttribute('y',(p[i+1]+p[i+3])/2+(G.lr||back?-4:4))});
+      for(const n of x.nodes){const b=G.B[n.id];V[n.id]={n,b,to:[b.x,b.y,1],from:[b.x,b.y,0]}}
+      keyed(e.gn,e.nG,V,animate,jobs,g=>({g,r:E('rect',{rx:9,height:GH,class:'gbox'},g),t:E('text',{'text-anchor':'middle',class:'vl'},g,''),s:E('text',{'text-anchor':'middle',class:'vn2'},g,''),b:E('g',{class:'gbdg'},g)}),(P,[X,Y,o],{n,b})=>{const m=x.marks[n.id],c=m?col(m.color):n.color?col(n.color):null,w=b.w,on=n.id in been,i=x.order?x.order.indexOf(n.id)+1:0;
+        P.g.setAttribute('class','gnode'+(on?' been':'')+(C.includes(n.id)?' loop':''));P.g.setAttribute('transform',`translate(${X},${Y})`);P.g.setAttribute('opacity',o);P.r.setAttribute('width',w);P.r.style.stroke=c||'';P.r.style.fill=c?`color-mix(in srgb,${c} ${m?40:on?40:20}%,var(--panel))`:'';
+        fitText(P.t,n.label,w/2,n.note?12:GH/2,w-12,13);fitText(P.s,n.note||'',w/2,26,w-10,10.5);P.b.innerHTML='';
+        if(on){E('circle',{cx:0,cy:1,r:8.5,class:'n1'},P.b);E('text',{x:0,y:4.8,'text-anchor':'middle'},P.b,been[n.id])}   // walked: a full circle, top left; its place in the order: a dashed one, bottom left; the tag bottom right; top right is for items
+        if(i){E('circle',{cx:0,cy:GH-1,r:8.5,class:'n2'},P.b);E('text',{x:0,y:GH+2.8,'text-anchor':'middle'},P.b,i)}
+        if(n.tag){const tg=E('g',{class:'tntag'},P.b),z=tw(n.tag)*6.6+12;E('rect',{x:w+4-z,y:GH-8,width:z,height:15,rx:7},tg);E('text',{x:w+4-z/2,y:GH+3,'text-anchor':'middle'},tg,n.tag)}
+        P.s1=[n.label,n.note,n.tag,n.color,JSON.stringify(m)].join('|')});
+      for(const n of x.nodes){const P=e.gn[n.id],k=P.s1+(n.id in been);if(animate&&P.k&&P.k!==k)glow({x:e.x+G.B[n.id].x,y:e.y+G.B[n.id].y,w:G.B[n.id].w,h:GH});P.k=k}
+      if(e.leg){e.leg.innerHTML='';const S=new Map();for(const i in x.marks)if(x.marks[i].label)S.set(x.marks[i].label,x.marks[i].color);for(const [l,c] of S)E('tspan',{style:`fill:${col(c)}`},e.leg,`■ ${l}　`)}
+      e.ft.textContent=!x.found?'':C.length?`有环 · ${C.length} 个节点`:'没有环';e.ft.setAttribute('class','fnd'+(!x.found?'':C.length?' miss':' hit'))}}});
 
 /* a future: an item that starts hollow and gets its value (or its failure) later */
 const futText=(id,s,v)=>{const l=(ITEMD[id]||{}).label||id;return s==='wait'?l+' …':`${l} ${s==='ok'?'=':'✕'} ${cut(v,10)}`};

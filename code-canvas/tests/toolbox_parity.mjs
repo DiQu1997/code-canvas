@@ -127,6 +127,71 @@ def callstack(r):
         [O("call", "C", id=i(), fn="f", **({"vars": {k(): r.randint(1, 9)}} if r.random() < .5 else {}))] * 7 + [O("return", "C"), O("return", "C", v="r%d" % r.randint(1, 9)), O("return", "C", v=r.randint(1, 9), into=k()), O("local", "C", k=k(), v=r.randint(1, 9)), O("local", "C", k=k(), v="t"),
          O("throw", "C", v="E", catch=i()), O("throw", "C", v="E", catch=i())] + ([O("throw", "C", v="E")] if r.random() < .5 else []))
 
+def tensor(r):
+    n, k, m = r.randint(1, 4), r.randint(2, 4), r.randint(2, 5)
+    v = lambda: r.choice([r.randint(-3, 9), round(r.uniform(-2, 2), 2), r.uniform(-1, 1)])
+    def T(i, *shape):
+        def vals(s):
+            return [vals(s[1:]) for _ in range(s[0])] if s else v()
+        return box(i, "tensor", shape=list(shape), **({"values": vals(shape)} if r.random() < .8 else {}))
+    L = [T("A", n, k), T("B", k, m), T("C", n, m), T("D", n, m), T("P", n, 1), T("Q", n, m - 1), T("m1", m), T("n1", n), T("k1", k), T("cube", 2, n, m), T("free", 2, 3, 2), T("two", 2 * n, m)]
+    names = [e["id"] for e in L]
+    size = {e["id"]: e["shape"] for e in L}
+    def op(r):
+        a, d = r.choice(names), r.randint(0, 2)
+        at = lambda i: [r.randrange(q) for q in size[i]]
+        i = r.randint(0, 5)
+        return r.choice([O("take", r.choice(["C", "D"]), dim=0, index=i, into="m1"), O("take", r.choice(["C", "D"]), dim=1, index=i, into="n1"), O("take", "cube", dim=0, index=r.randint(0, 1), into=r.choice("CD")), O("take", a, dim=d, index=i, into=r.choice(names)),
+                         O("split", "C", dim=1, into=r.choice([["P", "Q"], ["Q", "P"]])), O("split", "two", dim=0, into=["C", "D"]), O("concat", "D", dim=1, **{"from": r.choice([["P", "Q"], ["Q", "P"]])}), O("concat", "two", dim=0, **{"from": r.choice([["C", "D"], ["D", "D"]])}),
+                         O("add", "C", **{"from": ["C", "D"]}), O("add", r.choice("CD"), broadcast=True, **{"from": [r.choice("CD"), "m1"]}), O("add", "cube", broadcast=True, **{"from": ["cube", "m1"]}), O("matmul", "C", **{"from": ["A", "B"]}), O("matmul", "D", **{"from": ["A", "B"]}),
+                         O("reshape", "free", shape=r.choice([[2, 3, 2], [3, 4], [12], [4, 3], [1, 12], [6, 2], [2, 2, 3]])), O("reshape", "free", shape=[r.randint(1, 6), r.randint(1, 6)]), O("put", a, at=at(a), v=v()), O("put", "free", at=[r.randint(0, 3) for _ in range(r.randint(1, 3))], v=v()), O("clear", a, at=at(a)), O("clear", "C", at=at("C")), O("clear", "D", at=at("D")), O("clear", "cube", at=at("cube")),
+                         O("slice", a, id="s", dim=d, **{"from": r.randint(0, 2), "to": r.randint(0, 3)}), O("slice", "free", id=r.choice("st"), dim=d, **{"from": 0, "to": 0}), O("slice", "C", id="s", dim=1, **{"from": 0, "to": 1}), O("slice", "C", id="s", off=True), O("slice", "C", id="s", off=True), O("slice", "free", id="s", off=True)])
+    return L, {}, [], op
+def dist(r):
+    n, few = r.randint(2, 11), r.random() < .6                    # few different values: many ties
+    ids = A[:n]
+    v = lambda: r.choice([0, 1, 1.5, 2]) if few else round(r.uniform(-4, 6), 2)
+    e = box("S", "dist", items=[{"id": i, "label": i, "v": v()} for i in ids])
+    def op(r):
+        us = [r.random(), 0, .5, .25, .999999]
+        x = op.scene and replay(op.scene)[0]["ent"]["S"]
+        if x and x["prob"]:                                       # aim at the borders between two bars
+            t = 0
+            for q in x["bars"]:
+                if not q["cut"]:
+                    t += q["v"]
+                    us += [t, round(t, 6), t - 1e-6, t + 1e-6]
+        us = [u for u in us if 0 <= u < 1]
+        ps, t = [min(1, u) for u in us if u > 0], 0
+        if x and x["prob"]:                                       # and at what the highest ones make together
+            for q in sorted((q["v"] for q in x["bars"] if not q["cut"]), reverse=True):
+                t += q
+                ps += [min(1, t), min(1, round(t, 12))] * 2
+        return r.choice([O("score", "S", id=r.choice(ids), v=v())] * 5 + [O("scale", "S", div=r.choice([.5, .7, 1.3, 2]))] * 2 + [O("cut", "S", top=r.randint(1, n + 1))] + ([O("softmax", "S")] if r.random() < .5 else []) + [O("cut", "S", p=r.choice(ps))] * 2 + [O("pick", "S", how="max")] * 2 + [O("pick", "S", u=r.choice(us))] * 9)
+    op.scene = None
+    return [e], {}, [], op
+def buckets(mode):
+    def make(r):
+        marks = sorted(r.sample([.5, 1, 2, 3, 4, 8, 16, 33, 64], r.randint(1, 6)))
+        ratio = r.choice([None, 1, 1.5, 2, 3])
+        v = lambda: r.choice([r.choice(marks), r.randint(1, 80), r.randint(1, 12), round(r.uniform(.1, 9), 2), r.choice(marks) / (ratio or 2)])
+        return [box("K", "buckets", h=600, marks=marks, mode=mode, **({"maxRatio": ratio} if ratio else {}))], {}, [], lambda r: r.choice([O("land", "K", id=r.choice(A[:12]), v=v())] * 3 + [O("remove", "K", id=r.choice(A[:12]))] * 2)
+    return make
+def graph(kind):
+    def make(r):
+        n = r.randint(2, 7)
+        ids, pairs = list(A[:n]), []
+        r.shuffle(ids)
+        for _ in range(r.randint(1, 2 * n)):
+            p = sorted(r.sample(A[:n], 2)) if kind != "cyclic" else [r.choice(ids), r.choice(ids)]
+            if p not in pairs:
+                pairs.append(p)
+        e = box("G", "graph", 2400, 2400, dir=r.choice(["LR", "TB"]), nodes=[{"id": i, "label": i} for i in ids], edges=pairs, **({"cyclic": True} if kind == "cyclic" else {"order": kind}))
+        i = lambda: r.choice(A[:n + 2])
+        return [e], {}, [], lambda r: r.choice([O("visit", "G", id=i())] * 9 + [O("edge", "G", **{"from": i(), "to": i()})] * 5 + [O("edge", "G", off=True, **{"from": i(), "to": i()})] * 5 + [O("sort", "G")] * 2 + [O("find", "G", cycle=True)] * 3
+            + [O("find", "G", off=True), O("node", "G", id=i(), label="x"), O("node", "G", id=i(), set={"note": "n%d" % r.randint(1, 9), "color": "c3"}), O("unnode", "G", id=i()), O("unnode", "G", id=i()), O("mark", "G", ids=[i(), i()], color="c5", label="x"), O("mark", "G", ids=[i()])] + ([O("mark", "G", off=True)] if r.random() < .5 else []))
+    return make
+
 def replay(sc, upto=None):
     R = z.Report()
     return z.replay_scene(sc, R, upto), R.err
@@ -135,7 +200,7 @@ out = []
 for ti, (tool, make) in enumerate([("stack", stack), ("counter", counter), ("lock", lock), ("bell", bell), ("channel", channel), ("future", future), ("timer", timer), ("gate", gate), ("version", version),
                                    ("list", linked), ("skiplist", skiplist), ("heap", heap), ("hashtable · chain", hashtable("chain")), ("hashtable · probe", hashtable("probe")),
                                    ("ring · error", buffer("error")), ("ring · overwrite", buffer("overwrite")), ("ring · places", places), ("log · split", log("split")), ("log · pad", log("pad")), ("log · no blocks", log(None)),
-                                   ("record", record), ("callstack", callstack)]):
+                                   ("record", record), ("callstack", callstack), ("tensor", tensor), ("dist", dist), ("buckets · up", buckets("up")), ("buckets · down", buckets("down")), ("graph · topo", graph("topo")), ("graph · reverse", graph("reverse")), ("graph · cyclic", graph("cyclic"))]):
     for run in range(RUNS):
         r = random.Random(1000 * ti + run)
         ents, items, setup, op = make(r)
@@ -159,7 +224,10 @@ const bare = v => Array.isArray(v) ? v.map(q => q ?? null).map(bare) : v && type
 const pick = (x, ...ks) => Object.fromEntries(ks.map(k => [k, x[k]]));
 const FIELDS = {thread: ['state', 'on'], lock: ['held', 'waitq'], bell: ['waitq', 'rung', 'left'], channel: ['sendq', 'recvq', 'closed'], timer: ['armed', 'left', 'for', 'fired'], gate: ['res', 'votes', 'verdict'], version: ['pins'],
   list: ['nodes'], skiplist: ['nodes', 'found'], heap: ['items', 'swaps'], hashtable: ['buckets', 'entries', 'slots', 'found'],
-  ring: ['slots', 'r', 'w', 'len', 'places', 'found', 'cur'], log: ['recs', 'pads', 'start', 'end', 'cur'], record: ['vals', 'open', 'cur'], callstack: ['frames', 'last']};
+  ring: ['slots', 'r', 'w', 'len', 'places', 'found', 'cur'], log: ['recs', 'pads', 'start', 'end', 'cur'], record: ['vals', 'open', 'cur'], callstack: ['frames', 'last'],
+  tensor: ['shape', 'vals', 'slices'], dist: ['bars', 'prob', 'pick'], buckets: ['drops'], graph: ['nodes', 'edges', 'layer', 'order', 'visited', 'marks', 'found']};
+// numbers that were worked out (sums, products, exp) may differ in the last digits: equal when within 1e-9
+const same = (a, b) => typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) <= 1e-9 : a && b && typeof a === 'object' && typeof b === 'object' ? Object.keys(a).length === Object.keys(b).length && Object.keys(a).every(k => k in b && same(a[k], b[k])) : a === b;
 const shape = (sc, ent, hand, pile, vs, n, fut) => bare({hand, fut, ents: Object.fromEntries(sc.entities.map(e => [e.id, {...pick(ent[e.id], ...(FIELDS[e.type] || [])), ...((e.type === 'channel' || e.type === 'stack') && {pile: pile(e.id)}), ...(e.type === 'version' && {vs: vs(e.id)}), ...(e.type === 'counter' && {n: n(e.id)})}]))});
 const ver = v => pick(v, 'id', 'label', 'note', 's');
 const fromPy = (sc, s) => shape(sc, s.ent, s.hand, id => s.ent[id].buf || s.stacks[id], id => Object.values(s.ent[id].vs).map(ver), id => s.counts[id], s.fut);
@@ -178,8 +246,9 @@ for (const tool of [...new Set(runs.map(r => r.tool))]) {
   for (const {run, scene, states} of mine) {
     let snaps; try { snaps = await p.evaluate(sc => __zoom.replay(sc), scene); } catch (e) { bad++; first ||= `run ${run}: the page failed: ${e.message}`; continue; }
     for (let n = 0; n < states.length; n++) { steps++;
-      const a = JSON.stringify(fromPy(scene, states[n])), c = JSON.stringify(fromJs(scene, snaps[n]));
-      if (a !== c) { bad++; first ||= `run ${run}, after step ${n}\n  entities ${JSON.stringify(scene.entities)}\n  ops ${scene.steps.slice(0, n).map(s => JSON.stringify(s.beats[0][0])).join('\n      ')}\n  python ${a}\n  page   ${c}`; break; }
+      const A = fromPy(scene, states[n]), C = fromJs(scene, snaps[n]), a = JSON.stringify(A), c = JSON.stringify(C);
+      if (a !== c && same(A, C)) see('numbers that differ in the last digits only');
+      if (a !== c && !same(A, C)) { bad++; first ||= `run ${run}, after step ${n}\n  entities ${JSON.stringify(scene.entities)}\n  ops ${scene.steps.slice(0, n).map(s => JSON.stringify(s.beats[0][0])).join('\n      ')}\n  python ${a}\n  page   ${c}`; break; }
       // which corners the random scenes really got into
       const op = n && scene.steps[n - 1].beats[0][0], x = op && states[n].ent[op.ent], was = op && states[n - 1].ent[op.ent]; if (!op) continue;
       if (x?.waitq?.length > 1) see(tool + ': two in the queue'); if (x?.sendq?.length) see('channel: a sender waits'); if (x?.recvq?.length) see('channel: a receiver waits'); if (op.op === 'close') see('channel: closed');
@@ -197,7 +266,16 @@ for (const tool of [...new Set(runs.map(r => r.tool))]) {
       if (tool.startsWith('log')) { const B = scene.entities[0].blockSize, last = x.recs[x.recs.length - 1]; if (op.op === 'append') { if (last.segs.length > 1) see(tool + ': cut in two'); if (last.segs.length > 2) see(tool + ': over three blocks'); if (B && x.end % B === 0) see(tool + ': a block exactly full'); if (x.pads.length > was.pads.length) see(tool + ': padded'); if (B && was.end % B === 0 && last.segs.length === 1) see(tool + ': starts a block'); }
         if (op.op === 'truncate') { see(tool + ': truncated'); if (!x.recs.length && was.recs.length) see(tool + ': truncated to the end'); if (x.pads.length < was.pads.length) see('log · pad: padding goes too'); } if (op.op === 'cursor') see(tool + ': a cursor moves'); }
       if (tool === 'record') { if (op.op === 'write') see(op.v === '' ? 'record: cleared' : op.field.includes('.') ? 'record: a nested field' : 'record: written'); if (op.op === 'zoom') see(op.off ? 'record: folded' : was.open && was.open !== op.field ? 'record: another one unfolded' : 'record: unfolded'); }
-      if (tool === 'callstack') { if (op.op === 'throw') see(op.catch ? x.last.gone.length > 1 ? 'callstack: caught further down' : 'callstack: caught right below' : 'callstack: nobody catches it'); if (op.op === 'return') see('into' in op ? 'callstack: return into' : !x.frames.length ? 'callstack: the last one returns' : 'callstack: return'); if (op.op === 'local') see('callstack: local'); if (x.frames.length > 5) see('callstack: deep'); } }
+      if (tool === 'callstack') { if (op.op === 'throw') see(op.catch ? x.last.gone.length > 1 ? 'callstack: caught further down' : 'callstack: caught right below' : 'callstack: nobody catches it'); if (op.op === 'return') see('into' in op ? 'callstack: return into' : !x.frames.length ? 'callstack: the last one returns' : 'callstack: return'); if (op.op === 'local') see('callstack: local'); if (x.frames.length > 5) see('callstack: deep'); }
+      if (tool === 'tensor') { const E = states[n].ent, full = i => Object.keys(E[i].vals).length === E[i].shape.reduce((a, b) => a * b, 1), some = i => Object.keys(E[i].vals).length > 0;
+        if (op.op === 'add' || op.op === 'matmul') see(`tensor: ${op.op}${op.broadcast ? ' one row' : ''} ${some(op.ent) ? 'with numbers' : 'only the shape'}`); if (op.op === 'take') { see('tensor: take from dim ' + op.dim); if (some(op.into) && !full(op.into)) see('tensor: take with holes'); }
+        if (['split', 'concat', 'reshape', 'put', 'clear'].includes(op.op)) see('tensor: ' + op.op); if (op.op === 'slice') see(op.off ? 'tensor: slice off' : 'tensor: slice'); if (op.op === 'reshape' && Object.keys(was.slices).length) see('tensor: reshape drops the frames'); }
+      if (tool === 'dist') { const live = was.bars.filter(q => !q.cut), top = Math.max(...live.map(q => q.v)); if (op.op === 'softmax') see(live.length < was.bars.length ? 'dist: softmax after a cut' : 'dist: softmax'); if (op.op === 'scale') see('dist: scale');
+        if (op.op === 'cut') { const kept = x.bars.filter(q => !q.cut).length; see(op.top ? was.prob ? 'dist: cut top of probabilities' : 'dist: cut top of scores' : 'dist: cut p'); if (kept < live.length) { const v = was.bars.filter((q, i) => !q.cut && !x.bars[i].cut).map(q => q.v), w = was.bars.filter((q, i) => !q.cut && x.bars[i].cut).map(q => q.v); if (w.includes(Math.min(...v))) see('dist: cut between equals'); } if (op.p) { const s = [...live].sort((a, b) => b.v - a.v).slice(0, kept).reduce((a, q) => a + q.v, 0); if (Math.abs(s - op.p) < 1e-9) see('dist: cut p exactly enough'); } }
+        if (op.op === 'pick') { if (op.how) see(live.filter(q => q.v === top).length > 1 ? 'dist: highest of equals' : 'dist: highest'); else { see('dist: by u'); let s = 0; for (const q of live) { s += q.v; if (Math.abs(s - op.u) < 1e-9) see('dist: u right on a border'); else if (Math.abs(s - op.u) < 2e-6) see('dist: u next to a border'); } if (x.pick.id !== live[0].id) see('dist: by u, not the first'); } } }
+      if (tool.startsWith('buckets') && op.op === 'land') { const q = x.drops[x.drops.length - 1]; see(`${tool}: ${q.mark == null ? 'no mark' : !q.ok ? 'too much' : q.mark === q.v ? 'exactly' : 'the next one'}`); if (q.ok && scene.entities[0].maxRatio > 1 && q.mark / q.v === scene.entities[0].maxRatio) see(tool + ': just within the ratio'); }
+      if (tool.startsWith('graph')) { if (op.op === 'edge') see(tool + (op.off ? ': an edge goes' : ': an edge comes')); if (op.op === 'sort') see(String(x.order) === String(x.nodes.map(q => q.id)) ? 'graph: sorted as declared' : 'graph: sorted otherwise'); if (op.op === 'visit') see(tool + ': visit'); if (op.op === 'find' && !op.off) see(x.found.cycle ? x.found.cycle.length > 1 ? 'graph: a cycle' : 'graph: a cycle of one' : 'graph: no cycle');
+        if (op.op === 'unnode') see('graph: a node goes'); if (op.op === 'mark') see(op.off ? 'graph: mark off' : 'graph: mark'); if (Math.max(...Object.values(x.layer)) > 2) see('graph: four layers'); if (was.found && !x.found && op.op !== 'find') see('graph: the cycle is forgotten'); if (was.order && !x.order) see('graph: the order is forgotten'); } }
   }
   check(`${tool}: ${mine.length} scenes, ${steps} states, the same on both sides`, !bad && mine.length === RUNS && mine.every(r => r.scene.steps.length >= 10), bad ? `${bad} scenes differ; the first: ${first}` : 'too few or too short');
 }
@@ -206,8 +284,13 @@ const CORNERS = ['lock: two in the queue', 'bell: two in the queue', 'channel: a
   'probe: a search goes round the end', 'probe: a search passes a tombstone', 'probe: a tombstone used again', 'probe: rehash drops tombstones', 'probe: full',
   ...['error', 'overwrite'].flatMap(s => ['writing goes round', 'reading goes round', 'full', 'empty again'].map(k => `ring · ${s}: ${k}`)), 'ring · overwrite: the oldest is overwritten', 'ring: found where it starts', 'ring: a search goes round the end', 'ring: found further on', 'ring: the way is cleared', 'ring: two at one position',
   ...['split', 'pad'].flatMap(s => ['a block exactly full', 'starts a block', 'truncated', 'truncated to the end', 'a cursor moves'].map(k => `log · ${s}: ${k}`)), 'log · split: cut in two', 'log · split: over three blocks', 'log · pad: padded', 'log · pad: padding goes too', 'log · no blocks: truncated',
-  'record: written', 'record: cleared', 'record: a nested field', 'record: unfolded', 'record: another one unfolded', 'record: folded', ...['caught further down', 'caught right below', 'nobody catches it', 'return into', 'the last one returns', 'return', 'local', 'deep'].map(k => 'callstack: ' + k)];
+  'record: written', 'record: cleared', 'record: a nested field', 'record: unfolded', 'record: another one unfolded', 'record: folded', ...['caught further down', 'caught right below', 'nobody catches it', 'return into', 'the last one returns', 'return', 'local', 'deep'].map(k => 'callstack: ' + k),
+  ...['add with numbers', 'add only the shape', 'add one row with numbers', 'matmul with numbers', 'matmul only the shape', 'take from dim 0', 'take from dim 1', 'take with holes', 'split', 'concat', 'reshape', 'put', 'clear', 'slice', 'slice off', 'reshape drops the frames'].map(k => 'tensor: ' + k),
+  ...['softmax', 'softmax after a cut', 'scale', 'cut top of scores', 'cut top of probabilities', 'cut p', 'cut p exactly enough', 'cut between equals', 'highest', 'highest of equals', 'by u', 'by u, not the first', 'u right on a border', 'u next to a border'].map(k => 'dist: ' + k),
+  'buckets · up: no mark', 'buckets · up: too much', 'buckets · up: exactly', 'buckets · up: the next one', 'buckets · up: just within the ratio', 'buckets · down: no mark', 'buckets · down: exactly', 'buckets · down: the next one',
+  ...['topo', 'reverse', 'cyclic'].flatMap(k => ['visit', 'an edge comes', 'an edge goes'].map(q => `graph · ${k}: ${q}`)), ...['sorted as declared', 'sorted otherwise', 'a cycle', 'a cycle of one', 'no cycle', 'a node goes', 'mark', 'mark off', 'four layers', 'the cycle is forgotten', 'the order is forgotten'].map(k => 'graph: ' + k)];
 const missed = CORNERS.filter(k => !(stats[k] >= 5)); check(`the scenes get into every one of ${CORNERS.length} corner cases, at least 5 times each`, !missed.length, JSON.stringify(missed.map(k => [k, stats[k] || 0])));
 await b.close();
+console.log(`states whose numbers differ in the last digits only (within 1e-9): ${stats['numbers that differ in the last digits only'] || 0}`);
 console.log(`${pass} PASS, ${fails} FAIL`);
 process.exit(fails ? 1 : 0);

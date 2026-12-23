@@ -859,7 +859,7 @@ class Records:
 
 
 # linked structures and the heap: op -> the entity types it works on (node, shared with the tree, is handled in replay_scene)
-STRUCT_OPS = {"insert": ("list", "skiplist", "hashtable"), "remove": ("list", "skiplist", "heap", "hashtable"), "find": ("skiplist", "hashtable", "ring"),
+STRUCT_OPS = {"insert": ("list", "skiplist", "hashtable"), "remove": ("list", "skiplist", "heap", "hashtable", "buckets"), "find": ("skiplist", "hashtable", "ring", "graph"),
               "tofront": ("list",), "push": ("heap",), "pop": ("heap",), "rekey": ("heap",), "rehash": ("hashtable",)}
 STRUCT_MIN = {"list": (200, 110), "skiplist": (200, 140), "heap": (260, 210), "hashtable": (230, 100)}   # smaller, and keys and values can no longer be read
 HEAP_MAX = 15
@@ -1478,6 +1478,546 @@ class Bytes:
             x["last"] = {"op": op, "v": o["v"], "catch": o.get("catch"), "gone": gone}
 
 
+# a tensor, a distribution, a ruler with marks, a graph: op -> the entity type it works on
+MATH_OPS = {"slice": "tensor", "take": "tensor", "split": "tensor", "concat": "tensor", "add": "tensor", "matmul": "tensor", "reshape": "tensor",
+            "score": "dist", "scale": "dist", "softmax": "dist", "cut": "dist", "pick": "dist", "land": "buckets", "edge": "graph", "sort": "graph", "visit": "graph", "mark": "graph"}
+MATH_SHARED = {"put": "tensor", "clear": "tensor", "remove": "buckets", "find": "graph", "node": "graph", "unnode": "graph"}   # ops other tools have as well
+GRAPH_MAX, NEAR = 16, 1e-9                                         # NEAR: sums of probabilities this close count as equal, so that ten times 0.1 reaches 1
+
+
+def shape_text(shape):
+    return "[" + ", ".join(str(n) for n in shape) + "]"
+
+
+def is_shape(v):
+    return isinstance(v, list) and 1 <= len(v) <= 3 and all(is_count(n, 1) for n in v)
+
+
+def flat_values(v, shape, at=()):
+    """Nested lists of numbers as {"row,col": number}. None when they do not have this shape."""
+    if not shape:
+        return {",".join(map(str, at)): v} if is_num(v) else None
+    if not isinstance(v, list) or len(v) != shape[0]:
+        return None
+    out = {}
+    for i, q in enumerate(v):
+        part = flat_values(q, shape[1:], at + (i,))
+        if part is None:
+            return None
+        out.update(part)
+    return out
+
+
+def tensor_room(e, shape, ops):
+    """What is wrong with the size of a tensor of this shape (tGeom in zoom.html): at most 8 cells a side are drawn, and 3 layers."""
+    if not is_num(e.get("w")) or not is_num(e.get("h")):
+        return []
+    n, far = len(shape), 12 * (min(shape[0], 3) - 1) if len(shape) > 2 else 0
+    named = any(o.get("op") == "slice" and o.get("ent") == e["id"] and has_text(o.get("label")) for o in ops)
+    w = (28 + 6 * len(str(shape[-2] - 1)) if n > 1 else 14) + 12 + far + 26 * min(shape[-1], 8)
+    h = (66 if e.get("sub") else 50) + 14 + far + 16 * (min(shape[-2], 8) if n > 1 else 1) + 14 + 16 * named
+    return [f"{e['id']} is too small for the shape {shape_text(shape)}: it needs at least {w} x {h}, got {e['w']} x {e['h']}"] if e["w"] < w or e["h"] < h else []
+
+
+def graph_walk(ids, edges):
+    """Depth first, from every node and along every edge in the order they were declared.
+    Returns (the edges that go back to a node still being walked, the first cycle met that way or None)."""
+    seen, path, back, cycle = {}, [], [], []
+
+    def go(a):
+        seen[a] = "open"
+        path.append(a)
+        for q in edges:
+            if q["from"] == a:
+                b = q["to"]
+                if seen.get(b) == "open":
+                    back.append(q)
+                    if not cycle:
+                        cycle.extend(path[path.index(b):])
+                elif b not in seen:
+                    go(b)
+        path.pop()
+        seen[a] = "done"
+
+    for i in ids:
+        if i not in seen:
+            go(i)
+    return back, cycle or None
+
+
+def graph_layers(ids, edges):
+    """The layer of every node: 0 with nothing coming in, else one more than the last of those before it. Edges that go back do not count."""
+    back = graph_walk(ids, edges)[0]
+    fwd, layer, moved = [q for q in edges if q not in back], {i: 0 for i in ids}, True
+    while moved:
+        moved = False
+        for q in fwd:
+            if layer[q["to"]] <= layer[q["from"]]:
+                layer[q["to"]], moved = layer[q["from"]] + 1, True
+    return layer
+
+
+def graph_order(ids, edges):
+    """Again and again the first declared node whose predecessors are all in. Only for a graph without cycles."""
+    out = []
+    while len(out) < len(ids):
+        out.append(next(i for i in ids if i not in out and all(q["from"] in out for q in edges if q["to"] == i)))
+    return out
+
+
+def graph_room(e, ids, edges, ops):
+    """What is wrong with the size of a graph (gGeom in zoom.html): layers side by side, an edge over several layers takes a lane in those between."""
+    if not is_num(e.get("w")) or not is_num(e.get("h")) or not ids:
+        return []
+    layer = graph_layers(ids, edges)
+    n = max(layer.values()) + 1
+    back = sum(layer[q["to"]] <= layer[q["from"]] for q in edges)
+    lanes = [sum(layer[q["from"]] < k < layer[q["to"]] for q in edges) for k in range(n)]
+    lr, top = e.get("dir", "LR") == "LR", (66 if e.get("sub") else 50) + 16 * any(o.get("op") == "mark" and o.get("ent") == e["id"] and has_text(o.get("label")) for o in ops)
+    along = n * (48 if lr else 34) + (n - 1) * 34 + 28 + (36 if back else 0)
+    across = max(sum(v == k for v in layer.values()) * ((34 if lr else 48) + 18) + 14 * lanes[k] for k in range(n)) + 10 * back + 8
+    w, h = (along, top + across) if lr else (across + 12, top + along)
+    return [f"{e['id']} is too small for {len(ids)} nodes in {n} layers: it needs at least {w} x {h}, got {e['w']} x {e['h']}"] if e["w"] < w or e["h"] < h else []
+
+
+def buckets_room(e, n):
+    """What is wrong with the size of a ruler that n values stand on at once: each has its own lane above (its arc) and below (its label)."""
+    h = (66 if e.get("sub") else 50) + 24 * n + 18 * n + 34
+    return [f"{e['id']} is too low for {n} values at once: it needs h >= {h}, got {e['h']}"] if is_num(e.get("h")) and e["h"] < h else []
+
+
+def check_math_tool(e, ops, R):
+    """The fields of a tensor, a distribution, a ruler or a graph. False when it is too broken to replay."""
+    typ, before = e.get("type"), len(R.err)
+    name = f"scene entity {e['id']}: {typ}"
+    if typ == "tensor":
+        shape, dims = e.get("shape"), e.get("dims")
+        if not is_shape(shape):
+            R.e(f"{name} needs shape, 1 to 3 whole numbers >= 1; got {shape}")
+            return False
+        if dims is not None and not (isinstance(dims, list) and len(dims) == len(shape) and all(has_text(d) for d in dims)):
+            R.e(f"{name}: dims must name each of the {len(shape)} dimensions, got {dims}")
+        if "values" in e and flat_values(e["values"], shape) is None:
+            R.e(f"{name}: values must be nested lists of numbers of the shape {shape_text(shape)}")
+        for m in tensor_room(e, shape, ops):
+            R.e(f"scene entity {m}")
+    elif typ == "dist":
+        L = e.get("items")
+        if not isinstance(L, list) or not L or not all(isinstance(q, dict) and is_id(q.get("id")) and has_text(q.get("label")) and is_num(q.get("v")) for q in L):
+            R.e(f"{name} needs items, each with an id (a text), a label and v (a number)")
+            return False
+        if len({q["id"] for q in L}) < len(L):
+            R.e(f"{name}: two items have the same id")
+        n, band = len(L), 46 * any(o.get("op") == "pick" and o.get("ent") == e["id"] and "u" in o for o in ops)
+        w, h = (28 + 30 * n, 140) if n <= 8 else (200, 60 + 15 * n)
+        h += band + (16 if e.get("sub") else 0)
+        if is_num(e.get("w")) and is_num(e.get("h")) and (e["w"] < w or e["h"] < h):
+            R.e(f"{name} needs at least {w} x {h} for {n} bars, got {e['w']} x {e['h']}")
+    elif typ == "buckets":
+        M = e.get("marks")
+        if not isinstance(M, list) or not M or not all(is_num(m) for m in M) or any(a >= b for a, b in zip(M, M[1:])):
+            R.e(f"{name} needs marks, numbers that go up without repeats; got {M}")
+        if e.get("mode", "up") not in ("up", "down"):
+            R.e(f"{name}: mode must be up or down, got {e['mode']}")
+        if "maxRatio" in e and not (is_num(e["maxRatio"]) and e["maxRatio"] >= 1):
+            R.e(f"{name}: maxRatio must be a number >= 1, got {e['maxRatio']}")
+        if len(R.err) == before and is_num(e.get("w")) and e["w"] < 40 + 28 * len(M):
+            R.e(f"{name} is too narrow for {len(M)} marks: it needs w >= {40 + 28 * len(M)}")
+        for m in buckets_room(e, 1):
+            R.e(f"scene entity {m}")
+    elif typ == "graph":
+        L, G = e.get("nodes"), e.get("edges")
+        if not isinstance(L, list) or not all(isinstance(q, dict) and is_id(q.get("id")) and has_text(q.get("label")) for q in L):
+            R.e(f"{name} needs nodes, each with an id (a text) and a label; [] when empty")
+            return False
+        ids = [q["id"] for q in L]
+        if len(set(ids)) < len(ids):
+            R.e(f"{name}: two nodes have the same id")
+        if len(ids) > GRAPH_MAX:
+            R.e(f"{name} holds at most {GRAPH_MAX} nodes, got {len(ids)}")
+        if e.get("dir", "LR") not in ("LR", "TB"):
+            R.e(f"{name}: dir must be LR or TB, got {e['dir']}")
+        if e.get("order", "topo") not in ("topo", "reverse"):
+            R.e(f"{name}: order must be topo or reverse, got {e['order']}")
+        if not isinstance(e.get("cyclic", False), bool):
+            R.e(f"{name}: cyclic is true or false")
+        if not isinstance(G, list) or not all(isinstance(q, list) and len(q) == 2 and all(i in ids for i in q) for q in G):
+            R.e(f"{name} needs edges, each [from, to], two of its nodes; [] when there are none")
+            return False
+        if any(q in G[:i] for i, q in enumerate(G)):
+            R.e(f"{name}: an edge is there twice")
+        edges = [{"from": a, "to": b} for a, b in G]
+        cycle = graph_walk(ids, edges)[1]
+        if cycle and not e.get("cyclic"):
+            R.e(f"{name} has a cycle: {' -> '.join(cycle + cycle[:1])}; write cyclic: true if that is meant")
+        if len(R.err) == before:
+            for m in graph_room(e, ids, edges, ops):
+                R.e(f"scene entity {m}")
+    return len(R.err) == before
+
+
+class Maths:
+    """Whether shapes fit, which mark a value goes to, which bar is picked, what comes after what. The scene only says "multiply these two".
+    Same rules as in apply() of these four tools in template/zoom.html: change both together. Sums run in a plain loop, in the declared order,
+    because sum() rounds differently from the page."""
+
+    def __init__(self, waits, ops):
+        self.E, self.ent, self.ops = waits.E, waits.ent, ops
+        for i, e in self.E.items():
+            typ, x = e.get("type"), self.ent[i]
+            if typ == "tensor":
+                x.update(shape=list(e["shape"]), vals=flat_values(e["values"], e["shape"]) if "values" in e else {}, slices={})
+            if typ == "dist":
+                x.update(bars=[{"id": q["id"], "label": q["label"], "v": q["v"], "cut": False} for q in e["items"]], prob=False, pick=None)
+            if typ == "buckets":
+                x["drops"] = []
+            if typ == "graph":
+                x.update(nodes=[dict(n) for n in e["nodes"]], edges=[{"from": a, "to": b} for a, b in e["edges"]], order=None, visited=[], marks={}, found=None)
+                self.layers(x)
+
+    @staticmethod
+    def layers(x):
+        x["layer"] = graph_layers([n["id"] for n in x["nodes"]], x["edges"])
+
+    def cell_ok(self, ent, at):
+        """[row, col, ...] names a cell of this tensor right now."""
+        shape = self.ent[ent]["shape"]
+        return isinstance(at, list) and len(at) == len(shape) and all(is_count(i, 0) and i < n for i, n in zip(at, shape))
+
+    def apply(self, o):
+        """One op. Returns what is wrong with it (and then changes nothing)."""
+        op, ent = o["op"], o.get("ent")
+        e = self.E.get(ent)
+        if e is None:
+            return [] if "ent" in o else [f"{op} needs ent"]       # an unknown entity is reported by the caller
+        typ = MATH_OPS.get(op) or MATH_SHARED[op]
+        if e.get("type") != typ:
+            return [f"{op} needs ent to be {typ}, and {ent} is a {e.get('type')}"]
+        return getattr(self, typ)(o, self.ent[ent], e) or []
+
+    # tensor. vals: {"row,col": number}, only the cells that have one; nothing at all for a tensor that is only a shape
+    @staticmethod
+    def rekey(vals, f):
+        """The same numbers in other places: f(index) is where one goes, None when it does not come along."""
+        out = {}
+        for k, v in vals.items():
+            to = f([int(i) for i in k.split(",")])
+            if to is not None:
+                out[",".join(map(str, to))] = v
+        return out
+
+    def tensor(self, o, x, e):
+        op, ent, shape = o["op"], o["ent"], x["shape"]
+        full = lambda y: len(y["vals"]) == math.prod(y["shape"])
+
+        def others(k):
+            """The tensors named in o[k] and what is wrong with them."""
+            L = o.get(k) if isinstance(o.get(k), list) else [o.get(k)]
+            bad = [i for i in L if not isinstance(i, str) or self.E.get(i, {}).get("type") != "tensor"]
+            return [self.ent[i] for i in L if i not in bad], [f"{op}: {k} names {bad[0]}, which is not a tensor of this scene"] if bad else []
+
+        def no_dim():
+            d = o.get("dim")
+            return [] if is_count(d, 0) and d < len(shape) else [f"{op}: {ent} has the shape {shape_text(shape)} and no dim {d} (they count from 0)"]
+
+        if op in ("put", "clear"):
+            if not self.cell_ok(ent, o.get("at")):
+                return [f"{ent} has no cell {o.get('at')}: its shape is {shape_text(shape)}"]
+            if op == "put" and not is_num(o.get("v")):
+                return [f"put into a tensor needs v, a number; got {o.get('v')}"]
+            if "who" in o:
+                return ["put into a tensor takes no who: its cells belong to nobody"]
+            k = ",".join(map(str, o["at"]))
+            if op == "put":
+                x["vals"][k] = o["v"]
+            else:
+                x["vals"].pop(k, None)
+        elif op == "slice":
+            if not is_id(o.get("id")):
+                return ["slice needs an id, a text"]
+            if o.get("off"):
+                return [] if x["slices"].pop(o["id"], None) else [f"slice {o['id']} is not on {ent}"]
+            q = dict(x["slices"].get(o["id"]) or {}, **{k: o[k] for k in ("dim", "from", "to", "label", "color") if k in o})
+            d, a, b = q.get("dim"), q.get("from"), q.get("to")
+            if not is_count(d, 0) or d >= len(shape):
+                return [f"slice: {ent} has the shape {shape_text(shape)} and no dim {d} (they count from 0)"]
+            if not is_count(a, 0) or not is_count(b, 0) or not a <= b < shape[d]:
+                return [f"slice {o['id']}: {a} to {b} is outside dim {d} of {ent}, which goes from 0 to {shape[d] - 1}"]
+            x["slices"][o["id"]] = q
+        elif op == "take":
+            dst, bad = others("into")
+            bad = bad or ([] if len(dst) == 1 else ["take goes into one tensor"]) or no_dim()
+            if bad:
+                return bad
+            d, i, want = o["dim"], o.get("index"), shape[:o["dim"]] + shape[o["dim"] + 1:]
+            if not is_count(i, 0) or i >= shape[d]:
+                return [f"take: dim {d} of {ent} goes from 0 to {shape[d] - 1}, and there is no {i}"]
+            if dst[0]["shape"] != want:
+                return [f"take: a slice of dim {d} of {ent} {shape_text(shape)} has the shape {shape_text(want)}, and {o['into']} is {shape_text(dst[0]['shape'])}"]
+            dst[0]["vals"] = self.rekey(x["vals"], lambda k: k[:d] + k[d + 1:] if k[d] == i else None)
+        elif op in ("split", "concat"):
+            k = "into" if op == "split" else "from"
+            L, bad = others(k)
+            bad = bad or ([] if len(L) > 1 else [f"{op} needs {k}, at least two tensors"]) or no_dim()
+            if bad:
+                return bad
+            if op == "split" and len(set(o[k])) < len(L):
+                return ["split: into names a tensor twice"]
+            d = o["dim"]
+            if any(len(y["shape"]) != len(shape) or y["shape"][:d] + y["shape"][d + 1:] != shape[:d] + shape[d + 1:] for y in L) or sum(y["shape"][d] for y in L) != shape[d]:
+                return [f"{op}: {' + '.join(shape_text(y['shape']) for y in L)} along dim {d} does not make {ent} {shape_text(shape)}"]
+            at, whole = 0, {}
+            for y in L:
+                n = y["shape"][d]
+                if op == "split":
+                    y["vals"] = self.rekey(x["vals"], lambda k: k[:d] + [k[d] - at] + k[d + 1:] if at <= k[d] < at + n else None)
+                else:
+                    whole.update(self.rekey(y["vals"], lambda k: k[:d] + [k[d] + at] + k[d + 1:]))
+                at += n
+            if op == "concat":
+                x["vals"] = whole
+        elif op in ("add", "matmul"):
+            L, bad = others("from")
+            if bad or len(L) != 2:
+                return bad or [f"{op} needs from, two tensors"]
+            A, B = L
+            a, b, out = A["shape"], B["shape"], {}
+            said = f"{shape_text(a)} {'+' if op == 'add' else '·'} {shape_text(b)} -> {shape_text(shape)}"
+            if op == "add":
+                wide = a != b and len(b) == 1 and b[0] == a[-1]    # one row, added to every row
+                if a != shape or not (a == b or wide):
+                    return [f"add: shapes do not match: {said}"]
+                if wide and o.get("broadcast") is not True:
+                    return [f"add: {said} adds the one row to every row; write broadcast: true if that is meant"]
+                if full(A) and full(B):
+                    out = {k: v + B["vals"][k.split(",")[-1] if wide else k] for k, v in A["vals"].items()}
+            else:
+                if len(a) != 2 or len(b) != 2 or a[1] != b[0] or shape != [a[0], b[1]]:
+                    return [f"matmul: shapes do not match, it must be [n, k] · [k, m] -> [n, m]: {said}"]
+                if full(A) and full(B):
+                    for i in range(a[0]):
+                        for j in range(b[1]):
+                            s = 0
+                            for k in range(a[1]):
+                                s += A["vals"][f"{i},{k}"] * B["vals"][f"{k},{j}"]
+                            out[f"{i},{j}"] = s
+            x["vals"] = out
+        else:
+            new = o.get("shape")
+            if not is_shape(new):
+                return [f"reshape needs shape, 1 to 3 whole numbers >= 1; got {new}"]
+            if math.prod(new) != math.prod(shape):
+                return [f"reshape: {shape_text(shape)} has {math.prod(shape)} cells and {shape_text(new)} has {math.prod(new)}"]
+            room = tensor_room(e, new, self.ops)
+            if room:
+                return room
+
+            def to(k):
+                n, out = 0, []
+                for i, m in zip(k, shape):
+                    n = n * m + i
+                for m in reversed(new):
+                    out.insert(0, n % m)
+                    n //= m
+                return out
+            x.update(vals=self.rekey(x["vals"], to), shape=list(new), slices={})
+
+    # distribution. A bar that is cut takes no part any more
+    def dist(self, o, x, e):
+        op, ent, live = o["op"], o["ent"], [q for q in x["bars"] if not q["cut"]]
+
+        def norm(L):
+            total = 0
+            for q in L:
+                total += q["v"]
+            for q in L:
+                q["v"] = q["v"] / total
+
+        if op in ("score", "scale", "softmax") and x["prob"]:
+            return [f"{op}: {ent} already holds probabilities (after a softmax)"]
+        if op == "score":
+            q = next((q for q in x["bars"] if q["id"] == o.get("id")), None)
+            if q is None:
+                return [f"score: {ent} has no {o.get('id')}"]
+            if q["cut"]:
+                return [f"score: {o['id']} was cut from {ent}"]
+            if not is_num(o.get("v")):
+                return ["score needs v, a number"]
+            q["v"] = o["v"]
+        elif op == "scale":
+            if not is_num(o.get("div")) or o["div"] <= 0:
+                return [f"scale needs div, a number > 0; got {o.get('div')}"]
+            for q in x["bars"]:
+                q["v"] = q["v"] / o["div"]
+        elif op == "softmax":
+            most = max(q["v"] for q in live)
+            for q in x["bars"]:
+                q["v"] = 0 if q["cut"] else math.exp(q["v"] - most)
+            norm(live)
+            x["prob"] = True
+        elif op == "cut":
+            if ("top" in o) == ("p" in o):
+                return ["cut needs either top (how many stay) or p (how much of the probability stays)"]
+            order = sorted(live, key=lambda q: -q["v"])            # of equals the one declared first comes first
+            if "top" in o:
+                if not is_count(o["top"], 1):
+                    return [f"cut: top must be a whole number >= 1, got {o['top']}"]
+                keep = order[:o["top"]]
+            else:
+                if not is_num(o["p"]) or not 0 < o["p"] <= 1:
+                    return [f"cut: p must be more than 0 and at most 1, got {o['p']}"]
+                if not x["prob"]:
+                    return [f"cut by p: {ent} holds scores, not probabilities; softmax first"]
+                keep, total = [], 0
+                for q in order:
+                    keep.append(q)
+                    total += q["v"]
+                    if total >= o["p"] - NEAR:
+                        break
+            for q in live:
+                q["cut"] = not any(q is k for k in keep)
+            if x["prob"]:
+                norm([q for q in live if not q["cut"]])
+        else:
+            if ("u" in o) == ("how" in o) or o.get("how", "max") != "max":
+                return ["pick needs either how: max or u (a number from 0 up to, not including, 1)"]
+            if "how" in o:
+                hit = max(live, key=lambda q: q["v"])              # the first of equals
+            else:
+                if not is_num(o["u"]) or not 0 <= o["u"] < 1:
+                    return [f"pick: u must be from 0 up to, not including, 1; got {o['u']}"]
+                if not x["prob"]:
+                    return [f"pick by u: {ent} holds scores, not probabilities; softmax first"]
+                hit, total = live[-1], 0
+                for q in live:
+                    total += q["v"]
+                    if total > o["u"] + NEAR:
+                        hit = q
+                        break
+            if "expect" in o and o["expect"] != hit["id"]:
+                return [f"pick: {hit['id']} comes out of {ent}, and the scene expects {o['expect']}"]
+        x["pick"] = {"id": hit["id"], "u": o.get("u")} if op == "pick" else None
+
+    def buckets(self, o, x, e):
+        ent, M, v = o["ent"], e["marks"], o.get("v")
+        there = [q["id"] for q in x["drops"]]
+        if o["op"] == "remove":
+            if o.get("id") not in there:
+                return [f"remove: {ent} has no {o.get('id')}"]
+            x["drops"] = [q for q in x["drops"] if q["id"] != o["id"]]
+            return
+        if not is_id(o.get("id")) or not is_num(v):
+            return ["land needs an id (a text) and v (a number)"]
+        if o["id"] in there:
+            return [f"land: {ent} already has {o['id']}"]
+        if "maxRatio" in e and v <= 0:
+            return [f"land: with a maxRatio v must be more than 0, got {v}"]
+        fit = [m for m in M if m >= v][:1] if e.get("mode", "up") == "up" else [m for m in M if m <= v][-1:]
+        mark = fit[0] if fit else None
+        ok = mark is not None and not ("maxRatio" in e and mark / v > e["maxRatio"])
+        if "expect" in o and o["expect"] != (mark if ok else None):
+            why = f"goes to {mark}" if ok else "finds no mark" if mark is None else f"would go to {mark}, more than {e['maxRatio']} times as much, so to none"
+            return [f"land: {v} {why} on {ent}, and the scene expects {o['expect']}"]
+        room = buckets_room(e, len(there) + 1)
+        if room:
+            return room
+        x["drops"].append({"id": o["id"], "v": v, "label": o.get("label"), "mark": mark, "ok": ok})
+
+    def graph(self, o, x, e):
+        op, ent, ids, edges = o["op"], o["ent"], [n["id"] for n in x["nodes"]], x["edges"]
+        if op in ("node", "unnode", "visit") and not is_id(o.get("id")):
+            return [f"{op} needs an id, a text"]
+        if op == "node" and o["id"] in ids:
+            new = o.get("set")
+            if not isinstance(new, dict) or not new or not set(new) <= {"label", "note", "tag", "color"}:
+                return [f"node {o['id']} exists; change it with \"set\": label / note / tag / color only, got {new}"]
+            n = next(n for n in x["nodes"] if n["id"] == o["id"])
+            if not has_text(new.get("label", n["label"])):
+                return ["node: label cannot be empty"]
+            n.update(new)
+            return
+        if op in ("unnode", "visit") and o["id"] not in ids:
+            return [f"{op}: {ent} has no node {o['id']}"]
+        if op == "node":
+            if not has_text(o.get("label")) or "parent" in o or "set" in o:
+                return [f"a new node of a graph needs id and label (and no parent, no set); got {o['id']}"]
+            if len(ids) == GRAPH_MAX:
+                return [f"node: {ent} already holds {GRAPH_MAX} nodes, more than that cannot be drawn"]
+            room = graph_room(e, ids + [o["id"]], edges, self.ops)
+            if room:
+                return room
+            x["nodes"].append({k: o[k] for k in ("id", "label", "note", "tag", "color") if k in o})
+        elif op == "unnode":
+            mine = [q for q in edges if o["id"] in (q["from"], q["to"])]
+            if mine:
+                return [f"unnode: {o['id']} still has the edge {mine[0]['from']} -> {mine[0]['to']}; take it off first"]
+            x["nodes"] = [n for n in x["nodes"] if n["id"] != o["id"]]
+            x["visited"] = [q for q in x["visited"] if q["id"] != o["id"]]
+            x["marks"].pop(o["id"], None)
+        elif op == "edge":
+            a, b = o.get("from"), o.get("to")
+            for i in (a, b):
+                if i not in ids:
+                    return [f"edge: {ent} has no node {i}"]
+            had = next((q for q in edges if q["from"] == a and q["to"] == b), None)
+            if o.get("off"):
+                if had is None:
+                    return [f"edge: there is no edge {a} -> {b} on {ent}"]
+                edges.remove(had)
+            else:
+                if had is not None:
+                    return [f"edge: {a} -> {b} is already on {ent}"]
+                q = {k: o[k] for k in ("from", "to", "label") if k in o}
+                cycle = graph_walk(ids, edges + [q])[1]
+                if cycle and not e.get("cyclic"):
+                    return [f"edge: {a} -> {b} closes a cycle on {ent}: {' -> '.join(cycle + cycle[:1])}; give it cyclic: true if that is meant"]
+                room = graph_room(e, ids, edges + [q], self.ops)
+                if room:
+                    return room
+                edges.append(q)
+        elif op == "sort":
+            cycle = graph_walk(ids, edges)[1]
+            if cycle:
+                return [f"sort: {ent} has a cycle, so there is no order: {' -> '.join(cycle + cycle[:1])}"]
+            x["order"] = graph_order(ids, edges)
+            return
+        elif op == "visit":
+            been = [q["id"] for q in x["visited"]]
+            if o["id"] in been:
+                return [f"visit: {o['id']} was visited before"]
+            first = {"topo": [q["from"] for q in edges if q["to"] == o["id"]], "reverse": [q["to"] for q in edges if q["from"] == o["id"]]}.get(e.get("order"), [])
+            late = [i for i in first if i not in been]
+            if late:
+                return [f"visit: {o['id']} comes after {late[0]} (order: {e['order']}), which was not visited yet"]
+            x["visited"].append({"id": o["id"], "n": x["visited"][-1]["n"] + 1 if been else 1})
+            return
+        elif op == "mark":
+            if o.get("off"):
+                x.update(marks={}, visited=[])
+                return
+            if not isinstance(o.get("ids"), list) or not o["ids"]:
+                return ["mark needs ids, a list of nodes (or off: true)"]
+            for i in o["ids"]:
+                if i not in ids:
+                    return [f"mark: {ent} has no node {i}"]
+            for i in o["ids"]:
+                x["marks"][i] = {"color": o.get("color"), "label": o.get("label")}
+            return
+        else:
+            if o.get("off"):
+                x["found"] = None
+                return
+            if o.get("cycle") is not True:
+                return ["find on a graph needs cycle: true (or off: true)"]
+            cycle = graph_walk(ids, edges)[1]
+            if "expect" in o and o["expect"] is not bool(cycle):
+                return [f"find: {ent} has {'the cycle ' + ' -> '.join(cycle + cycle[:1]) if cycle else 'no cycle'}, and the scene expects {o['expect']}"]
+            x["found"] = {"cycle": cycle}
+            return
+        x.update(order=None, found=None)                           # another graph now: its order and its cycle are no longer known
+        self.layers(x)
+
+
 def replay_scene(sc, R, upto=None):
     """Play every op, reporting the ones that meet a state they cannot. Stops after step `upto` (0: after the setup; None: all).
     Returns {"ent": {id: state}, "counts": {counter: value}, "fut": {item: state}, "hand": {item: the entity it is in},
@@ -1496,12 +2036,13 @@ def replay_scene(sc, R, upto=None):
     spans, points = {}, {}   # (entity, span id) / pointer id -> what it covers / joins right now
 
     def ref_ok(ref):
-        """[array, cell] / [map, row] / [tree, list, skiplist, heap, hashtable, log, record or callstack, one of its elements] / [entity]"""
+        """[array or tensor, cell] / [map, row] / [tree, graph, list, skiplist, heap, hashtable, log, record or callstack, one of its elements] / [entity]"""
         if not (isinstance(ref, list) and ref and ref[0] in E): return False
         e = E[ref[0]]
         if len(ref) == 1: return True
         if len(ref) != 2: return False
         if e.get("type") == "array": return cell_index(e, ref[1]) is not None
+        if e.get("type") == "tensor": return maths.cell_ok(e["id"], ref[1])
         if e.get("type") == "map": return ref[1] in [r["id"] for r in e.get("rows") or []]
         return ref[1] in (list(trees[e["id"]]) if e.get("type") == "tree" else structs.names(e["id"]))
 
@@ -1510,13 +2051,14 @@ def replay_scene(sc, R, upto=None):
     records = Records(waits)
     structs = Structs(waits, scene_ops(sc))
     bytes_ = Bytes(waits, scene_ops(sc))
+    maths = Maths(waits, scene_ops(sc))
     for e in E.values():
         if e.get("type") == "list":
             for m in structs.list_room(e, len(e["nodes"])): R.e(f"scene entity {m}")
-    on = {}   # item -> [list, node] it sits on
+    on = {}   # item -> [list or graph, node] it sits on
     OPS = {"spawn", "move", "gone", "set", "state", "var", "wire", "segs", "batch", "alloc", "free", "hash", "pulse", "flash", "run", "node", "unnode",
-           "put", "clear", "cursor", "span", "point", "lookup", "count", "transfer", "cas"} | set(WAIT_OPS) | set(RECORD_OPS) | set(STRUCT_OPS) | set(BYTE_OPS)
-    NEEDS = {"put": ("array",), "clear": ("array",), "cursor": ("array", "log", "ring", "record"), "span": ("array", "log", "record"), "count": ("counter",), "cas": ("counter",)}
+           "put", "clear", "cursor", "span", "point", "lookup", "count", "transfer", "cas"} | set(WAIT_OPS) | set(RECORD_OPS) | set(STRUCT_OPS) | set(BYTE_OPS) | set(MATH_OPS)
+    NEEDS = {"put": ("array", "tensor"), "clear": ("array", "tensor"), "cursor": ("array", "log", "ring", "record"), "span": ("array", "log", "record"), "count": ("counter",), "cas": ("counter",)}
     def chk(o, where):
         op = o.get("op")
         if op not in OPS:
@@ -1538,10 +2080,10 @@ def replay_scene(sc, R, upto=None):
             if not (isinstance(loc, list) and loc and loc[0] in E): R.e(f"{where}: {k} must be [entity] or [map, row]; got {loc}")
             elif E[loc[0]].get("type") == "map" and (len(loc) < 2 or loc[1] not in {r["id"] for r in E[loc[0]].get("rows") or []}): R.e(f"{where}: map {loc[0]} needs a row id, got {loc}")
             elif E[loc[0]].get("type") == "tree" and (len(loc) < 2 or loc[1] not in trees[loc[0]]): R.e(f"{where}: tree {loc[0]} needs a node that exists at this point, got {loc}")
-            elif E[loc[0]].get("type") == "list":
-                if len(loc) < 2 or loc[1] not in structs.names(loc[0]): R.e(f"{where}: list {loc[0]} needs a node that exists at this point, got {loc}")
+            elif E[loc[0]].get("type") in ("list", "graph"):
+                if len(loc) < 2 or loc[1] not in structs.names(loc[0]): R.e(f"{where}: {E[loc[0]]['type']} {loc[0]} needs a node that exists at this point, got {loc}")
                 else: on[o.get("item")] = loc
-            elif E[loc[0]].get("type") in ("group", "log", "array", "capacity", "counter", "lock", "bell", "timer", "timeline", "gate", "version", "skiplist", "heap", "hashtable", "ring", "record", "callstack"): R.e(f"{where}: items cannot sit in a {E[loc[0]]['type']} ({loc[0]})")
+            elif E[loc[0]].get("type") in ("group", "log", "array", "capacity", "counter", "lock", "bell", "timer", "timeline", "gate", "version", "skiplist", "heap", "hashtable", "ring", "record", "callstack", "tensor", "dist", "buckets"): R.e(f"{where}: items cannot sit in a {E[loc[0]]['type']} ({loc[0]})")
             elif loc[0] in stacks:
                 if o.get("front"): R.e(f"{where}: front does not apply to a stack ({loc[0]}); a new item always goes on top")
                 stacks[loc[0]].append(o.get("item"))
@@ -1550,18 +2092,24 @@ def replay_scene(sc, R, upto=None):
         for k in ("via", "wire"):
             if k in o and o[k] not in W: R.e(f"{where}: unknown wire {o[k]}")
         if op == "wire" and o.get("id") not in W: R.e(f"{where}: unknown wire {o.get('id')}")
-        if op in STRUCT_OPS or op in BYTE_OPS or (op == "node" and E.get(o.get("ent"), {}).get("type") == "list"):
+        typ = E.get(o.get("ent"), {}).get("type")
+        math_ = op in MATH_OPS or (op in MATH_SHARED and typ == MATH_SHARED[op])
+        if op in STRUCT_OPS or op in BYTE_OPS or math_ or (op == "node" and typ == "list"):
             before = set(structs.names(o["ent"])) if o.get("ent") in E else set()
-            tool = bytes_ if op in BYTE_OPS or E.get(o.get("ent"), {}).get("type") == "ring" else structs
+            tool = maths if math_ else bytes_ if op in BYTE_OPS or typ == "ring" else structs
             for m in tool.apply(o): R.e(f"{where}: {m}")
             for gone in before - set(structs.names(o["ent"]) if before else ()):
                 for pid, p in points.items():
                     if [o["ent"], gone] in (p.get("from"), p.get("to")): R.e(f"{where}: pointer {pid} still points at {gone} in {o['ent']}; take it off first")
                 for i, loc in on.items():
                     if loc == [o["ent"], gone]: R.e(f"{where}: {i} still sits on node {gone} of {o['ent']}; move it first")
+            if op == "reshape":                                    # cells have no names of their own: look whether the pointers still find theirs
+                for pid, p in points.items():
+                    for k in ("from", "to"):
+                        if p.get(k) and p[k][0] == o.get("ent") and not ref_ok(p[k]): R.e(f"{where}: pointer {pid} still points at {p[k][1]} in {o['ent']}; take it off first")
         elif op in ("node", "unnode"):
             nodes = trees.get(o.get("ent"))
-            if nodes is None: R.e(f"{where}: {op} needs ent to be a tree{' or a list' if op == 'node' else ''}")
+            if nodes is None: R.e(f"{where}: {op} needs ent to be a tree{' or a list' if op == 'node' else ''} or a graph")
             elif op == "unnode":
                 if o.get("id") not in nodes: R.e(f"{where}: node {o.get('id')} is not in the tree")
                 elif o["id"] in nodes.values(): R.e(f"{where}: node {o['id']} still has children; remove or move them first")
@@ -1586,7 +2134,8 @@ def replay_scene(sc, R, upto=None):
             for m in records.apply(o): R.e(f"{where}: {m}")
         elif op in WAIT_OPS:
             for m in waits.apply(o): R.e(f"{where}: {m}")
-        if op in NEEDS and "ent" not in o: R.e(f"{where}: {op} needs ent")
+        if math_: pass
+        elif op in NEEDS and "ent" not in o: R.e(f"{where}: {op} needs ent")
         elif op in NEEDS and o["ent"] not in E: pass   # reported above
         elif op in NEEDS and E[o["ent"]].get("type") not in NEEDS[op]: R.e(f"{where}: {op} needs ent to be {' or '.join(NEEDS[op])}, and {o['ent']} is a {E[o['ent']].get('type')}")
         elif op in ("put", "clear"):
@@ -1678,7 +2227,7 @@ def validate_scene(spec, R):
                     R.e(f"scene step {i + 1}: focus on unknown entity {f}")
         # every op must refer to things that exist, in an order that makes sense (replay the scene)
         ET = {"thread", "external", "queue", "map", "log", "array", "capacity", "group", "tree", "stack", "counter",
-              "lock", "bell", "channel", "timer", "timeline", "gate", "version", "list", "skiplist", "heap", "hashtable", "ring", "record", "callstack"}
+              "lock", "bell", "channel", "timer", "timeline", "gate", "version", "list", "skiplist", "heap", "hashtable", "ring", "record", "callstack", "tensor", "dist", "buckets", "graph"}
         E = {e["id"]: e for e in sc.get("entities") or []}
         all_ops, playable = scene_ops(sc), True
         for e in E.values():
@@ -1710,7 +2259,7 @@ def validate_scene(spec, R):
             if e.get("type") == "tree" and not isinstance(e.get("nodes"), list):
                 R.e(f"scene entity {e['id']}: tree needs nodes (the nodes it starts with; [] for an empty tree)")
             check_waiting_tool(e, E, R)
-            playable = check_record_tool(e, R) and check_struct_tool(e, R) and sound and playable
+            playable = check_record_tool(e, R) and check_struct_tool(e, R) and check_math_tool(e, all_ops, R) and sound and playable
         # the lanes for cursors and span labels take their room out of an array's h (arrayGeom in zoom.html): cells must stay readable
         for e in E.values():
             if e.get("type") != "array" or not (e.get("cols") and e.get("rowsN")) or not is_num(e.get("h")):
