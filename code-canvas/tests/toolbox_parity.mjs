@@ -192,6 +192,48 @@ def graph(kind):
             + [O("find", "G", off=True), O("node", "G", id=i(), label="x"), O("node", "G", id=i(), set={"note": "n%d" % r.randint(1, 9), "color": "c3"}), O("unnode", "G", id=i()), O("unnode", "G", id=i()), O("mark", "G", ids=[i(), i()], color="c5", label="x"), O("mark", "G", ids=[i()])] + ([O("mark", "G", off=True)] if r.random() < .5 else []))
     return make
 
+def loop(r):
+    n = r.randint(3, 8)
+    e = box("L", "loop", 1200, 900, stations=[{"id": i, "label": i} for i in A[:n]], **({"by": "w1"} if r.random() < .5 else {}))
+    return [e, box("l", "lock"), box("ext", "external")] + [box("w1", "thread")], {}, [], lambda r: r.choice([O("advance", "L")] * 8 + [O("advance", "L", to=r.choice(A[:n]))] * 6 + [O("acquire", "l", who=r.choice(["w1", "ext"])), O("release", "l", who=r.choice(["w1", "ext"]))] + ([O("break", "L")] if r.random() < .15 else []))
+def pipeline(**kind):
+    def make(r):
+        n = r.randint(2, 7)
+        e = box("P", "pipeline", 2400, 400, stages=[{"id": i, "label": i} for i in A[:n]], **kind)
+        def op(r):
+            i = {} if r.random() < .25 else {"item": r.choice("abcdef")}
+            return r.choice([O("advance", "P", **i)] * 9 + [O("turn", "P", **i)] * 2 + [O("move", item=r.choice("abcdef"), to=[r.choice(["ext", "s"])])] * 5 + ([O("gone", item=r.choice("abcdef"))] if r.random() < .3 else []) + [O("spawn", item=r.choice("abcdef"), at=["ext"])])
+        return [e, box("s", "stack")] + PEOPLE, ITEMS, SPAWN, op
+    return make
+def dispatch(by):
+    def make(r):
+        n = r.randint(2, 6)
+        B = [{"id": i, "label": i} for i in A[:n]]
+        if by == "match":
+            for q in B:
+                lo = r.randint(0, 9)
+                q["when"] = {"lo": lo, "hi": lo + r.randint(1, 4)} if r.random() < .5 else r.sample([0, 1, 2.5, 3, "x", "y", "z"], r.randint(1, 3))
+            if r.random() < .6:
+                q = r.choice(B)
+                del q["when"]
+                q["default"] = True
+        e = box("D", "dispatch", 2400, 400, by=by, branches=B, **({} if by == "round" else {"key": "k"}))
+        def op(r):
+            k = r.choice([0, 1, 2, 2.5, 3, 5, 9, 12, "x", "y", "z", "q"])
+            own = {"key": "u%d" % (r.randint(0, 9)), "hash": r.randint(0, 40)} if by == "hash" else {"key": k} if by == "match" or r.random() < .2 else {}
+            return r.choice([O("choose", "D", **own)] * 3 + [O("choose", "D", item=r.choice("abcdef"), **own)] * 4 + [O("move", item=r.choice("abcdef"), to=["ext"]), O("gone", item=r.choice("abcdef")), O("spawn", item=r.choice("abcdef"), at=["ext"])])
+        return [e] + PEOPLE, ITEMS, SPAWN, op
+    return make
+def machine(r):
+    n = r.randint(2, 8)
+    T = [{"from": i, "to": r.choice(A[:n]), "on": "p"} for i in A[:n]]   # a way out of every state (no final one: that would only cut the walk short), then some more
+    for _ in range(r.randint(0, 12 - n)):
+        t = {"from": r.choice(A[:n]), "to": r.choice(A[:n]), "on": r.choice("pqrs")}
+        if not any(q["from"] == t["from"] and q["on"] == t["on"] for q in T):
+            T.append(t)
+    return [box("M", "statemachine", 2400, 2400, start=r.choice(A[:n]), states=[{"id": i, "label": i} for i in A[:n]], transitions=T)], {}, [], lambda r: r.choice(
+        [O("go", "M", on=r.choice("pqrs")), O("go", "M", to=r.choice(A[:n])), O("go", "M", on=r.choice("pqrs"), to=r.choice(A[:n]))])
+
 def replay(sc, upto=None):
     R = z.Report()
     return z.replay_scene(sc, R, upto), R.err
@@ -200,7 +242,9 @@ out = []
 for ti, (tool, make) in enumerate([("stack", stack), ("counter", counter), ("lock", lock), ("bell", bell), ("channel", channel), ("future", future), ("timer", timer), ("gate", gate), ("version", version),
                                    ("list", linked), ("skiplist", skiplist), ("heap", heap), ("hashtable · chain", hashtable("chain")), ("hashtable · probe", hashtable("probe")),
                                    ("ring · error", buffer("error")), ("ring · overwrite", buffer("overwrite")), ("ring · places", places), ("log · split", log("split")), ("log · pad", log("pad")), ("log · no blocks", log(None)),
-                                   ("record", record), ("callstack", callstack), ("tensor", tensor), ("dist", dist), ("buckets · up", buckets("up")), ("buckets · down", buckets("down")), ("graph · topo", graph("topo")), ("graph · reverse", graph("reverse")), ("graph · cyclic", graph("cyclic"))]):
+                                   ("record", record), ("callstack", callstack), ("tensor", tensor), ("dist", dist), ("buckets · up", buckets("up")), ("buckets · down", buckets("down")), ("graph · topo", graph("topo")), ("graph · reverse", graph("reverse")), ("graph · cyclic", graph("cyclic")),
+                                   ("loop", loop), ("pipeline · plain", pipeline()), ("pipeline · onion", pipeline(onion=True)), ("pipeline · exclusive", pipeline(exclusive=True)), ("pipeline · exclusive onion", pipeline(onion=True, exclusive=True)),
+                                   ("dispatch · match", dispatch("match")), ("dispatch · hash", dispatch("hash")), ("dispatch · round", dispatch("round")), ("statemachine", machine)]):
     for run in range(RUNS):
         r = random.Random(1000 * ti + run)
         ents, items, setup, op = make(r)
@@ -225,14 +269,17 @@ const pick = (x, ...ks) => Object.fromEntries(ks.map(k => [k, x[k]]));
 const FIELDS = {thread: ['state', 'on'], lock: ['held', 'waitq'], bell: ['waitq', 'rung', 'left'], channel: ['sendq', 'recvq', 'closed'], timer: ['armed', 'left', 'for', 'fired'], gate: ['res', 'votes', 'verdict'], version: ['pins'],
   list: ['nodes'], skiplist: ['nodes', 'found'], heap: ['items', 'swaps'], hashtable: ['buckets', 'entries', 'slots', 'found'],
   ring: ['slots', 'r', 'w', 'len', 'places', 'found', 'cur'], log: ['recs', 'pads', 'start', 'end', 'cur'], record: ['vals', 'open', 'cur'], callstack: ['frames', 'last'],
-  tensor: ['shape', 'vals', 'slices'], dist: ['bars', 'prob', 'pick'], buckets: ['drops'], graph: ['nodes', 'edges', 'layer', 'order', 'visited', 'marks', 'found']};
+  tensor: ['shape', 'vals', 'slices'], dist: ['bars', 'prob', 'pick'], buckets: ['drops'], graph: ['nodes', 'edges', 'layer', 'order', 'visited', 'marks', 'found'],
+  loop: ['at', 'round', 'skipped', 'stopped'], pipeline: ['mark'], dispatch: ['last', 'counts', 'next'], statemachine: ['cur', 'last']};
 // numbers that were worked out (sums, products, exp) may differ in the last digits: equal when within 1e-9
 const same = (a, b) => typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) <= 1e-9 : a && b && typeof a === 'object' && typeof b === 'object' ? Object.keys(a).length === Object.keys(b).length && Object.keys(a).every(k => k in b && same(a[k], b[k])) : a === b;
-const shape = (sc, ent, hand, pile, vs, n, fut) => bare({hand, fut, ents: Object.fromEntries(sc.entities.map(e => [e.id, {...pick(ent[e.id], ...(FIELDS[e.type] || [])), ...((e.type === 'channel' || e.type === 'stack') && {pile: pile(e.id)}), ...(e.type === 'version' && {vs: vs(e.id)}), ...(e.type === 'counter' && {n: n(e.id)})}]))});
+const shape = (sc, ent, hand, pile, vs, n, fut, seats) => bare({hand, fut, ents: Object.fromEntries(sc.entities.map(e => [e.id, {...pick(ent[e.id], ...(FIELDS[e.type] || [])), ...((e.type === 'channel' || e.type === 'stack') && {pile: pile(e.id)}), ...(e.type === 'version' && {vs: vs(e.id)}), ...(e.type === 'counter' && {n: n(e.id)}), ...((e.type === 'pipeline' || e.type === 'dispatch') && {seats: seats(e)})}]))});
 const ver = v => pick(v, 'id', 'label', 'note', 's');
-const fromPy = (sc, s) => shape(sc, s.ent, s.hand, id => s.ent[id].buf || s.stacks[id], id => Object.values(s.ent[id].vs).map(ver), id => s.counts[id], s.fut);
+const fromPy = (sc, s) => shape(sc, s.ent, s.hand, id => s.ent[id].buf || s.stacks[id], id => Object.values(s.ent[id].vs).map(ver), id => s.counts[id], s.fut,
+  e => e.type === 'dispatch' ? s.ent[e.id].parked : Object.fromEntries(Object.entries(s.ent[e.id].inside).map(([i, p]) => [i, p.dir + '.' + p.stage])));
 const fromJs = (sc, s) => { const hand = {}; for (const k in s.loc) for (const i of s.loc[k]) hand[i] = k.split('/')[0];
-  return shape(sc, s.ent, hand, id => s.loc[id + '/hand'] || [], id => s.ent[id].vs.map(ver), id => s.ent[id].n, Object.fromEntries(Object.entries(s.item).filter(([, v]) => v.fut).map(([k, v]) => [k, v.fut]))); };
+  return shape(sc, s.ent, hand, id => s.loc[id + '/hand'] || [], id => s.ent[id].vs.map(ver), id => s.ent[id].n, Object.fromEntries(Object.entries(s.item).filter(([, v]) => v.fut).map(([k, v]) => [k, v.fut])),
+    e => Object.fromEntries(Object.entries(s.loc).filter(([k]) => k.startsWith(e.id + '/')).flatMap(([k, L]) => L.map(i => [i, k.slice(e.id.length + 1)])))); };
 
 const d = JSON.parse(readFileSync(join(root, 'tests/fixtures/zoom-toolbox-links.json'), 'utf8')), f = join(mkdtempSync(join(tmpdir(), 'canvas-toolbox-parity-')), 'page.html');
 writeFileSync(f, readFileSync(join(root, 'template/zoom.html'), 'utf8').replace('/*ZOOM_DATA*/null', () => JSON.stringify(d).replace(/<\//g, '<\\/')));
@@ -275,7 +322,15 @@ for (const tool of [...new Set(runs.map(r => r.tool))]) {
         if (op.op === 'pick') { if (op.how) see(live.filter(q => q.v === top).length > 1 ? 'dist: highest of equals' : 'dist: highest'); else { see('dist: by u'); let s = 0; for (const q of live) { s += q.v; if (Math.abs(s - op.u) < 1e-9) see('dist: u right on a border'); else if (Math.abs(s - op.u) < 2e-6) see('dist: u next to a border'); } if (x.pick.id !== live[0].id) see('dist: by u, not the first'); } } }
       if (tool.startsWith('buckets') && op.op === 'land') { const q = x.drops[x.drops.length - 1]; see(`${tool}: ${q.mark == null ? 'no mark' : !q.ok ? 'too much' : q.mark === q.v ? 'exactly' : 'the next one'}`); if (q.ok && scene.entities[0].maxRatio > 1 && q.mark / q.v === scene.entities[0].maxRatio) see(tool + ': just within the ratio'); }
       if (tool.startsWith('graph')) { if (op.op === 'edge') see(tool + (op.off ? ': an edge goes' : ': an edge comes')); if (op.op === 'sort') see(String(x.order) === String(x.nodes.map(q => q.id)) ? 'graph: sorted as declared' : 'graph: sorted otherwise'); if (op.op === 'visit') see(tool + ': visit'); if (op.op === 'find' && !op.off) see(x.found.cycle ? x.found.cycle.length > 1 ? 'graph: a cycle' : 'graph: a cycle of one' : 'graph: no cycle');
-        if (op.op === 'unnode') see('graph: a node goes'); if (op.op === 'mark') see(op.off ? 'graph: mark off' : 'graph: mark'); if (Math.max(...Object.values(x.layer)) > 2) see('graph: four layers'); if (was.found && !x.found && op.op !== 'find') see('graph: the cycle is forgotten'); if (was.order && !x.order) see('graph: the order is forgotten'); } }
+        if (op.op === 'unnode') see('graph: a node goes'); if (op.op === 'mark') see(op.off ? 'graph: mark off' : 'graph: mark'); if (Math.max(...Object.values(x.layer)) > 2) see('graph: four layers'); if (was.found && !x.found && op.op !== 'find') see('graph: the cycle is forgotten'); if (was.order && !x.order) see('graph: the order is forgotten'); }
+      if (tool === 'loop' && op.op === 'advance') { const n = scene.entities[0].stations.length, on = scene.entities[0].stations.map(q => q.id), i = on.indexOf(was.at), k = on.indexOf(x.at); see('loop: ' + (i < 0 ? op.to && k ? 'starts further on' : 'starts' : x.round > was.round ? i === n - 1 && !k ? 'goes round' : k === i ? 'a whole round' : k ? 'back into the middle' : 'continue' : k > i + 1 ? 'skips ahead' : 'one further')); if (was.skipped.length && x.skipped.length > was.skipped.length && x.round === was.round) see('loop: skips twice'); }
+      if (op.op === 'break') see('loop: left');
+      if (tool.startsWith('pipeline')) { const S = scene.entities[0].stages, P = q => q ? q.inside[op.item] || (op.item ? null : q.mark) : null, a = P(was || states[n - 1].ent.P), c = P(states[n].ent.P), who = op.item ? '' : ' without an item';
+        if (op.op === 'advance') { see(tool + (a ? ': one further' : ': in') + who); if (a?.dir === 'in' && c.dir === 'out') see(tool + ': round at the innermost'); if (Object.values(x.inside).filter(q => q.stage === c.stage && q.dir === c.dir).length === 3) see(tool + ': three side by side'); }
+        if (op.op === 'turn') see(tool + ': turned' + who); if (op.op === 'move' && a && !c) see(tool + ': out at the end'); if (op.op === 'gone' && a) see(tool + (a.stage === S[S.length - 1].id ? ': gone at the last' : ': gone half way')); }
+      if (tool.startsWith('dispatch')) { const B = scene.entities[0].branches; if (op.op === 'choose') { const q = B.find(q => q.id === x.last.branch); see(tool + (op.item ? ': with an item' : ': without an item')); if (tool.endsWith('match')) see('dispatch · match: ' + (q.default ? 'the default' : Array.isArray(q.when) ? 'a value' : 'a range')); if (tool.endsWith('round') && !x.next) see('dispatch · round: round again'); if (Object.values(x.parked).filter(b => b === q.id).length === 2) see(tool + ': two on a branch'); if (op.item && was.parked[op.item]) see(tool + ': chosen again'); }
+        if (op.op === 'move' && states[n - 1].ent.D.parked[op.item]) see(tool + ': moved on'); }
+      if (tool === 'statemachine') { see(op.on === undefined ? 'statemachine: by to' : op.to === undefined ? 'statemachine: by on' : 'statemachine: by both'); if (x.last.from === x.last.to) see('statemachine: to itself'); } }
   }
   check(`${tool}: ${mine.length} scenes, ${steps} states, the same on both sides`, !bad && mine.length === RUNS && mine.every(r => r.scene.steps.length >= 10), bad ? `${bad} scenes differ; the first: ${first}` : 'too few or too short');
 }
@@ -288,7 +343,10 @@ const CORNERS = ['lock: two in the queue', 'bell: two in the queue', 'channel: a
   ...['add with numbers', 'add only the shape', 'add one row with numbers', 'matmul with numbers', 'matmul only the shape', 'take from dim 0', 'take from dim 1', 'take with holes', 'split', 'concat', 'reshape', 'put', 'clear', 'slice', 'slice off', 'reshape drops the frames'].map(k => 'tensor: ' + k),
   ...['softmax', 'softmax after a cut', 'scale', 'cut top of scores', 'cut top of probabilities', 'cut p', 'cut p exactly enough', 'cut between equals', 'highest', 'highest of equals', 'by u', 'by u, not the first', 'u right on a border', 'u next to a border'].map(k => 'dist: ' + k),
   'buckets · up: no mark', 'buckets · up: too much', 'buckets · up: exactly', 'buckets · up: the next one', 'buckets · up: just within the ratio', 'buckets · down: no mark', 'buckets · down: exactly', 'buckets · down: the next one',
-  ...['topo', 'reverse', 'cyclic'].flatMap(k => ['visit', 'an edge comes', 'an edge goes'].map(q => `graph · ${k}: ${q}`)), ...['sorted as declared', 'sorted otherwise', 'a cycle', 'a cycle of one', 'no cycle', 'a node goes', 'mark', 'mark off', 'four layers', 'the cycle is forgotten', 'the order is forgotten'].map(k => 'graph: ' + k)];
+  ...['topo', 'reverse', 'cyclic'].flatMap(k => ['visit', 'an edge comes', 'an edge goes'].map(q => `graph · ${k}: ${q}`)), ...['sorted as declared', 'sorted otherwise', 'a cycle', 'a cycle of one', 'no cycle', 'a node goes', 'mark', 'mark off', 'four layers', 'the cycle is forgotten', 'the order is forgotten'].map(k => 'graph: ' + k),
+  ...['starts', 'starts further on', 'one further', 'skips ahead', 'skips twice', 'goes round', 'continue', 'a whole round', 'back into the middle', 'left'].map(k => 'loop: ' + k),
+  ...['plain', 'onion', 'exclusive', 'exclusive onion'].flatMap(k => ['in', 'one further', 'one further without an item', 'out at the end', 'gone half way'].map(q => `pipeline · ${k}: ${q}`)), ...['onion', 'exclusive onion'].flatMap(k => ['round at the innermost', 'turned', 'turned without an item'].map(q => `pipeline · ${k}: ${q}`)), 'pipeline · plain: three side by side',
+  ...['match', 'hash', 'round'].flatMap(k => ['with an item', 'without an item', 'two on a branch', 'chosen again', 'moved on'].map(q => `dispatch · ${k}: ${q}`)), ...['a value', 'a range', 'the default'].map(k => 'dispatch · match: ' + k), 'dispatch · round: round again', ...['by on', 'by to', 'by both', 'to itself'].map(k => 'statemachine: ' + k)];
 const missed = CORNERS.filter(k => !(stats[k] >= 5)); check(`the scenes get into every one of ${CORNERS.length} corner cases, at least 5 times each`, !missed.length, JSON.stringify(missed.map(k => [k, stats[k] || 0])));
 await b.close();
 console.log(`states whose numbers differ in the last digits only (within 1e-9): ${stats['numbers that differ in the last digits only'] || 0}`);

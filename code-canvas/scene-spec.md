@@ -7,7 +7,7 @@
 - **每一步都从上一个画面动画过去**，并且带着这一步的代码：侧栏显示对应的伪代码和源码，可以一键放大到那几行。
 - **放大某个实体** → 进到它对应模块的内部结构图 → 函数卡 → 伪代码 / 源码。
 
-渲染器 `template/zoom.html`，构建和检查 `build_zoom.py`，截图 `zoom_shot.js`。完整例子：`scenes/kafka.json`（一个请求穿过线程和队列）、`scenes/vllm.json`（调度循环的一拍）、`scenes/radix.json`（一棵树被匹配、分裂、插入、淘汰）、`scenes/toolbox.json`（一次两级查表：格子里的值、游标、区间、指针、查表、计数、栈都用到）、`scenes/toolbox-wait.json`（一次会超时的异步调用：锁、铃、Future、通道、定时器都用到）、`scenes/toolbox-time.json`（错开一轮的调度循环：时间线、关卡、版本都用到）、`scenes/toolbox-links.json`（小键值库的有序表和会过期的 LRU 缓存：链表、跳表、堆、哈希表都用到）、`scenes/toolbox-bytes.json`（一条消息写进日志：环、日志的记录、记录布局、调用栈都用到）、`scenes/toolbox-math.json`（一次前向和采样：张量、分布、分档、图都用到）——**先读和你这次故事形态最接近的那个再动手**。
+渲染器 `template/zoom.html`，构建和检查 `build_zoom.py`，截图 `zoom_shot.js`。完整例子：`scenes/kafka.json`（一个请求穿过线程和队列）、`scenes/vllm.json`（调度循环的一拍）、`scenes/radix.json`（一棵树被匹配、分裂、插入、淘汰）、`scenes/toolbox.json`（一次两级查表：格子里的值、游标、区间、指针、查表、计数、栈都用到）、`scenes/toolbox-wait.json`（一次会超时的异步调用：锁、铃、Future、通道、定时器都用到）、`scenes/toolbox-time.json`（错开一轮的调度循环：时间线、关卡、版本都用到）、`scenes/toolbox-links.json`（小键值库的有序表和会过期的 LRU 缓存：链表、跳表、堆、哈希表都用到）、`scenes/toolbox-bytes.json`（一条消息写进日志：环、日志的记录、记录布局、调用栈都用到）、`scenes/toolbox-math.json`（一次前向和采样：张量、分布、分档、图都用到）、`scenes/toolbox-flow.json`（一个请求走过事件循环：循环、流水线、分派、状态机都用到）——**先读和你这次故事形态最接近的那个再动手**。
 
 ---
 
@@ -98,6 +98,10 @@
 | `dist` | 一排柱子（分数或概率），下面是名字，上面是值；多于 8 根横着画。会按 `u` 抽的，最底下有一条各占多少的带子，▼ 是 `u` 落在哪 | `items: [{"id", "label", "v"}]`；`unit`: 分数的单位（softmax 之后自动显示成 %） | 每根 45–50 宽，6 根 310 × 280；不按 `u` 抽的矮 46；横着画的 (60 + 每根 15–25) 高 |
 | `buckets` | 一把刻度尺：档位均匀排开（不成比例），数值落在两档之间，一段弧线连到它归的那一档，弧上写补了多少 | `marks`: 从小到大、不重复；`mode`: `up`（往上凑，默认）/ `down`（往下落）；`maxRatio`: 档 ÷ 数值 超过它就不用这一档；`unit` | 330 × 140；同时站着几个数值，每多一个加 42 高 |
 | `graph` | 节点和有向边，自动分层排版（一个节点排在它所有前驱的后面），跨层的边从节点旁边绕过去，回边从外侧绕回来。走过的变实、左上角是第几个走到的；左下角虚线圈里是拓扑序；`tag` 在右下角 | `nodes: [{"id", "label", "note"?, "tag"?, "color"?}]` 最多 16 个；`edges: [["a", "b"]]`；`dir`: `LR`（默认）/ `TB`；`order`: `topo` / `reverse`，`visit` 必须按它走（可省）；`cyclic: true` 才允许有环 | `LR`：每层 90–140 宽，同层每个节点 52 高，4 层一行 580 × 140；`TB`：每层 70–100 高，同层每个节点 70–100 宽 |
+| `loop` | 一圈站点，顺时针，第一站在正上方；标记停在当前那一站，中间写第几圈；这一圈被跳过的站是淡的 | `stations: [{"id", "label"}]`，3–8 个；`by`: 一个 `thread` 的 id，标记上印它的标题（省了写“当前”） | 4 站 330 × 245；8 站 400 × 300 |
+| `pipeline` | 一排阶段，从左到右，Item 停在它所在的阶段里。`onion` 时每个阶段上下两道：上面进去、下面出来，最里面那个只有一道，画成拐弯 | `stages: [{"id", "label"}]`，2–7 个；`onion: true`；`exclusive: true`：一个阶段（onion 是一道）同时只能有一个 | 每个阶段 90–160 宽、间隔 26，高 130；`onion` 180。并排停几个 Item 的阶段要放得下它们 |
+| `dispatch` | 上面一个分派点，写着看的是什么和刚才那一次的值；下面几条支路，线上写条件，支路头上写分到几个；刚选中的那条亮着 | `by`: `match` / `hash` / `round`；`key`: 看的是什么（`round` 不用写）；`branches: [{"id", "label"}]`，2–6 条，`match` 时每条还要写 `when`（一组值，或 `{"lo": 0, "hi": 100}`），最多一条写 `"default": true` | 每条支路 110–130 宽，高 210；有 Item 停上去的 260 |
+| `statemachine` | 一排状态，一排放不下折成两排；当前的亮着，刚走过的那条弧亮着、触发条件加粗。从左到右的弧走上面，从右到左的走下面，自己到自己的是一个小圈；终点画双线框 | `states: [{"id", "label"}]`，2–8 个；`transitions: [{"from", "to", "on"}]`，最多 12 条，`on` 是触发条件；`start`；`final: [状态id]`（可省） | 一排：每个状态 90–160 宽，高 200；两排 440–560 × 330 |
 | `group` | 包住几个实体的虚线框：线程池、进程边界 | | 比里面的实体每边多 20，上边多 30 |
 
 `queue` / `stack` / `array` / `capacity` / `channel` / `timeline` 的标题画在框的**上方**（占 ~34 高），`sub` 和 `vars` 画在框的**下方**——排位置时把这两条空间留出来。`thread` 的 `vars` 也在框下方。
@@ -110,7 +114,7 @@
 `[array, AT]`、`[map, 行id]`、`[tree, 节点id]`、`[list, 节点id]`、`[skiplist, 节点id]`、`[heap, 元素id]`、`[hashtable, 键]`、`[log, 记录id]`、`[record, 字段id]`（展开着的那个字段里面的写 `"data.k"`）、`[callstack, 帧id]`、`[tensor, 下标数组]`（如 `["logits", [0, 1]]`，长度等于维数）、`[graph, 节点id]`，或 `[任意实体]`（指整个实体）。
 `COL` 是 `timeline` 的一栏，从 1 数：`2` 是第 2 栏整栏；写了 `split` 时 `[2, 1]` 是第 2 栏的第 1 份、`[2, 2]` 是第 2 份。
 
-Item 可以放在 `thread` `external`（槽里）、`queue`、`stack`、`map`（要写行：`["purg", "w"]`）、`tree`（要写节点：`["tree", "n2"]`，贴在节点右上角——表示"谁正指着 / 锁着这个节点"）、`list` 和 `graph`（同样写节点：`["lru", "n2"]`）、`channel`（只能用 `send` 进、`recv` 出；`spawn` 可以摆开场就在缓冲里的）里；不能放在 `log` `array` `capacity` `counter` `group` `lock` `bell` `timer` `timeline` `gate` `version` `skiplist` `heap` `hashtable` `ring` `record` `callstack` `tensor` `dist` `buckets` 里（要让 `array` 的一格属于某个 Item，用 `put` 的 `who` 或 `alloc`）。
+Item 可以放在 `thread` `external`（槽里）、`queue`、`stack`、`map`（要写行：`["purg", "w"]`）、`tree`（要写节点：`["tree", "n2"]`，贴在节点右上角——表示"谁正指着 / 锁着这个节点"）、`list` 和 `graph`（同样写节点：`["lru", "n2"]`）、`channel`（只能用 `send` 进、`recv` 出；`spawn` 可以摆开场就在缓冲里的）、`pipeline`（只能用 `advance` 进）、`dispatch`（只能用 `choose` 进）里；不能放在 `log` `array` `capacity` `counter` `group` `lock` `bell` `timer` `timeline` `gate` `version` `skiplist` `heap` `hashtable` `ring` `record` `callstack` `tensor` `dist` `buckets` `loop` `statemachine` 里（要让 `array` 的一格属于某个 Item，用 `put` 的 `who` 或 `alloc`）。
 
 ### 等待和同步
 
@@ -167,6 +171,19 @@ Item 可以放在 `thread` `external`（槽里）、`queue`、`stack`、`map`（
 - 分档：落不进（比最大的档还大）和补得太多（超过 `maxRatio`）都标红，不算错；文字里说了归哪一档就写上 `expect`，说了用不上就写 `"expect": null`。
 - 图：改了节点或边，`sort` 的序号和 `find` 的环就清掉；走过的和标记留着，直到 `mark … off`。还连着边的节点不能 `unnode`，先把边去掉。
 - `dist` 里的柱子和 `tensor` 里的数是各写各的，不会自动同步：自己保证一致。
+
+### 循环、流水线、分派和状态机
+
+**下一站是哪、轮数加不加、归哪条支路、有没有这条转换由规矩算出来，场景里不写。** 只写"往前走一站""来了一个 GET"。文字里说了走到哪，就写上 `expect`（`go` 没有：它本来就要写清走哪条），和算出来的不一样报 ERROR。站、阶段、支路的 `id` 不能带斜杠。
+
+- 循环：第一次 `advance` 到第一站，第 1 圈开始；从最后一站再走就是下一圈。`to` 指前面的站 = 中间的跳过；指当前站或后面的站 = 代码里的 `continue`：这一圈剩下的不走了，进下一圈。新的一圈（包括第 1 圈）直接落在中间某一站时，它前面的几站也算跳过。跳过的站到下一圈恢复。`break` 之后不能再走；还没开始不能 `break`。
+- 循环的 `by` 那个线程睡着时（在锁、铃、通道、Future 上等），`advance` 和 `break` 都是 ERROR。手写的 `state` 不算睡着，所以“线程停在等事件这一站”用 `state: idle` 表达，标记照样停在那里。
+- 流水线：`advance` 一个不在里面的 Item 就是进第一个阶段，已经在里面就往前一个。不能跳阶段。走完最后一个阶段才能 `move` 拿出来；半路没了（被过滤、被拒绝）用 `gone`。流水线停顿 = 这一拍不写它的 `advance`；`exclusive` 时下一站还占着就 `advance` 是 ERROR。一拍里的 op 是按写的顺序算的：几个一起往前时，先写走在前面的那个。
+- `onion`：到最里面之后再 `advance` 就掉头，一层层退出来，退到第一个阶段“出来”那一道才能 `move` 拿走。中间某一层自己应答了、里面的不再执行，用 `turn` 就地掉头；最里面那层不用 `turn`。
+- 不带 `item` 的 `advance` / `turn` 走的是一个无名标记（没有主角、只看执行到哪一段时用），规矩一样，也占一个位置。它拿不出来，所以一个流水线只能让它走一遍；要演几遍就用 Item。
+- 分派：`match` 按写的先后找第一条对得上的（范围是 `lo` ≤ 值 < `hi`，只比数字；`7` 和 `"7"` 不相等），都对不上才走 `default`；`hash` 的哈希值由你给，落到第 `hash % 支路数` 条，同一个 `key` 每次给的必须一样；`round` 轮流，到头绕回。带 `item` 的停在支路头上，一条最多 2 个，下一步用 `move`（去处是 `pipeline` 就直接 `advance`）送走。
+- 状态机：只能走声明过的转换，走不通时报错里列出此刻能走的几条。从一个状态到另一个有两条路时写 `on` 说清是哪条。到了 `final` 就不能再走。
+- 分派的结果、流水线里算出的应答、状态机的状态各写各的，不会自动同步：同一件事引起的几样变化写在同一步里。
 
 ### 连线
 
@@ -254,6 +271,12 @@ Item 可以放在 `thread` `external`（槽里）、`queue`、`stack`、`map`（
 | `{"op":"sort","ent":G}` | `graph`：算拓扑序，写在各节点上；几个都能排时先排声明靠前的 |
 | `{"op":"visit","ent":G,"id":"mul"}` | `graph`：走到一个节点。`order: "topo"` 时它的前驱、`reverse` 时它的后继必须都走过了 |
 | `{"op":"mark","ent":G,"ids":["a","b"],"color":"c5","label":"还活着"}` | `graph`：给一组节点上色，`label` 写在图的上方；`{"op":"mark","ent":G,"off":true}` 清掉所有标记和"走过了" |
+| `{"op":"advance","ent":L,"to":"timers","expect":"timers"}` | `loop`：走到下一站，或 `to` 指的那一站；`to`、`expect` 可省 |
+| `{"op":"break","ent":L}` | `loop`：退出循环 |
+| `{"op":"advance","ent":P,"item":T,"expect":"auth"}` | `pipeline`：Item 进第一个阶段 / 往前一个阶段（`onion` 的回程是往外一层）；`item` 省略 = 无名标记，`expect` 可省 |
+| `{"op":"turn","ent":P,"item":T}` | `pipeline` 的 `onion`：在这一层就地掉头往外；`item`、`expect` 同上 |
+| `{"op":"choose","ent":D,"key":"FETCH","item":T,"hash":7,"expect":"fetch"}` | `dispatch`：选一条支路。`hash` 只在 `by: "hash"` 时写，而且必写；`round` 不用写 `key`；`item`、`expect` 可省 |
+| `{"op":"go","ent":M,"on":"冷却到点"}` / `{"op":"go","ent":M,"to":"half"}` | `statemachine`：走一条转换，写触发条件或写去哪；都写时必须指同一条 |
 | `{"op":"pulse","wire":W,"back":true}` | 一个点沿线过去（`back` 再回来）= 一次调用 |
 | `{"op":"wire","id":W}` / `{"op":"wire","id":W,"show":false}` | 画出 / 隐藏一条连线 |
 | `{"op":"flash","ent":E,"color":"c5"}` | 实体闪一下（判断发生在这里、失败、满足） |
@@ -280,11 +303,11 @@ Item 可以放在 `thread` `external`（槽里）、`queue`、`stack`、`map`（
 | `ring` | `ring` 实体。环形缓冲用 `enq` / `deq`，满了怎样写 `full`；时间轮：任务用 `place`，"现在"是一个 `cursor`；一致性哈希：节点和键用 `place`，归谁用 `find` | 字段图标 `ring` |
 | `counter` | `counter` 实体，`count`；几个数之间挪账用 `transfer`；是一条会被吃掉的预算用 `capacity`。顺带一提的数放在实体的 `vars` 里 | 字段图标 `scalar` |
 | `log` | `log` 实体，写一条用 `append`，回收用 `truncate`，读到 / 刷到哪用 `cursor`，一段范围用 `span`。要讲一条记录、一个文件头或协议头里面有什么，用 `record`：`write` 填字段，`zoom` 展开正文 | 字段图标 `array` |
-| `thread` `coroutine` | `thread` 实体；挂起 = 在 `lock` / `bell` / `channel` 上等，或 `await` 一个 Future（状态自动变）；等的东西不在画面上才手写 `state: blocked` + `on` | `loop` 或 `statemachine` |
-| `loop` | 执行它的那个 `thread` 实体；要看先后、看哪一圈和哪一圈错开，用 `timeline`：一栏一圈，一条道一个执行者，一圈里的几站用 `split`。不比先后的，走到哪一站写在 `vars` 里 | `loop` |
-| `pipeline` | 几步之间有先后、有分叉或汇合的（计算图、构建图），用 `graph`：`sort` 定顺序，`visit` 一步步走，反向传播写 `order: "reverse"`；每一步进出的数据用 `tensor`。要看几件活同时在不同的站上，用 `timeline`：一条道一站。只有一条直线、不值得单画的，走到哪一站写在 `thread` 的 `vars` 里 | `pipeline` |
-| `dispatch` | 按大小选一档（批大小、内存的大小等级、量化）用 `buckets` 的 `land`；按分数挑一个（采样、按权重选）用 `dist` 的 `pick`；其余的，选了哪条写在 `thread` 的 `vars` 里 | `dispatch` |
-| `statemachine` | `graph` 加 `cyclic: true`：状态是节点，转换是带 `label` 的边，此刻在哪个状态用 `node … set color` 标出来（`visit` 每个节点只能走一次，不适合来回转的）；只有一两个状态的写在 `thread` 的 `vars` 里 | `statemachine` |
+| `thread` `coroutine` | `thread` 实体；挂起 = 在 `lock` / `bell` / `channel` 上等，或 `await` 一个 Future（状态自动变）；等的东西不在画面上才手写 `state: blocked` + `on`。它在跑一个循环时旁边放一个 `loop`，`by` 写它的 id；它自己有几个状态来回转时放一个 `statemachine` | `loop` 或 `statemachine` |
+| `loop` | `loop` 实体：`advance` 走一站，`to` 跳过或 `continue`，`break` 退出；`by` 写执行它的那个 `thread`。要比先后、看哪一圈和哪一圈错开，用 `timeline`：一栏一圈，一条道一个执行者，一圈里的几站用 `split` | `loop` |
+| `pipeline` | `pipeline` 实体：一条直线的几个阶段，`advance` 往前；中间件、装饰器、拦截器这种进去一层层、出来反着一层层的写 `onion: true`，提前应答用 `turn`；一段一次只容一个的写 `exclusive: true`。有分叉或汇合的（计算图、构建图）用 `graph`：`sort` 定顺序，`visit` 一步步走，反向传播写 `order: "reverse"`；每一步进出的数据用 `tensor`。要看几件活在哪一栏时间里在哪一站（比先后）用 `timeline`：一条道一站 | `pipeline` |
+| `dispatch` | `dispatch` 实体，`choose`：按类型、按值的范围（分片）用 `by: "match"`，按哈希分片用 `"hash"`，轮流用 `"round"`。查表式的（虚函数表、路由表、注册表）不用它：那是 `map` + `lookup`。按大小往上或往下凑一档（批大小、内存的大小等级、量化）用 `buckets` 的 `land`；按分数挑一个（采样、按权重选）用 `dist` 的 `pick` | `dispatch` |
+| `statemachine` | `statemachine` 实体，`go` 走一条转换；没声明的转换走不了。超过 8 个状态或 12 条转换的，先只留这个故事走到的那几个。要找环、排先后的不是状态机，用 `graph`。只有一两个状态的写在 `thread` 的 `vars` 里 | `statemachine` |
 | `call` | 一个执行者调另一个：`pulse` + `back`。一层层调进去、递归、异常往外传：`callstack` 实体，`call` / `return` / `throw` | 边 |
 | `enqueue` | 两次 `move`：放进队列，另一个执行者取走 | 边连到字段 |
 | `callback` | 挂在 Future 上的用 `then`；单独存起来、由另一个执行者调用的用 `closure` 类 Item + 先隐藏的 `cb` 连线 | 虚线边 |
@@ -303,7 +326,7 @@ python3 build_zoom.py zoom.json --repo <仓库根> --out zoom.html   # scene.jso
 node zoom_shot.js zoom.html shots/                                # s-step-N.png：每一步结束时的画面，逐张看
 ```
 
-`build_zoom.py` 会重放整个场景：未知的实体 / 连线 / Item、还没 spawn 就用的 Item、不存在的格子 / 行 / 节点 / 游标、从栈的中间拿、不够减的 `transfer`、没拿着锁就放、睡着的线程又做事、Future 有值之后再给值、往关上的通道里发、没上弦就触发、时间线上的块重叠或消息倒流、关卡的数和 `expect` 不符、改已经发布的版本、丢还有人看的版本、`cas` 的结果和 `ok` 不符、`find` / `pop` 的结果和 `expect` 不符、开场就不是堆、跳表没按 `key` 排好、同一个键两次的 `hash` 不同、拿掉还有指针指着的节点、节点、桶或环上的牌子多到画不下、往满的环里写、从空的环里取、记录写出 `range`、游标越过日志末尾、`truncate` 停在一条记录中间、字段大小加起来对不上、写进没有的字段、空栈上 `return` / `local` / `throw`、`catch` 不在栈上、张量的形状对不上、下标或 `slice` 越界、已经是概率又 `softmax`、还是分数就按概率抽或截、`pick` / `land` / `find` 的结果和 `expect` 不符、图里连出没有声明的环、有环还 `sort`、没按 `order` 走、拿掉还连着边的节点、图里的节点太多画不下、实体重叠、`at` 指向不存在的卡或行，都报 ERROR。
+`build_zoom.py` 会重放整个场景：未知的实体 / 连线 / Item、还没 spawn 就用的 Item、不存在的格子 / 行 / 节点 / 游标、从栈的中间拿、不够减的 `transfer`、没拿着锁就放、睡着的线程又做事、Future 有值之后再给值、往关上的通道里发、没上弦就触发、时间线上的块重叠或消息倒流、关卡的数和 `expect` 不符、改已经发布的版本、丢还有人看的版本、`cas` 的结果和 `ok` 不符、`find` / `pop` 的结果和 `expect` 不符、开场就不是堆、跳表没按 `key` 排好、同一个键两次的 `hash` 不同、拿掉还有指针指着的节点、节点、桶或环上的牌子多到画不下、往满的环里写、从空的环里取、记录写出 `range`、游标越过日志末尾、`truncate` 停在一条记录中间、字段大小加起来对不上、写进没有的字段、空栈上 `return` / `local` / `throw`、`catch` 不在栈上、张量的形状对不上、下标或 `slice` 越界、已经是概率又 `softmax`、还是分数就按概率抽或截、`pick` / `land` / `find` 的结果和 `expect` 不符、图里连出没有声明的环、有环还 `sort`、没按 `order` 走、拿掉还连着边的节点、图里的节点太多画不下、循环退出后又走、它的线程睡着时又走、没有那一站、`advance` / `turn` / `choose` 的落点和 `expect` 不符、流水线走完还走、没走完就拿出来、下一个阶段被占着（`exclusive`）、不是 `onion` 或已经往外走还 `turn`、分派什么都对不上又没有 `default`、两条 `default`、状态机里没有这条转换、只写 `to` 而有两条路、从终点再走、同一个状态上两条触发条件相同的转换、站点 / 阶段 / 支路 / 状态 / 转换的个数画不下、一个阶段或一条支路上停得太多、实体重叠、`at` 指向不存在的卡或行，都报 ERROR。
 
 看截图时查：Item 是不是停在该停的地方；连线和标签有没有压在实体上或互相重叠（调 `a` / `b` 的边和位置、`lt`、实体间距）；`vars` 有没有和下方的实体撞上；每一步点亮的实体是不是就是文字在讲的那几个；线程状态和文字是否一致（文字说"阻塞在队列上"，徽标就得是 blocked）。
 

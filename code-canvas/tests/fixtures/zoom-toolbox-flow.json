@@ -1,0 +1,1287 @@
+{
+ "meta": {
+  "mode": "zoom",
+  "title": "工具箱示范：一个请求走过事件循环",
+  "short": "事件循环",
+  "subtitle": "同一个线程：等事件、分派、穿过中间件、写应答，再回来等",
+  "overview": [
+   "示意性的小例子：代码是为测试写的，不来自真实仓库。"
+  ],
+  "judgment": {
+   "scope": "工具箱第四批里循环、流水线、分派、状态机 4 样的示范和测试夹具",
+   "shape": "loop",
+   "protagonist": "请求 R1 和 R2",
+   "parts": [],
+   "cut": "没有真实仓库"
+  }
+ },
+ "modules": [
+  {
+   "id": "loop",
+   "title": "事件循环",
+   "kind": "loop",
+   "pos": [
+    0,
+    0
+   ],
+   "span": [
+    1,
+    1
+   ],
+   "oneliner": "等事件，取一个，交给该管的人",
+   "anatomy": {
+    "primitive": "pipeline",
+    "items": [
+     {
+      "id": "s1",
+      "label": "循环",
+      "card": "serve"
+     },
+     {
+      "id": "s2",
+      "label": "分派",
+      "card": "dispatch"
+     }
+    ]
+   }
+  },
+  {
+   "id": "app",
+   "title": "中间件",
+   "kind": "component",
+   "pos": [
+    1,
+    0
+   ],
+   "span": [
+    1,
+    1
+   ],
+   "oneliner": "一层包一层地处理请求",
+   "anatomy": {
+    "primitive": "pipeline",
+    "items": [
+     {
+      "id": "s1",
+      "label": "记日志",
+      "card": "app"
+     },
+     {
+      "id": "s2",
+      "label": "鉴权",
+      "card": "auth"
+     }
+    ]
+   }
+  },
+  {
+   "id": "conn",
+   "title": "连接",
+   "kind": "state",
+   "pos": [
+    2,
+    0
+   ],
+   "span": [
+    1,
+    1
+   ],
+   "oneliner": "一条连接此刻在做什么",
+   "anatomy": {
+    "primitive": "pipeline",
+    "items": [
+     {
+      "id": "s1",
+      "label": "断开",
+      "card": "conn"
+     }
+    ]
+   }
+  }
+ ],
+ "channels": [
+  {
+   "from": "loop",
+   "to": "app",
+   "kind": "call",
+   "label": "app(req)"
+  },
+  {
+   "from": "loop",
+   "to": "conn",
+   "kind": "control",
+   "label": "改状态"
+  }
+ ],
+ "cards": [
+  {
+   "id": "serve",
+   "title": "serve()",
+   "file": "server.py",
+   "ranges": [
+    [
+     2,
+     8
+    ]
+   ],
+   "blocks": [
+    [
+     2,
+     3,
+     "连接还在就一直转"
+    ],
+    [
+     4,
+     8,
+     "一圈四站"
+    ]
+   ],
+   "code": [
+    [
+     2,
+     "def serve(conn, ready):"
+    ],
+    [
+     3,
+     "    while conn.state != CLOSED:"
+    ],
+    [
+     4,
+     "        poll(ready, timeout=next_timer())   # 等事件"
+    ],
+    [
+     5,
+     "        if ready:"
+    ],
+    [
+     6,
+     "            req = ready.popleft()           # 取一个"
+    ],
+    [
+     7,
+     "            dispatch(conn, req)             # 分派"
+    ],
+    [
+     8,
+     "        run_timers()                        # 查定时器"
+    ]
+   ],
+   "module_hint": "loop/s1"
+  },
+  {
+   "id": "dispatch",
+   "title": "dispatch()",
+   "file": "server.py",
+   "ranges": [
+    [
+     11,
+     16
+    ]
+   ],
+   "blocks": [
+    [
+     11,
+     12,
+     "读请求"
+    ],
+    [
+     13,
+     16,
+     "按类型分派，写应答"
+    ]
+   ],
+   "code": [
+    [
+     11,
+     "def dispatch(conn, req):"
+    ],
+    [
+     12,
+     "    conn.read(req)"
+    ],
+    [
+     13,
+     "    if req.kind in (\"GET\", \"POST\"): out = app(req)"
+    ],
+    [
+     14,
+     "    elif req.kind == \"PING\": out = \"PONG\""
+    ],
+    [
+     15,
+     "    else: out = \"400\""
+    ],
+    [
+     16,
+     "    conn.write(out)"
+    ]
+   ],
+   "module_hint": "loop/s2"
+  },
+  {
+   "id": "app",
+   "title": "app()",
+   "file": "server.py",
+   "ranges": [
+    [
+     19,
+     23
+    ]
+   ],
+   "blocks": [
+    [
+     19,
+     21,
+     "进来时记一行"
+    ],
+    [
+     22,
+     23,
+     "出去时再记一行"
+    ]
+   ],
+   "code": [
+    [
+     19,
+     "def app(req):"
+    ],
+    [
+     20,
+     "    log(\"in\", req.kind)"
+    ],
+    [
+     21,
+     "    out = auth(req)                         # 再进一层"
+    ],
+    [
+     22,
+     "    log(\"out\", out)"
+    ],
+    [
+     23,
+     "    return out"
+    ]
+   ],
+   "module_hint": "app/s1"
+  },
+  {
+   "id": "auth",
+   "title": "auth()",
+   "file": "server.py",
+   "ranges": [
+    [
+     25,
+     27
+    ]
+   ],
+   "blocks": [
+    [
+     25,
+     27,
+     "令牌不对就自己应答"
+    ]
+   ],
+   "code": [
+    [
+     25,
+     "def auth(req):"
+    ],
+    [
+     26,
+     "    if not valid(req.token): return \"401\"   # 里面的不再执行"
+    ],
+    [
+     27,
+     "    return handler(req)"
+    ]
+   ],
+   "module_hint": "app/s2"
+  },
+  {
+   "id": "conn",
+   "title": "Conn.on_close()",
+   "file": "server.py",
+   "ranges": [
+    [
+     33,
+     35
+    ]
+   ],
+   "blocks": [
+    [
+     33,
+     35,
+     "对方断开就关闭"
+    ]
+   ],
+   "code": [
+    [
+     33,
+     "    def on_close(self):"
+    ],
+    [
+     34,
+     "        assert self.state == IDLE"
+    ],
+    [
+     35,
+     "        self.state = CLOSED"
+    ]
+   ],
+   "module_hint": "conn/s1"
+  }
+ ],
+ "stories": [],
+ "scene": {
+  "title": "一个请求走过事件循环",
+  "subtitle": "同一个线程：等事件、分派、穿过中间件、写应答，再回来等",
+  "intro": "一个小服务，只有一个线程和一条连接。主角是请求 R1 和 R2：看它们走哪条支路、进出哪几层、连接的状态怎么变。请求、令牌和应答都是为演示设定的。",
+  "items": {
+   "R1": {
+    "label": "R1",
+    "color": "c1"
+   },
+   "R2": {
+    "label": "R2",
+    "color": "c2"
+   }
+  },
+  "entities": [
+   {
+    "id": "cli",
+    "type": "external",
+    "title": "客户端",
+    "kind": "另一台机器",
+    "x": 30,
+    "y": 50,
+    "w": 150,
+    "h": 120
+   },
+   {
+    "id": "ready",
+    "type": "queue",
+    "title": "就绪事件",
+    "x": 250,
+    "y": 100,
+    "w": 190,
+    "h": 46,
+    "module": "loop"
+   },
+   {
+    "id": "w",
+    "type": "thread",
+    "title": "工作线程",
+    "x": 240,
+    "y": 225,
+    "w": 200,
+    "h": 135,
+    "state": "idle",
+    "on": "还没开始",
+    "module": "loop"
+   },
+   {
+    "id": "el",
+    "type": "loop",
+    "title": "事件循环",
+    "x": 510,
+    "y": 40,
+    "w": 330,
+    "h": 245,
+    "by": "w",
+    "module": "loop",
+    "stations": [
+     {
+      "id": "wait",
+      "label": "等事件"
+     },
+     {
+      "id": "take",
+      "label": "取一个"
+     },
+     {
+      "id": "disp",
+      "label": "分派"
+     },
+     {
+      "id": "timers",
+      "label": "查定时器"
+     }
+    ]
+   },
+   {
+    "id": "route",
+    "type": "dispatch",
+    "title": "按请求类型分派",
+    "x": 900,
+    "y": 50,
+    "w": 370,
+    "h": 260,
+    "by": "match",
+    "key": "请求类型",
+    "module": "loop",
+    "branches": [
+     {
+      "id": "biz",
+      "label": "业务处理",
+      "when": [
+       "GET",
+       "POST"
+      ]
+     },
+     {
+      "id": "ping",
+      "label": "直接回 PONG",
+      "when": [
+       "PING"
+      ]
+     },
+     {
+      "id": "bad",
+      "label": "回 400",
+      "default": true
+     }
+    ]
+   },
+   {
+    "id": "conn",
+    "type": "statemachine",
+    "title": "这条连接的状态",
+    "x": 30,
+    "y": 430,
+    "w": 590,
+    "h": 200,
+    "module": "conn",
+    "start": "idle",
+    "states": [
+     {
+      "id": "idle",
+      "label": "空闲"
+     },
+     {
+      "id": "read",
+      "label": "读请求"
+     },
+     {
+      "id": "work",
+      "label": "处理中"
+     },
+     {
+      "id": "write",
+      "label": "写应答"
+     },
+     {
+      "id": "closed",
+      "label": "关闭"
+     }
+    ],
+    "transitions": [
+     {
+      "from": "idle",
+      "to": "read",
+      "on": "来了字节"
+     },
+     {
+      "from": "read",
+      "to": "work",
+      "on": "读完整了"
+     },
+     {
+      "from": "work",
+      "to": "write",
+      "on": "有应答了"
+     },
+     {
+      "from": "write",
+      "to": "idle",
+      "on": "写完了"
+     },
+     {
+      "from": "idle",
+      "to": "closed",
+      "on": "对方断开"
+     }
+    ],
+    "final": [
+     "closed"
+    ]
+   },
+   {
+    "id": "mw",
+    "type": "pipeline",
+    "title": "中间件",
+    "x": 690,
+    "y": 430,
+    "w": 580,
+    "h": 180,
+    "onion": true,
+    "module": "app",
+    "stages": [
+     {
+      "id": "log",
+      "label": "记日志"
+     },
+     {
+      "id": "auth",
+      "label": "鉴权"
+     },
+     {
+      "id": "handler",
+      "label": "处理函数"
+     }
+    ]
+   }
+  ],
+  "wires": [
+   {
+    "id": "w_in",
+    "a": [
+     "cli",
+     "r"
+    ],
+    "b": [
+     "ready",
+     "l"
+    ],
+    "kind": "ipc",
+    "label": "请求"
+   },
+   {
+    "id": "w_take",
+    "a": [
+     "ready",
+     "b",
+     0.45
+    ],
+    "b": [
+     "w",
+     "t",
+     0.45
+    ],
+    "kind": "queue"
+   },
+   {
+    "id": "w_app",
+    "a": [
+     "route",
+     "b",
+     0.2
+    ],
+    "b": [
+     "mw",
+     "t",
+     0.5
+    ],
+    "kind": "call"
+   },
+   {
+    "id": "w_out",
+    "a": [
+     "mw",
+     "t",
+     0.08
+    ],
+    "b": [
+     "w",
+     "r",
+     0.8
+    ],
+    "kind": "ret",
+    "label": "应答"
+   },
+   {
+    "id": "w_back",
+    "a": [
+     "w",
+     "l",
+     0.7
+    ],
+    "b": [
+     "cli",
+     "b"
+    ],
+    "kind": "ret",
+    "label": "应答"
+   }
+  ],
+  "setup": [],
+  "steps": [
+   {
+    "text": "一个线程跑一个循环，每圈四站：等事件、取一个、分派、查定时器。现在它走到第一站，第 1 圈开始。没有事件，它就停在这里等。",
+    "value": "第 1 圈 · 等事件",
+    "tick": "第 1 圈",
+    "focus": [
+     "w",
+     "el"
+    ],
+    "at": {
+     "card": "serve",
+     "line": 4
+    },
+    "beats": [
+     [
+      {
+       "op": "advance",
+       "ent": "el",
+       "expect": "wait"
+      },
+      {
+       "op": "state",
+       "ent": "w",
+       "s": "idle",
+       "on": "等事件"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "客户端在一条已经连好的连接上发来请求 R1：GET，带着有效的令牌。它排进就绪事件，等事件的线程醒过来。",
+    "value": "R1 到了",
+    "tick": "第 1 圈",
+    "focus": [
+     "cli",
+     "ready",
+     "w"
+    ],
+    "at": {
+     "card": "serve",
+     "line": 4,
+     "line2": 5
+    },
+    "beats": [
+     [
+      {
+       "op": "spawn",
+       "item": "R1",
+       "at": [
+        "cli"
+       ]
+      }
+     ],
+     [
+      {
+       "op": "move",
+       "item": "R1",
+       "to": [
+        "ready"
+       ],
+       "via": "w_in"
+      }
+     ],
+     [
+      {
+       "op": "state",
+       "ent": "w",
+       "s": "run"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "标记走到第二站“取一个”：线程从就绪事件里拿走 R1。",
+    "value": "取走 R1",
+    "tick": "第 1 圈",
+    "focus": [
+     "ready",
+     "w",
+     "el"
+    ],
+    "at": {
+     "card": "serve",
+     "line": 6
+    },
+    "beats": [
+     [
+      {
+       "op": "advance",
+       "ent": "el",
+       "expect": "take"
+      }
+     ],
+     [
+      {
+       "op": "move",
+       "item": "R1",
+       "to": [
+        "w"
+       ],
+       "via": "w_take"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "第三站“分派”。先把请求读进来，所以这条连接从“空闲”走到“读请求”，读完整了再走到“处理中”。亮着的弧是刚走的那一条。",
+    "value": "空闲 → 处理中",
+    "tick": "第 1 圈",
+    "focus": [
+     "el",
+     "conn",
+     "w"
+    ],
+    "at": {
+     "card": "dispatch",
+     "line": 12
+    },
+    "beats": [
+     [
+      {
+       "op": "advance",
+       "ent": "el",
+       "expect": "disp"
+      }
+     ],
+     [
+      {
+       "op": "go",
+       "ent": "conn",
+       "on": "来了字节"
+      }
+     ],
+     [
+      {
+       "op": "go",
+       "ent": "conn",
+       "on": "读完整了"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "该交给谁？只看请求类型：GET 对上第一条支路里的 GET / POST，R1 归“业务处理”。另外两条这次都不走。",
+    "value": "GET → 业务处理",
+    "tick": "第 1 圈",
+    "focus": [
+     "w",
+     "route"
+    ],
+    "at": {
+     "card": "dispatch",
+     "line": 13,
+     "line2": 15
+    },
+    "beats": [
+     [
+      {
+       "op": "choose",
+       "ent": "route",
+       "key": "GET",
+       "item": "R1",
+       "expect": "biz"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "业务处理外面套着两层中间件，一层包一层。R1 先进最外层“记日志”，走的是上面“进去”那一道，记下：GET 来了。",
+    "value": "进：记日志",
+    "tick": "第 1 圈",
+    "focus": [
+     "route",
+     "mw"
+    ],
+    "at": {
+     "card": "app",
+     "line": 20,
+     "line2": 21
+    },
+    "beats": [
+     [
+      {
+       "op": "advance",
+       "ent": "mw",
+       "item": "R1",
+       "expect": "log"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "再进一层是“鉴权”：令牌有效，放行。于是走到最里面的“处理函数”，算出应答 200。",
+    "value": "进：鉴权 → 处理函数",
+    "tick": "第 1 圈",
+    "focus": [
+     "mw"
+    ],
+    "at": {
+     "card": "auth",
+     "line": 26,
+     "line2": 27
+    },
+    "beats": [
+     [
+      {
+       "op": "advance",
+       "ent": "mw",
+       "item": "R1",
+       "expect": "auth"
+      }
+     ],
+     [
+      {
+       "op": "advance",
+       "ent": "mw",
+       "item": "R1",
+       "expect": "handler"
+      }
+     ],
+     [
+      {
+       "op": "var",
+       "ent": "mw",
+       "k": "应答",
+       "v": "200"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "函数一层层返回，所以出来的顺序正好反过来：先回到鉴权，再回到记日志，走下面“出来”那一道。记日志这一层在这时补上一行：200。",
+    "value": "出：鉴权 → 记日志",
+    "tick": "第 1 圈",
+    "focus": [
+     "mw"
+    ],
+    "at": {
+     "card": "app",
+     "line": 22,
+     "line2": 23
+    },
+    "beats": [
+     [
+      {
+       "op": "advance",
+       "ent": "mw",
+       "item": "R1",
+       "expect": "auth"
+      }
+     ],
+     [
+      {
+       "op": "advance",
+       "ent": "mw",
+       "item": "R1",
+       "expect": "log"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "应答回到线程手里，连接走到“写应答”；写给客户端之后回到“空闲”，可以接下一个请求。R1 结束。",
+    "value": "写应答 → 空闲",
+    "tick": "第 1 圈",
+    "focus": [
+     "mw",
+     "w",
+     "conn",
+     "cli"
+    ],
+    "at": {
+     "card": "dispatch",
+     "line": 16
+    },
+    "beats": [
+     [
+      {
+       "op": "move",
+       "item": "R1",
+       "to": [
+        "w"
+       ],
+       "via": "w_out"
+      },
+      {
+       "op": "go",
+       "ent": "conn",
+       "on": "有应答了"
+      }
+     ],
+     [
+      {
+       "op": "move",
+       "item": "R1",
+       "to": [
+        "cli"
+       ],
+       "via": "w_back"
+      }
+     ],
+     [
+      {
+       "op": "go",
+       "ent": "conn",
+       "on": "写完了"
+      },
+      {
+       "op": "gone",
+       "item": "R1"
+      },
+      {
+       "op": "var",
+       "ent": "mw",
+       "k": "应答",
+       "v": "—"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "第四站“查定时器”：没有到点的。再往前就回到第一站，轮数变成 2，线程又停下来等。",
+    "value": "第 2 圈",
+    "tick": "第 2 圈",
+    "focus": [
+     "w",
+     "el"
+    ],
+    "at": {
+     "card": "serve",
+     "line": 8
+    },
+    "beats": [
+     [
+      {
+       "op": "advance",
+       "ent": "el",
+       "expect": "timers"
+      }
+     ],
+     [
+      {
+       "op": "advance",
+       "ent": "el",
+       "expect": "wait"
+      },
+      {
+       "op": "state",
+       "ent": "w",
+       "s": "idle",
+       "on": "等事件"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "同一条连接又发来 R2：也是 GET，但令牌过期了（这是设定）。线程醒来，走到“取一个”，把它拿走。",
+    "value": "R2 到了",
+    "tick": "第 2 圈",
+    "focus": [
+     "cli",
+     "ready",
+     "w",
+     "el"
+    ],
+    "at": {
+     "card": "serve",
+     "line": 5,
+     "line2": 6
+    },
+    "beats": [
+     [
+      {
+       "op": "spawn",
+       "item": "R2",
+       "at": [
+        "cli"
+       ]
+      }
+     ],
+     [
+      {
+       "op": "move",
+       "item": "R2",
+       "to": [
+        "ready"
+       ],
+       "via": "w_in"
+      }
+     ],
+     [
+      {
+       "op": "state",
+       "ent": "w",
+       "s": "run"
+      },
+      {
+       "op": "advance",
+       "ent": "el",
+       "expect": "take"
+      }
+     ],
+     [
+      {
+       "op": "move",
+       "item": "R2",
+       "to": [
+        "w"
+       ],
+       "via": "w_take"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "分派：连接再次读请求、进入处理中。分派只看类型，不看令牌，所以 R2 和 R1 走同一条支路，“业务处理”分到 2 个。",
+    "value": "GET → 业务处理",
+    "tick": "第 2 圈",
+    "focus": [
+     "el",
+     "conn",
+     "w",
+     "route"
+    ],
+    "at": {
+     "card": "dispatch",
+     "line": 12,
+     "line2": 13
+    },
+    "beats": [
+     [
+      {
+       "op": "advance",
+       "ent": "el",
+       "expect": "disp"
+      },
+      {
+       "op": "go",
+       "ent": "conn",
+       "on": "来了字节"
+      }
+     ],
+     [
+      {
+       "op": "go",
+       "ent": "conn",
+       "on": "读完整了"
+      }
+     ],
+     [
+      {
+       "op": "choose",
+       "ent": "route",
+       "key": "GET",
+       "item": "R2",
+       "expect": "biz"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "R2 进记日志，再进鉴权。这次令牌无效：鉴权自己应答 401，就地掉头，换到“出来”那一道。最里面的处理函数根本没有执行。",
+    "value": "401，在鉴权掉头",
+    "tick": "第 2 圈",
+    "focus": [
+     "mw"
+    ],
+    "at": {
+     "card": "auth",
+     "line": 26
+    },
+    "beats": [
+     [
+      {
+       "op": "advance",
+       "ent": "mw",
+       "item": "R2",
+       "expect": "log"
+      }
+     ],
+     [
+      {
+       "op": "advance",
+       "ent": "mw",
+       "item": "R2",
+       "expect": "auth"
+      }
+     ],
+     [
+      {
+       "op": "turn",
+       "ent": "mw",
+       "item": "R2",
+       "expect": "auth"
+      },
+      {
+       "op": "var",
+       "ent": "mw",
+       "k": "应答",
+       "v": "401"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "掉头之后只经过外面那一层：回到记日志，补上一行 401。应答写回客户端，连接又回到空闲。",
+    "value": "出：记日志",
+    "tick": "第 2 圈",
+    "focus": [
+     "mw",
+     "w",
+     "conn",
+     "cli"
+    ],
+    "at": {
+     "card": "app",
+     "line": 22,
+     "line2": 23
+    },
+    "beats": [
+     [
+      {
+       "op": "advance",
+       "ent": "mw",
+       "item": "R2",
+       "expect": "log"
+      }
+     ],
+     [
+      {
+       "op": "move",
+       "item": "R2",
+       "to": [
+        "w"
+       ],
+       "via": "w_out"
+      },
+      {
+       "op": "go",
+       "ent": "conn",
+       "on": "有应答了"
+      }
+     ],
+     [
+      {
+       "op": "move",
+       "item": "R2",
+       "to": [
+        "cli"
+       ],
+       "via": "w_back"
+      }
+     ],
+     [
+      {
+       "op": "go",
+       "ent": "conn",
+       "on": "写完了"
+      },
+      {
+       "op": "gone",
+       "item": "R2"
+      },
+      {
+       "op": "var",
+       "ent": "mw",
+       "k": "应答",
+       "v": "—"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "查完定时器，进第 3 圈。这一圈一直没有事件，等到定时器到点才醒：没东西可取，“取一个”和“分派”两站跳过（变淡），直接去查定时器。",
+    "value": "跳过 2 站",
+    "tick": "第 3 圈",
+    "focus": [
+     "w",
+     "el"
+    ],
+    "at": {
+     "card": "serve",
+     "line": 5,
+     "line2": 8
+    },
+    "beats": [
+     [
+      {
+       "op": "advance",
+       "ent": "el",
+       "expect": "timers"
+      }
+     ],
+     [
+      {
+       "op": "advance",
+       "ent": "el",
+       "expect": "wait"
+      },
+      {
+       "op": "state",
+       "ent": "w",
+       "s": "idle",
+       "on": "等事件"
+      }
+     ],
+     [
+      {
+       "op": "state",
+       "ent": "w",
+       "s": "run"
+      },
+      {
+       "op": "advance",
+       "ent": "el",
+       "to": "timers"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "进第 4 圈，变淡的两站恢复原样：跳过只算在那一圈头上。这时客户端断开，连接从“空闲”走到“关闭”。双线框表示终点，再没有路出去。",
+    "value": "空闲 → 关闭",
+    "tick": "第 4 圈",
+    "focus": [
+     "cli",
+     "conn",
+     "el"
+    ],
+    "at": {
+     "card": "conn",
+     "line": 34,
+     "line2": 35
+    },
+    "beats": [
+     [
+      {
+       "op": "advance",
+       "ent": "el",
+       "expect": "wait"
+      }
+     ],
+     [
+      {
+       "op": "go",
+       "ent": "conn",
+       "on": "对方断开"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "设定：这个小服务只有这一条连接，它关了，循环就不再转。线程跳出循环，标记离开；一共走了 4 圈，处理了 2 个请求。",
+    "value": "退出循环",
+    "tick": "结束",
+    "focus": [
+     "w",
+     "el"
+    ],
+    "at": {
+     "card": "serve",
+     "line": 3
+    },
+    "beats": [
+     [
+      {
+       "op": "break",
+       "ent": "el"
+      },
+      {
+       "op": "state",
+       "ent": "w",
+       "s": "idle",
+       "on": "结束"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

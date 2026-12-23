@@ -2018,6 +2018,342 @@ class Maths:
         self.layers(x)
 
 
+# where the work is right now: a loop, a pipeline, a dispatch, a state machine: op -> the entity types it works on
+FLOW_OPS = {"advance": ("loop", "pipeline"), "break": ("loop",), "turn": ("pipeline",), "choose": ("dispatch",), "go": ("statemachine",)}
+FLOW_LISTS = {"loop": ("stations", 3, 8), "pipeline": ("stages", 2, 7), "dispatch": ("branches", 2, 6), "statemachine": ("states", 2, 8)}   # what it is made of, how few and how many can be drawn
+LANE_MAX, BRANCH_MAX, EDGE_MAX = 3, 2, 12                          # items side by side in a stage / on a branch; transitions of a state machine
+
+
+def flow_top(e):
+    return 66 if e.get("sub") else 50
+
+
+def item_width(items, ops, i):
+    """How wide an item is drawn (itemSize and futWidth in zoom.html)."""
+    d = items.get(i) or {}
+    kind, label = d.get("kind"), d.get("label") or i
+    if kind == "future":
+        said = [text_units(label) + 1.6] + [text_units(label) + 2.2 + min(text_units(o.get("v", "")), 10) for o in ops if o.get("item") == i and o.get("op") in ("resolve", "reject")]
+        return max([46] + [u * 12.5 + 18 for u in said])
+    return {"req": 150, "gray": 30}.get(kind) or max(46, text_units(label) * 8.4 + 20)
+
+
+def loop_room(e, by):
+    """What is wrong with the size of a loop (loopGeom in zoom.html): every arrow between two stations must show, and the middle must stay free for the count."""
+    names = [text_units(q["label"]) * 12.5 for q in e["stations"]] + [text_units(by) * 11]
+    w = max(56, min((e["w"] - 114) / 2, max(64, min(120, max(names) + 18))))
+    h, n = 42, len(e["stations"])
+    rx, ry = (e["w"] - 24 - w) / 2, (e["h"] - flow_top(e) - 10 - h) / 2
+    at = lambda k: (rx * math.sin(2 * math.pi * k / n), -ry * math.cos(2 * math.pi * k / n))
+    inside = lambda q, k, by: abs(q[0] - at(k)[0]) < w / 2 + by and abs(q[1] - at(k)[1]) < h / 2 + by
+    ok = rx > 0 and ry > 0
+    for k in range(n):
+        ok = ok and not (abs(at(k)[0]) < w / 2 + 42 and abs(at(k)[1]) < h / 2 + 18)
+        way = [at(k + t / 40) for t in range(41)]
+        free = [not inside(q, k, 4) and not inside(q, k + 1, 4) for q in way]
+        ok = ok and sum(math.dist(way[t], way[t + 1]) for t in range(40) if free[t] and free[t + 1]) >= 12
+    return [] if ok else [f"{e['id']} is too small for {n} stations around it; make it larger"]
+
+
+def cell_width(e):
+    """The inner width of one stage of a pipeline or one branch of a dispatch (pipeGeom and dispGeom in zoom.html)."""
+    if e["type"] == "pipeline":
+        n = len(e["stages"])
+        return (e["w"] - (68 if e.get("onion") else 52) - 26 * (n - 1)) / n
+    n = len(e["branches"])
+    return (e["w"] - 24 - 14 * (n - 1)) / n
+
+
+def branch_text(e, i):
+    """What stands on the line to branch i."""
+    q = e["branches"][i]
+    if e["by"] == "hash":
+        return f"% {len(e['branches'])} = {i}"
+    if e["by"] == "round":
+        return f"第 {i + 1} 个"
+    if q.get("default"):
+        return "都不是"
+    return " / ".join(map(str, q["when"])) if isinstance(q["when"], list) else f"{q['when']['lo']} ≤ 值 < {q['when']['hi']}"
+
+
+def machine_room(e):
+    """What is wrong with the size of a state machine (smGeom in zoom.html): states in one row or two, every transition an arc whose label has a lane of its own."""
+    S, W = e["states"], e["w"] - 24
+    want, n = max(56, min(130, max(text_units(q["label"]) for q in S) * 13 + 20)), len(S)
+    per = n if n * (want + 30) <= W else -(-n // 2)
+    w = min(want, W / per - 30)
+    if w < 48:
+        return [f"{e['id']} is too narrow for {n} states: it needs w >= {24 + 78 * per}"]
+    at = {q["id"]: (i // per, i % per) for i, q in enumerate(S)}
+    T, ports = [], {}
+    for k, t in enumerate(e["transitions"]):
+        (ra, ca), (rb, cb) = at[t["from"]], at[t["to"]]
+        up = ca < cb if ra == rb and ca != cb else ra == 0
+        sides = ("t", "t") if ra == rb and up else ("b", "b") if ra == rb else ("b", "t") if ra < rb else ("t", "b")
+        T.append({"on": t["on"], "group": ("up" if up else "down") + str(ra) if ra == rb else "cross", "x": [0, 0]})
+        for end, (st, side, dx) in enumerate(((t["from"], sides[0], cb - ca), (t["to"], sides[1], ca - cb))):
+            ports.setdefault((st, side), []).append(((1 / dx if dx else 0, -k if dx > 0 else k, end), k, end))
+    for (st, side), L in ports.items():
+        for j, (_, k, end) in enumerate(sorted(L)):
+            T[k]["x"][end] = 12 + W / per * (at[st][1] + .5) + (w - 12) * ((j + 1) / (len(L) + 1) - .5)
+    lanes = {}
+    for q in sorted(T, key=lambda q: abs(q["x"][0] - q["x"][1])):
+        lw = min(W, text_units(q["on"]) * 11)
+        mid = max(8 + lw / 2, min(e["w"] - 8 - lw / 2, sum(q["x"]) / 2))
+        a, b, L = min(q["x"] + [mid - lw / 2 - 5]), max(q["x"] + [mid + lw / 2 + 5]), lanes.setdefault(q["group"], [])
+        free = next((l for l in L if all(b <= c or d <= a for c, d in l)), None)
+        if free is None:
+            L.append([])
+            free = L[-1]
+        free.append((a, b))
+    c = lambda g: len(lanes.get(g, []))
+    gap = lambda n, more: n * 20 + more if n else 0
+    two = per < n
+    need = flow_top(e) + 4 + gap(c("up0"), 14) + 34 + gap(c("down0"), 16) + (max(24 - gap(c("down0"), 16), gap(c("cross"), 20) + gap(c("up1"), 14)) + 34 + gap(c("down1"), 16) if two else 0) + 8
+    return [f"{e['id']} is too low for {n} states and {len(T)} transitions: it needs h >= {need}, got {e['h']}"] if e["h"] < need else []
+
+
+def check_flow_tool(e, E, ops, R):
+    """The fields of a loop, a pipeline, a dispatch or a state machine. False when it is too broken to replay."""
+    typ, before = e.get("type"), len(R.err)
+    if typ not in FLOW_LISTS:
+        return True
+    name, (key, low, high) = f"scene entity {e['id']}: {typ}", FLOW_LISTS[typ]
+    L = e.get(key)
+    if not isinstance(L, list) or not all(isinstance(q, dict) and is_id(q.get("id")) and "/" not in q["id"] and has_text(q.get("label")) for q in L):
+        R.e(f"{name} needs {key}, each with an id (a text without a slash) and a label")
+        return False
+    ids = [q["id"] for q in L]
+    if len(set(ids)) < len(ids):
+        R.e(f"{name}: two {key} have the same id")
+    if not low <= len(L) <= high:
+        R.e(f"{name}: {len(L)} {key} cannot be drawn; it takes {low} to {high}")
+    sized = is_num(e.get("w")) and is_num(e.get("h"))
+    mine = [o for o in ops if o.get("ent") == e["id"]]
+    room = []
+    if typ == "loop":
+        if "by" in e and E.get(e["by"] if isinstance(e["by"], str) else None, {}).get("type") != "thread":
+            R.e(f"{name}: by must name a thread of the scene, got {e['by']}")
+        elif sized and len(R.err) == before:
+            room = loop_room(e, (E[e["by"]].get("title") or e["by"]) if "by" in e else "当前")
+    elif typ == "pipeline":
+        for k in ("onion", "exclusive"):
+            if not isinstance(e.get(k, False), bool):
+                R.e(f"{name}: {k} is true or false, got {e[k]}")
+        h = flow_top(e) + 30 + (68 if e.get("onion") else 34)
+        if sized and len(R.err) == before and (cell_width(e) < 56 or e["h"] < h):
+            room = [f"{e['id']} is too small for {len(L)} stages: it needs at least {(68 if e.get('onion') else 52) + 82 * len(L) - 26} x {h}, got {e['w']} x {e['h']}"]
+    elif typ == "dispatch":
+        by, others = e.get("by"), [q for q in L if q.get("default")]
+        if by not in ("match", "hash", "round"):
+            R.e(f"{name}: by must be match, hash or round, got {by}")
+        elif by != "round" and not has_text(e.get("key")):
+            R.e(f"{name} needs key: the name of what it looks at")
+        if by == "match":
+            for q in L:
+                v = q.get("when")
+                spread = isinstance(v, dict) and set(v) == {"lo", "hi"} and is_num(v["lo"]) and is_num(v["hi"]) and v["lo"] < v["hi"]
+                if q.get("default") not in (None, True) or (("when" in q) == bool(q.get("default"))):
+                    R.e(f"{name}: branch {q['id']} needs either when or default: true")
+                elif "when" in q and not spread and not (isinstance(v, list) and v and all(is_key(k) for k in v)):
+                    R.e(f"{name}: branch {q['id']}: when must be a list of values or {{lo, hi}} with lo < hi, got {v}")
+            if len(others) > 1:
+                R.e(f"{name}: only one branch can be the default, got {', '.join(q['id'] for q in others)}")
+        elif any("when" in q or "default" in q for q in L):
+            R.e(f"{name}: when and default are for by: match; by: {by} works out the branch without them")
+        h = flow_top(e) + 38 + 56 + 46 + (32 if any(o.get("op") == "choose" and "item" in o for o in mine) else 0) + 10
+        if sized and len(R.err) == before:
+            w = cell_width(e)
+            wide = [i for i in range(len(L)) if text_units(branch_text(e, i)) * 9 > w + 10]
+            if w < 64 or e["h"] < h:
+                room = [f"{e['id']} is too small for {len(L)} branches: it needs at least {10 + 78 * len(L)} x {h}, got {e['w']} x {e['h']}"]
+            elif wide:
+                room = [f"{e['id']} is too narrow to write what leads to branch {ids[wide[0]]}: {branch_text(e, wide[0])}"]
+    else:
+        T = e.get("transitions")
+        if e.get("start") not in ids:
+            R.e(f"{name}: start must name one of the states, got {e.get('start')}")
+        if not isinstance(e.get("final", []), list) or any(i not in ids for i in e.get("final", [])):
+            R.e(f"{name}: final must be a list of its states, got {e['final']}")
+        if not isinstance(T, list) or not all(isinstance(t, dict) and is_id(t.get("on")) for t in T):
+            R.e(f"{name} needs transitions, each {{from, to, on}}, on being a text")
+            return False
+        for i, t in enumerate(T):
+            for k in ("from", "to"):
+                if t.get(k) not in ids:
+                    R.e(f"{name}: transition \"{t['on']}\": {k} names no state: {t.get(k)}")
+            if any(q["on"] == t["on"] and q.get("from") == t.get("from") for q in T[:i]):
+                R.e(f"{name}: two transitions leave {t.get('from')} on \"{t['on']}\"; which one is taken would not be decided")
+        if len(T) > EDGE_MAX:
+            R.e(f"{name}: {len(T)} transitions cannot be drawn; it takes at most {EDGE_MAX}")
+        if sized and len(R.err) == before:
+            room = machine_room(e)
+    for m in room:
+        R.e(f"scene entity {m}")
+    return len(R.err) == before
+
+
+def is_key(v):
+    return is_num(v) or is_id(v)
+
+
+class Flows:
+    """Which station, stage, branch or state comes next. The scene only says "one further"; where that is, and whether it is allowed at all, follows here.
+    Same rules as in apply() of these four tools in template/zoom.html: change both together."""
+
+    def __init__(self, waits, ops):
+        self.w, self.E, self.ent, self.ops, self.hashes = waits, waits.E, waits.ent, ops, {}   # hashes: (dispatch, key) -> the hash it was given
+        for i, e in self.E.items():
+            self.ent[i].update({"loop": lambda: {"at": None, "round": 0, "skipped": [], "stopped": False},
+                                "pipeline": lambda: {"inside": {}, "mark": None},          # item / the marker without one -> {stage, dir: in or out}
+                                "dispatch": lambda: {"last": None, "counts": {q["id"]: 0 for q in e["branches"]}, "next": 0, "parked": {}},   # parked: item -> branch
+                                "statemachine": lambda: {"cur": e["start"], "last": None}}.get(e.get("type"), dict)())
+
+    def leaves(self, o):
+        """Whether this op takes its item away from where it is (one stage further is still the same pipeline)."""
+        return o["op"] in ("spawn", "move", "gone", "send", "choose") or (o["op"] == "advance" and o["item"] not in self.ent.get(o.get("ent"), {}).get("inside", {}))
+
+    def leave(self, o):
+        i, out = o["item"], []
+        for eid, x in self.ent.items():
+            x.get("parked", {}).pop(i, None)
+            p = x.get("inside", {}).pop(i, None)
+            if p and o["op"] != "gone" and not self.done(self.E[eid], p):
+                out.append(f"{i} has not finished {eid}: it is at {p['stage']}, on its way {p['dir']}; it can only leave {'on its way out of the first stage' if self.E[eid].get('onion') else 'the last stage'} (gone takes it off anywhere)")
+        return out
+
+    @staticmethod
+    def done(e, p):
+        return p["dir"] == "out" and p["stage"] == e["stages"][0]["id"] if e.get("onion") else p["stage"] == e["stages"][-1]["id"]
+
+    def crowd(self, ent, place, L, width):
+        """What is wrong with these items side by side."""
+        need = sum(item_width(self.w.items, self.ops, i) if i else 22 for i in L) + 6 * (len(L) - 1) + 8
+        return [f"{ent} is too narrow for {', '.join(i or 'the marker' for i in L)} side by side at {place}: it needs {need:.0f} there and has {width:.0f}"] if need > width else []
+
+    def apply(self, o):
+        """One op. Returns what is wrong with it (and then changes nothing)."""
+        op, ent = o["op"], o.get("ent")
+        e = self.E.get(ent)
+        if e is None:
+            return [] if "ent" in o else [f"{op} needs ent"]       # an unknown entity is reported by the caller
+        typ = e.get("type")
+        if typ not in FLOW_OPS[op]:
+            return [f"{op} needs ent to be {' or '.join(FLOW_OPS[op])}, and {ent} is a {typ}"]
+        if "item" in o and typ in ("loop", "statemachine"):
+            return [f"{op}: items cannot sit in a {typ} ({ent})"]
+        if "item" in o and o["item"] not in self.w.alive:
+            return []                                              # not there: reported by the caller
+        return getattr(self, typ)(o, self.ent[ent], e) or []
+
+    def loop(self, o, x, e):
+        op, ent, ids, by = o["op"], o["ent"], [q["id"] for q in e["stations"]], e.get("by")
+        if by in self.w.asleep:
+            return [f"{by} is blocked on {self.w.asleep[by]}; it cannot {op} until it is let go"]
+        if x["stopped"]:
+            return [f"{op}: loop {ent} has been left; nothing goes round in it any more"]
+        if op == "break":
+            if x["at"] is None:
+                return [f"break: loop {ent} has not started"]
+            x.update(at=None, stopped=True)
+            return
+        if "to" in o and o["to"] not in ids:
+            return [f"advance: {ent} has no station {o['to']}"]
+        i = ids.index(x["at"]) if x["at"] else -1
+        k = ids.index(o["to"]) if "to" in o else (i + 1) % len(ids)
+        if "expect" in o and o["expect"] != ids[k]:
+            return [f"advance: {ent} goes to {ids[k]}, and the scene expects {o['expect']}"]
+        again = i < 0 or k <= i                                    # a new round; what lies before its first stop is skipped as well
+        x.update(at=ids[k], round=x["round"] + again, skipped=ids[:k] if again else x["skipped"] + ids[i + 1:k])
+
+    def pipeline(self, o, x, e):
+        op, ent, ids, i = o["op"], o["ent"], [q["id"] for q in e["stages"]], o.get("item")
+        p, who = x["inside"].get(i) if i else x["mark"], i or "the marker"
+        k, last = ids.index(p["stage"]) if p else -1, len(ids) - 1
+        if op == "turn":
+            if not e.get("onion"):
+                return [f"turn: {ent} is not an onion; its items only go forward"]
+            if p is None:
+                return [f"turn: {who} is not in {ent}"]
+            if p["dir"] == "out":
+                return [f"turn: {who} is on its way out of {ent} already"]
+            if k == last:
+                return [f"turn: {who} is at the innermost stage {ids[k]}; advance turns it round by itself"]
+            to = {"stage": ids[k], "dir": "out"}
+        elif p and self.done(e, p):
+            return [f"advance: {who} is through {ent}{'; take it out with move' if i else ''}"]
+        elif p and (p["dir"] == "out" or k == last):
+            to = {"stage": ids[k - 1], "dir": "out"}
+        else:
+            to = {"stage": ids[k + 1], "dir": "in"}
+        if "expect" in o and o["expect"] != to["stage"]:
+            return [f"{op}: {who} goes to {to['stage']} of {ent}, and the scene expects {o['expect']}"]
+        there = [j for j, q in x["inside"].items() if q == to] + ([None] if x["mark"] == to else [])
+        place = to["stage"] + (f" ({to['dir']})" if e.get("onion") else "")
+        if there and e.get("exclusive"):
+            return [f"{op}: {who} cannot go to {place} of {ent}: {there[0] or 'the marker'} is there, and only one fits (exclusive)"]
+        if len(there) == LANE_MAX:
+            return [f"{op}: {LANE_MAX} are at {place} of {ent} already, more than that cannot be drawn"]
+        room = self.crowd(ent, place, there + [i], cell_width(e))
+        if room:
+            return room
+        if i:
+            x["inside"][i] = to
+            self.w.hand[i] = ent
+        else:
+            x["mark"] = to
+
+    def dispatch(self, o, x, e):
+        ent, by, L, key, i = o["ent"], e["by"], e["branches"], o.get("key"), o.get("item")
+        if not is_key(key) and (by != "round" or "key" in o):
+            return [f"choose on {ent} needs key, a text or a number{': the ' + e['key'] + ' it looks at' if by != 'round' else ' when given'}"]
+        if (by == "hash") != ("hash" in o) or not is_count(o.get("hash", 0), 0):
+            return [f"choose on {ent}: hash is a whole number >= 0, on a dispatch by hash and only there; got {o.get('hash')}"]
+        if by == "match":
+            fits = lambda v: v["lo"] <= key < v["hi"] if isinstance(v, dict) and is_num(key) else key in v if isinstance(v, list) else False
+            q = next((q for q in L if "when" in q and fits(q["when"])), None) or next((q for q in L if q.get("default")), None)
+            if q is None:
+                return [f"choose: {key} matches no branch of {ent}, and it has no default"]
+        elif by == "hash":
+            if self.hashes.get((ent, key), o["hash"]) != o["hash"]:
+                return [f"choose: the hash of {key} was {self.hashes[ent, key]} before, and is {o['hash']} now"]
+            q = L[o["hash"] % len(L)]
+        else:
+            q = L[x["next"]]
+        if "expect" in o and o["expect"] != q["id"]:
+            return [f"choose: {key if by != 'round' else 'the turn'} goes to {q['id']} on {ent}, and the scene expects {o['expect']}"]
+        if i:
+            there = [j for j, b in x["parked"].items() if b == q["id"]]
+            if len(there) == BRANCH_MAX:
+                return [f"choose: {BRANCH_MAX} wait on branch {q['id']} of {ent} already, more than that cannot be drawn; move them on first"]
+            room = self.crowd(ent, q["id"], there + [i], cell_width(e))
+            if room:
+                return room
+            x["parked"][i] = q["id"]
+            self.w.hand[i] = ent
+        if by == "hash":
+            self.hashes[ent, key] = o["hash"]
+        if by == "round":
+            x["next"] = (x["next"] + 1) % len(L)
+        x["counts"][q["id"]] += 1
+        x["last"] = {"key": key, "hash": o.get("hash"), "branch": q["id"]}
+
+    def statemachine(self, o, x, e):
+        ent, cur = o["ent"], x["cur"]
+        if "on" not in o and "to" not in o:
+            return ["go needs on (what happens) or to (the next state)"]
+        if cur in e.get("final", []):
+            return [f"go: {ent} is in {cur}, a final state; nothing leads on from there"]
+        ways = [t for t in e["transitions"] if t["from"] == cur]
+        hits = [t for t in ways if all(t[k] == o[k] for k in ("on", "to") if k in o)]
+        if not hits:
+            said = " ".join(str(o[k]) if k == "on" else f"-> {o[k]}" for k in ("on", "to") if k in o)
+            return [f"go: {ent} is in {cur}, and there is no transition {said} from there; what there is: {', '.join(t['on'] + ' -> ' + t['to'] for t in ways) or 'none'}"]
+        if len(hits) > 1:
+            return [f"go: {len(hits)} transitions lead from {cur} to {o['to']} on {ent}; say which one with on: {', '.join(t['on'] for t in hits)}"]
+        x.update(cur=hits[0]["to"], last={k: hits[0][k] for k in ("from", "to", "on")})
+
+
 def replay_scene(sc, R, upto=None):
     """Play every op, reporting the ones that meet a state they cannot. Stops after step `upto` (0: after the setup; None: all).
     Returns {"ent": {id: state}, "counts": {counter: value}, "fut": {item: state}, "hand": {item: the entity it is in},
@@ -2052,12 +2388,13 @@ def replay_scene(sc, R, upto=None):
     structs = Structs(waits, scene_ops(sc))
     bytes_ = Bytes(waits, scene_ops(sc))
     maths = Maths(waits, scene_ops(sc))
+    flows = Flows(waits, scene_ops(sc))
     for e in E.values():
         if e.get("type") == "list":
             for m in structs.list_room(e, len(e["nodes"])): R.e(f"scene entity {m}")
     on = {}   # item -> [list or graph, node] it sits on
     OPS = {"spawn", "move", "gone", "set", "state", "var", "wire", "segs", "batch", "alloc", "free", "hash", "pulse", "flash", "run", "node", "unnode",
-           "put", "clear", "cursor", "span", "point", "lookup", "count", "transfer", "cas"} | set(WAIT_OPS) | set(RECORD_OPS) | set(STRUCT_OPS) | set(BYTE_OPS) | set(MATH_OPS)
+           "put", "clear", "cursor", "span", "point", "lookup", "count", "transfer", "cas"} | set(WAIT_OPS) | set(RECORD_OPS) | set(STRUCT_OPS) | set(BYTE_OPS) | set(MATH_OPS) | set(FLOW_OPS)
     NEEDS = {"put": ("array", "tensor"), "clear": ("array", "tensor"), "cursor": ("array", "log", "ring", "record"), "span": ("array", "log", "record"), "count": ("counter",), "cas": ("counter",)}
     def chk(o, where):
         op = o.get("op")
@@ -2067,12 +2404,13 @@ def replay_scene(sc, R, upto=None):
             if o["item"] not in items: R.e(f"{where}: unknown item {o['item']}")
             elif op == "spawn": alive.add(o["item"])
             elif o["item"] not in alive: R.e(f"{where}: item {o['item']} used before spawn (or after gone)")
-            if op in ("spawn", "move", "gone", "send"):
-                for m in waits.leave(o): R.e(f"{where}: {m}")
+            away = flows.leaves(o)
+            if away:
+                for m in waits.leave(o) + flows.leave(o): R.e(f"{where}: {m}")
             if op == "gone": alive.discard(o["item"])
-            if op in ("spawn", "move", "gone", "send"): on.pop(o["item"], None)
+            if away: on.pop(o["item"], None)
             for sid, pile in stacks.items():   # wherever the item was, it leaves now; a stack only gives up its top
-                if op in ("spawn", "move", "gone", "send") and o["item"] in pile:
+                if away and o["item"] in pile:
                     if pile[-1] != o["item"]: R.e(f"{where}: {o['item']} is not on top of stack {sid} (top is {pile[-1]}); only the top can leave")
                     pile.remove(o["item"])
         for k in ({"spawn": ["at"], "move": ["to"]}.get(op) or []):
@@ -2083,7 +2421,8 @@ def replay_scene(sc, R, upto=None):
             elif E[loc[0]].get("type") in ("list", "graph"):
                 if len(loc) < 2 or loc[1] not in structs.names(loc[0]): R.e(f"{where}: {E[loc[0]]['type']} {loc[0]} needs a node that exists at this point, got {loc}")
                 else: on[o.get("item")] = loc
-            elif E[loc[0]].get("type") in ("group", "log", "array", "capacity", "counter", "lock", "bell", "timer", "timeline", "gate", "version", "skiplist", "heap", "hashtable", "ring", "record", "callstack", "tensor", "dist", "buckets"): R.e(f"{where}: items cannot sit in a {E[loc[0]]['type']} ({loc[0]})")
+            elif E[loc[0]].get("type") in ("group", "log", "array", "capacity", "counter", "lock", "bell", "timer", "timeline", "gate", "version", "skiplist", "heap", "hashtable", "ring", "record", "callstack", "tensor", "dist", "buckets", "loop", "statemachine"): R.e(f"{where}: items cannot sit in a {E[loc[0]]['type']} ({loc[0]})")
+            elif E[loc[0]].get("type") in ("pipeline", "dispatch"): R.e(f"{where}: an item enters {E[loc[0]]['type']} {loc[0]} through {'advance' if E[loc[0]]['type'] == 'pipeline' else 'choose'}, not {op}")
             elif loc[0] in stacks:
                 if o.get("front"): R.e(f"{where}: front does not apply to a stack ({loc[0]}); a new item always goes on top")
                 stacks[loc[0]].append(o.get("item"))
@@ -2127,6 +2466,8 @@ def replay_scene(sc, R, upto=None):
                 if not o.get("id") or not str(o.get("label") or "").strip(): R.e(f"{where}: a new node needs id and label")
                 elif o.get("parent") is not None and o["parent"] not in nodes: R.e(f"{where}: node {o['id']}: unknown parent {o.get('parent')}")
                 else: nodes[o["id"]] = o.get("parent")
+        elif op in FLOW_OPS:
+            for m in flows.apply(o): R.e(f"{where}: {m}")
         if op == "state":
             if o.get("s") not in ("run", "blocked", "idle"): R.e(f"{where}: state s must be run / blocked / idle")
             elif o.get("ent") in E: waits.ent[o["ent"]].update(state=o["s"], on=o.get("on") or "")
@@ -2227,7 +2568,8 @@ def validate_scene(spec, R):
                     R.e(f"scene step {i + 1}: focus on unknown entity {f}")
         # every op must refer to things that exist, in an order that makes sense (replay the scene)
         ET = {"thread", "external", "queue", "map", "log", "array", "capacity", "group", "tree", "stack", "counter",
-              "lock", "bell", "channel", "timer", "timeline", "gate", "version", "list", "skiplist", "heap", "hashtable", "ring", "record", "callstack", "tensor", "dist", "buckets", "graph"}
+              "lock", "bell", "channel", "timer", "timeline", "gate", "version", "list", "skiplist", "heap", "hashtable", "ring", "record", "callstack", "tensor", "dist", "buckets", "graph",
+              "loop", "pipeline", "dispatch", "statemachine"}
         E = {e["id"]: e for e in sc.get("entities") or []}
         all_ops, playable = scene_ops(sc), True
         for e in E.values():
@@ -2259,7 +2601,7 @@ def validate_scene(spec, R):
             if e.get("type") == "tree" and not isinstance(e.get("nodes"), list):
                 R.e(f"scene entity {e['id']}: tree needs nodes (the nodes it starts with; [] for an empty tree)")
             check_waiting_tool(e, E, R)
-            playable = check_record_tool(e, R) and check_struct_tool(e, R) and check_math_tool(e, all_ops, R) and sound and playable
+            playable = check_record_tool(e, R) and check_struct_tool(e, R) and check_math_tool(e, all_ops, R) and check_flow_tool(e, E, all_ops, R) and sound and playable
         # the lanes for cursors and span labels take their room out of an array's h (arrayGeom in zoom.html): cells must stay readable
         for e in E.values():
             if e.get("type") != "array" or not (e.get("cols") and e.get("rowsN")) or not is_num(e.get("h")):
