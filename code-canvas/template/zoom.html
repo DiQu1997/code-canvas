@@ -298,6 +298,15 @@ body.withInfo .story{left:calc(50% - 180px);width:min(700px,calc(100% - 400px))}
 .scn .bkt{fill:var(--panel);stroke:var(--faint);stroke-width:1.4}.scn .grave{stroke-dasharray:4 3;fill:var(--panel2)}.scn .hent{fill:var(--panel);stroke:var(--h,var(--ink));stroke-width:1.8}.scn .hv{fill:var(--muted);font-weight:500}
 .scn .home{font-size:10.5px;fill:var(--muted)}.scn .home.off{fill:var(--c1);font-weight:700}
 .scn .seen{stroke:var(--hot);stroke-width:2.8}.scn rect.hit,.scn .tnr.hit{stroke:var(--c6);stroke-width:3.4;fill:color-mix(in srgb,var(--c6) 22%,var(--panel))}.scn rect.miss{stroke:var(--c5);stroke-width:3.4;fill:color-mix(in srgb,var(--c5) 16%,var(--panel))}
+.scn .sec{stroke:color-mix(in srgb,var(--h,var(--muted)) 55%,var(--line));stroke-width:1.4;transition:fill .4s}.scn .spoke{stroke:var(--muted);stroke-width:1.4;opacity:.6}.scn .rtick{fill:none;stroke:color-mix(in srgb,var(--h,var(--muted)) 60%,var(--line));stroke-width:1.4}
+.scn .rwm path{stroke:var(--panel);stroke-width:1}.scn .rwm text,.scn .hand text{font-size:12px;font-weight:700}.scn .hand path{stroke-width:2.4;fill:none;stroke-linecap:round;stroke-linejoin:round}.scn .hand text{font-size:11px;font-family:var(--mono);paint-order:stroke;stroke:var(--panel);stroke-width:4px;stroke-linejoin:round}
+.scn .hold{font-size:20px;font-family:var(--mono);font-weight:700}.scn .tag2 rect{stroke-width:1.8;fill:var(--panel);stroke:var(--c1)}.scn .tag2.node rect{stroke-width:2.4;stroke:var(--c2);fill:color-mix(in srgb,var(--c2) 24%,var(--panel))}.scn .tag2 circle{fill:var(--c1);stroke:var(--panel);stroke-width:1.5}.scn .tag2.node circle{fill:var(--c2)}.scn .tag2.got rect{stroke:var(--c6);stroke-width:3.4}
+.scn .arc{fill:none;stroke:var(--c6);stroke-width:5;stroke-linecap:round;opacity:.85}
+.scn .band{fill:var(--panel2);stroke:var(--line);stroke-width:1.4}.scn .blkl{stroke:var(--muted);stroke-width:1.6;stroke-dasharray:4 3}.scn .ofs{font-size:10px;font-family:var(--mono);fill:var(--muted)}
+.scn .rseg rect,.scn .fld rect{stroke-width:1.6}.scn .rseg circle{fill:var(--panel);stroke-width:1.8}.scn .rseg path{fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.scn .rseg.pad text{paint-order:stroke;stroke:var(--panel);stroke-width:4px;stroke-linejoin:round}.scn .fdl{fill:var(--muted);font-family:var(--mono)}.scn .brk{fill:none;stroke:var(--panel);stroke-width:6}.scn .brk2{fill:none;stroke:var(--muted);stroke-width:1.4}.scn .unf{stroke:var(--muted);stroke-width:1.4;stroke-dasharray:4 3;fill:none}
+.scn .frm rect{fill:var(--panel);stroke:var(--faint);stroke-width:1.3}.scn .frm.top rect{stroke:var(--hot);stroke-width:3.2;fill:color-mix(in srgb,var(--hot) 10%,var(--panel))}.scn .frm.err rect{stroke:var(--c5);stroke-width:3;fill:color-mix(in srgb,var(--c5) 16%,var(--panel))}
+.scn .frm text{font-family:var(--mono)}.scn .frm .fn{font-weight:500}.scn .frm.top .fn{font-weight:700}.scn .frm .fv{fill:var(--muted)}.scn .frm.top .fv{fill:var(--ink)}.scn .frm.flash .fv{fill:var(--hot);font-weight:700}.scn .uncaught{font-size:13px;font-weight:700;fill:var(--c5)}.scn .lostb{fill:color-mix(in srgb,var(--c5) 12%,transparent);stroke:var(--c5);stroke-width:2;stroke-dasharray:5 4}
 .scn .hash{fill:none;stroke:var(--ink);stroke-width:1.2;opacity:0;pointer-events:none;transition:opacity .4s}
 .scn .wire{fill:none;stroke-width:1.8;transition:opacity .5s,stroke-width .3s}
 .scn .wire.dim{opacity:.18}.scn .wire.hot{stroke-width:3.2}
@@ -610,8 +619,6 @@ function buildEnt(e){const g=e.g=E('g',{class:'ent st-'+(e.state||'idle'),'data-
     const top=e.sub?62:48,rh=(h-top-8)/e.rows.length;e.rowY={};e.rows.forEach((r,i)=>{const y=top+i*rh;E('path',{d:`M10 ${y}H${w-10}`,class:'rowl'},g);E('text',{x:14,y:y+rh/2+4,class:'rowk'},g,r.label);e.rowY[r.id]={y:y+rh/2,h:rh,x:14+tw(r.label.trimEnd())*11.6+12}})}
   if(e.type==='tree'){E('rect',{width:w,height:h,rx:14,class:'box'},g);E('text',{x:14,y:17,class:'kind'},g,e.kind||'tree');E('text',{x:14,y:36,class:'et'},g,e.title);if(e.sub)E('text',{x:14,y:52,class:'es'},g,e.sub);
     e.tE=E('path',{class:'tne'},g);e.tN=E('g',{},g);e.tn={}}
-  if(e.type==='log'){E('rect',{width:w,height:h,rx:14,class:'box'},g);E('text',{x:14,y:17,class:'kind'},g,e.kind||'log');E('text',{x:14,y:36,class:'et'},g,e.title);if(e.sub)E('text',{x:14,y:52,class:'es'},g,e.sub);
-    e.ty=h/2+22;E('path',{d:`M22 ${e.ty}H${w-22}`,class:'track'},g);e.spG=E('g',{},g);e.sp={};buildCursors(e,g)}
   if(e.type==='array'){E('text',{x:0,y:-22,class:'kind'},g,e.kind||'array');E('text',{x:0,y:-6,class:'et'},g,e.title);e.cntT=E('text',{x:w,y:-6,'text-anchor':'end',class:'cnt'},g,'');
     E('rect',{x:-6,y:-4,width:w+12,height:h+8,rx:8,class:'pipe'},g);arrayGeom(e);e.cells=[];e.hashes=[];
     for(let i=0;i<e.cols*e.rowsN;i++){const b=e.cellBox(i);e.cells.push(E('rect',{x:b.x+1,y:b.y+1,width:b.w-2,height:b.h-2,rx:2.5,class:'cell','data-i':i,fill:'var(--panel2)'},g));
@@ -652,7 +659,9 @@ const wpt=(w,t)=>{const p=w.el.getPointAtLength(w.L*t);return [p.x,p.y]};
 // waiting tools: lock {held:[{who,mode}],waitq:[{who,mode}]}, bell {waitq:[{who}],rung,left}, channel {sendq:[{who,item}],recvq:[{who}],closed} (buffer = loc 'ch/hand', items stopped at the entrance = loc 'ch/in'),
 // timer {armed,left,for,fired}, timeline {now,blocks:{id:{lane,col,to,label,who,color}},msgs:{id:{from,to,label,lost}}}, gate {res:{rule:{a,b,ok}},votes:[{who,yes}],verdict:'open'|'shut'|'wait'},
 // version {vs:[{id,label,note,from,s:'new'|'cur'|'old'}],pins:[{id,who}]}, a counter's last cas {ok,expect,was},
-// list {nodes:[{id,label,note,color}]}, skiplist {nodes:[{id,key,h,label}] by key,found}, heap {items:[{id,key,label}],swaps:[[i,j]]}, hashtable {buckets,entries:[{key,value,hash}] as they came,slots:null|[null|{key}],found}; found = the last search {key,path,hit}; a future is item.fut {s:'wait'|'ok'|'err',v,waiters:[who],then:[label]}
+// list {nodes:[{id,label,note,color}]}, skiplist {nodes:[{id,key,h,label}] by key,found}, heap {items:[{id,key,label}],swaps:[[i,j]]}, hashtable {buckets,entries:[{key,value,hash}] as they came,slots:null|[null|{key}],found}; found = the last search {key,path,hit},
+// ring {slots:[null|{v,who}],r,w (where the next read / write happens),len,places:[{id,at,label,kind}],found:null|{from,at,id}}, log {recs:[{id,size,label,who,segs:[[a,b]]}],pads:[[a,b]],start,end},
+// record {vals:{'field' or 'field.inner':v},open: the field that is unfolded}, callstack {frames:[{id,fn,vars}] the running one last,last: the return or throw just done {op,v,catch,gone:[ids]}}; a future is item.fut {s:'wait'|'ok'|'err',v,waiters:[who],then:[label]}
 function init(){const st={loc:{},item:{},ent:{},ptr:{},wires:{}};for(const e of S.entities){const x=st.ent[e.id]={state:e.state||'idle',on:e.on||'',vars:{...(e.vars||{})},cur:{},spans:{},segs:[]};
     for(const m of e.cursors||[])x.cur[m.id]=m.at;if(e.type==='array'){const n=e.cols*e.rowsN;x.cells=Array(n).fill(null);x.hash=Array(n).fill(false);x.vals=Array(n).fill(null)}
     if(e.type==='counter')x.n=e.value||0;
@@ -694,7 +703,7 @@ function apply(st,o){const x=o.ent&&st.ent[o.ent];
     case 'free':for(let i=0;i<x.cells.length;i++)if(x.cells[i]===o.who){x.cells[i]=null;if(o.dropHash)x.hash[i]=false}break;
     case 'hash':for(let i=0;i<x.cells.length;i++)if(x.cells[i]===o.who)x.hash[i]=true;break;
     case 'node':if(ENT[o.ent].type==='list'){TOOLS.list.apply(x,o);break}{const n=x.nodes.find(q=>q.id===o.id);if(n)Object.assign(n,o.set||{});else x.nodes.push({id:o.id,parent:o.parent??null,label:o.label,note:o.note,tag:o.tag,color:o.color})}break;
-    case 'insert':case 'remove':case 'find':case 'tofront':case 'push':case 'pop':case 'rekey':case 'rehash':TOOLS[ENT[o.ent].type].apply(x,o,ENT[o.ent]);break;
+    case 'insert':case 'remove':case 'find':case 'tofront':case 'push':case 'pop':case 'rekey':case 'rehash':case 'enq':case 'deq':case 'place':case 'unplace':case 'append':case 'truncate':case 'write':case 'zoom':case 'call':case 'return':case 'local':case 'throw':TOOLS[ENT[o.ent].type].apply(x,o,ENT[o.ent]);break;
     case 'unnode':x.nodes=x.nodes.filter(q=>q.id!==o.id);break;
     // who gets it, who waits and who is woken follow from the state, never from the scene's author (same rules in build_zoom.py)
     case 'acquire':{const q={who:o.who,mode:o.mode};if(!x.waitq.length&&lockOpen(ENT[o.ent],x,o.mode)){x.held.push(q);wake(st,o.who)}else{x.waitq.push(q);block(st,o.who,o.ent)}}break;
@@ -766,13 +775,14 @@ function renderEnt(st,animate,jobs=[]){for(const e of S.entities){const x=st.ent
         r.setAttribute('fill',`color-mix(in srgb,${tcol(who)} 62%,var(--panel))`);r.setAttribute('x',2+(e.w-4)*acc/tot);r.setAttribute('width',Math.max(n?3:0,(e.w-4)*n/tot));acc+=n});els.forEach((r,i)=>r.style.opacity=i<x.segs.length?1:0);e.cntT.textContent=`剩 ${tot-acc} / ${tot}`}}
   for(const w of WIRES){const on=st.wires[w.id];w.el.classList.toggle('hid',!on);if(w.lab)w.lab.classList.toggle('hid',!on)}
   renderPtrs(st,animate,jobs)}
-/* cursors, spans and values: marks on an array or a log */
+/* cursors, spans and values: marks on an array, a log or a record (the cursors of a ring turn: see there) */
 const axisX=(e,v)=>22+(e.w-44)*(v-e.range[0])/(e.range[1]-e.range[0]);
 function renderCursors(e,x,animate,jobs){for(const k in e.mk){const M=e.mk[k],at=x.cur[k];let to;
-    if(e.type==='log')to=[axisX(e,at),e.ty,at];else{const b=e.cellBox(cellAt(e,at));to=[b.x+b.w/2,M.up?b.y+3:b.y+b.h-3,0]}
-    const draw=p=>{M.p=p;M.g.setAttribute('transform',`translate(${p[0]},${p[1]})`);M.t.textContent=e.type==='log'?`${M.label} ${Math.round(p[2])}`:M.label};
+    if(e.type!=='array')to=[byteX(e,at),e.band?M.up?e.by:e.by+e.bh+OFFH:e.ty,at];else{const b=e.cellBox(cellAt(e,at));to=[b.x+b.w/2,M.up?b.y+3:b.y+b.h-3,0]}
+    const draw=p=>{M.p=p;M.g.setAttribute('transform',`translate(${p[0]},${p[1]})`);M.t.textContent=e.type==='array'?M.label:`${M.label} ${Math.round(p[2])}`;if(e.band){const h=tw(M.t.textContent)*5.5+4;M.t.setAttribute('x',clamp(p[0],h,e.w-h)-p[0])}};
     const from=M.p;if(!animate||!from)draw(to);else if(String(from)!==String(to))jobs.push(tween(700,t=>draw(from.map((v,i)=>lerp(v,to[i],ease(t))))))}}
-function spanBox(e,s){if(e.type==='log'){const a=axisX(e,s.from);return [a,e.ty-7,axisX(e,s.to)-a,14,e.ty+((e.cursors||[]).some(c=>c.side==='b')?43:22)]}
+function spanBox(e,s){if(e.band){const a=byteX(e,s.from);return [a,e.by-3,byteX(e,s.to)-a,e.bh+6,e.spY]}
+  if(e.type==='log'){const a=axisX(e,s.from);return [a,e.ty-7,axisX(e,s.to)-a,14,e.ty+((e.cursors||[]).some(c=>c.side==='b')?43:22)]}
   const r=(s.row||0)*e.cols,a=e.cellBox(r+s.from),b=e.cellBox(r+s.to);return [a.x,a.y,b.x+b.w-a.x,a.h,e.rowBox[s.row||0].spanY]}
 function renderSpans(e,x,animate,jobs){if(!animate){e.spG.innerHTML='';e.sp={}}
   for(const id in e.sp)if(!(id in x.spans)){const g=e.sp[id].g;delete e.sp[id];jobs.push(tween(400,t=>g.setAttribute('opacity',1-t),()=>g.remove()))}
@@ -784,7 +794,7 @@ function renderSpans(e,x,animate,jobs){if(!animate){e.spG.innerHTML='';e.sp={}}
 function renderVal(e,i,val,animate){let t=e.vals[i];if(!t&&!val)return;const b=e.cellBox(i),v=val?String(val.v):'';if(!t)t=e.vals[i]=E('text',{x:b.x+b.w/2,'text-anchor':'middle',class:'cv','data-i':i},e.vG,'');
   if(t.textContent===v)return;const fs=Math.min(15,(b.h-2)*.66,(b.w-5)/Math.max(.6,tw(v)));t.textContent=v;t.style.fontSize=fs+'px';t.setAttribute('y',b.y+b.h/2+fs*.36);
   if(animate)glow({...b,x:b.x+e.x,y:b.y+e.y})}
-/* pointers: an arrow between two places. A place (REF) is [array, cell], [map, row], [tree / list / skiplist / heap / hashtable, one of its elements] or [entity] */
+/* pointers: an arrow between two places. A place (REF) is [array, cell], [map, row], [tree / list / skiplist / heap / hashtable / log / record / callstack, one of its elements] or [entity] */
 const PTR={};
 const refKey=([id,at])=>id+'/'+(at===undefined?'':ENT[id].type==='array'?cellAt(ENT[id],at):at);
 function refBox([id,at],st){const e=ENT[id];let b;
@@ -798,7 +808,7 @@ const mid=b=>[b.x+b.w/2,b.y+b.h/2];
 function ptrGeom(p,st){const A=refBox(p.from,st),B=refBox(p.to,st),a=mid(A),b=mid(B);
   // cells and list nodes are left through the top or bottom (their neighbours sit left and right), rows of a map or a hash table through the sides; anything else by where the other end is
   const end=([id,at],R,from,to)=>{const e=ENT[id],dx=to[0]-from[0],dy=to[1]-from[1];
-    const side=at!==undefined&&(e.type==='map'||e.type==='hashtable')?true:at!==undefined&&e.type==='list'?false:at!==undefined&&e.type==='array'?e.cols===1:Math.abs(dx)*(A.h+B.h)>Math.abs(dy)*(A.w+B.w);
+    const side=at!==undefined&&['map','hashtable','callstack'].includes(e.type)?true:at!==undefined&&['list','log','record'].includes(e.type)?false:at!==undefined&&e.type==='array'?e.cols===1:Math.abs(dx)*(A.h+B.h)>Math.abs(dy)*(A.w+B.w);
     return side?(dx<0?[R.left,from[1],-1,0]:[R.x+R.w,from[1],1,0]):(dy<0?[from[0],R.top,0,-1]:[from[0],R.y+R.h,0,1])};
   const s=A.run?[...A.run,1,0]:end(p.from,A,a,b),t=end(p.to,B,b,a),d=clamp(Math.hypot(t[0]-s[0],t[1]-s[1])*.4,24,120);
   return [s[0],s[1],s[0]+s[2]*d,s[1]+s[3]*d,t[0]+t[2]*d,t[1]+t[3]*d,t[0],t[1],...(A.run?[A.x+A.w-10,A.y+A.h]:s.slice(0,2))]}   // the last two: where it starts, when it first runs along under what stands on the right (box.run)
@@ -1143,6 +1153,139 @@ Object.assign(TOOLS,{
         for(let i=0;i<x.buckets;i++){const P=e.rw['b'+i],n=probe?seen.indexOf(i):seen[0]===i?0:-1;P.r.setAttribute('class','bkt'+(P.dead?' grave':'')+mark(n>=0,probe?last===i:f?.path.length===1));P.o.textContent=probe&&n>=0?`看第 ${n+1} 格`:''}
         for(const q of x.entries){const row=x.slots?.findIndex(s=>s&&s.key===q.key),on=probe?seen.includes(row):seen.slice(1).includes(q.key);e.ln[q.key].r.setAttribute('class','hent'+mark(on,probe?last===row:last===q.key))}
         e.lf.setAttribute('d',f&&!probe&&k>1?line(k):'');e.lf.setAttribute('class','lnk2'+(f?f.hit?' hit':' miss':''))})}}});
+
+/* ---------------- a ring, the records of a log, the fields of a record, a call stack ---------------- */
+// The rules are in each tool's apply(); build_zoom.py (class Bytes) plays the same ones: change both together
+const opsOn=(e,...ops)=>allOps().filter(o=>o.ent===e.id&&ops.includes(o.op));
+const RINGT=30,RINGMIN=62,TAGH=18;                          // how thick the cells are, the smallest radius that can be read, how high a tag is
+const ringA=(e,v)=>(v/e.slots-.25)*2*Math.PI,ringP=(e,v,r)=>[e.mx+r*Math.cos(ringA(e,v)),e.my+r*Math.sin(ringA(e,v))];   // position 0 is at the top
+// the tags stand outside, each as close to its position as those before it let it: straight out, else beside that, else further out
+function ringTags(e,R,places){const L=[];for(const p of places){const c=Math.cos(ringA(e,p.at)),s=Math.sin(ringA(e,p.at)),side=Math.min((e.tagW+4)/Math.max(1e-6,Math.abs(s)),(TAGH+4)/Math.max(1e-6,Math.abs(c)));let d=R+e.rim+Math.abs(c)*e.tagW/2+Math.abs(s)*TAGH/2,q;
+    while(!(q=[0,side,-side].map(t=>({p,x:d*c-t*s,y:d*s+t*c})).find(a=>!L.some(b=>Math.abs(b.x-a.x)<e.tagW+3&&Math.abs(b.y-a.y)<TAGH+3))))d+=4;L.push(q)}return L}
+function ringFit(e,places){const W=e.w/2-8,H=(e.h-e.top-8)/2;let R=Math.floor(Math.min(W,H)-(e.buffer?28:4));while(R>RINGMIN&&ringTags(e,R,places).some(q=>Math.abs(q.x)+e.tagW/2>W||Math.abs(q.y)+TAGH/2>H))R-=2;return R}
+// a hand or a marker only ever goes clockwise: from 6 to 1 by way of 7 and 0
+function turn(P,to,n,animate,jobs,draw){const a=P.v;P.v=to;if(!animate||a==null||a===to)draw(to);else{const by=(to-a+n)%n;jobs.push(tween(700,t=>draw(t===1?to:a+by*ease(t))))}}
+
+// a log with records and a record are bands of bytes: lanes for the cursors above and below, a row of offsets, a row for the labels of spans
+const OFFH=15;
+function bandGeom(e,top,bh){const C=e.cursors||[];e.band=true;e.bh=bh;e.by=top+(C.some(c=>c.side!=='b')?LANE:0);const y=e.by+bh+OFFH+(C.some(c=>c.side==='b')?LANE:0),sp=allOps().some(o=>o.op==='span'&&o.ent===e.id&&!o.off);e.spY=y+11;return y+(sp?SPANH:0)}
+const byteX=(e,v)=>e.type==='log'?axisX(e,v):e.lay.x(v);
+// offsets under a band: those that find room, in the order given
+function offsets(e,g,y,L){const put=[];for(const [v,s] of L){const h=tw(s)*5+2,x=Math.min(v,e.w-h-2);if(put.some(q=>Math.abs(q[0]-x)<q[1]+h))continue;put.push([x,h]);E('text',{x,y,'text-anchor':'middle',class:'ofs'},g,s)}}
+const hatch=()=>{if(!svg.querySelector('#hatch')){const m=E('pattern',{id:'hatch',width:7,height:7,patternUnits:'userSpaceOnUse',patternTransform:'rotate(45)'},svg.querySelector('defs')||E('defs',{},svg));E('path',{d:'M0 0V7',style:'stroke:var(--faint);stroke-width:2.4'},m)}return 'url(#hatch)'};
+const hueCss=c=>`fill:color-mix(in srgb,${c} 28%,var(--panel));stroke:${c}`;
+
+// how wide each field is drawn: by its size, but none narrower than what is written in it
+const FMIN=34,FIELDH=54;
+function fieldLay(e,F,pre,base){const W=e.w-28,wr=opsOn(e,'write'),unit=e.unit||'字节';
+  const want=F.map(f=>clamp(Math.max(tw(f.label)*11.5,tw(f.size+' '+unit)*10,...wr.filter(o=>o.field===pre+f.id).map(o=>tw(o.v)*12.5))+12,FMIN,130)),need=want.reduce((a,b)=>a+b,0);let ws;
+  if(need>=W){const k=(W-FMIN*F.length)/(need-FMIN*F.length||1);ws=want.map(v=>FMIN+(v-FMIN)*k)}
+  else for(const fixed=new Set();;){const rest=W-want.reduce((a,v,i)=>a+(fixed.has(i)?v:0),0),sz=F.reduce((a,f,i)=>a+(fixed.has(i)?0:f.size),0),i=F.findIndex((f,i)=>!fixed.has(i)&&f.size/sz*rest<want[i]-1e-6);
+    if(i<0){ws=F.map((f,i)=>fixed.has(i)?want[i]:f.size/sz*rest);break}fixed.add(i)}
+  let x=14,at=base;const dense=Math.max(...F.map((f,i)=>ws[i]/f.size)),L=F.map((f,i)=>{const q={f,path:pre+f.id,x,w:ws[i],at,cut:ws[i]/f.size<.1*dense,i};x+=ws[i];at+=f.size;return q});
+  return {L,end:at,x:v=>{const q=L.find(q=>v<=q.at+q.f.size)||L[L.length-1];return q.x+q.w*(v-q.at)/q.f.size}}}
+function drawFields(e,g,lay,y,hue0){const unit=e.unit||'字节',T={};for(const q of lay.L){const c=col(HEAPC[(hue0+q.i)%6]),G=E('g',{class:'fld'},g),m=q.x+q.w/2;
+    const r=E('rect',{x:q.x+1,y,width:q.w-2,height:FIELDH,rx:3},G);if(q.cut){const z=`M${q.x+q.w-16} ${y-2}l-5 ${FIELDH/3}l9 ${FIELDH/4}l-6 ${FIELDH/2}`;E('path',{d:z,class:'brk'},G);E('path',{d:z,class:'brk2',transform:'translate(-3.4,0)'},G);E('path',{d:z,class:'brk2',transform:'translate(3.4,0)'},G)}   // drawn at less than a tenth of the scale of the others
+    fitText(E('text',{'text-anchor':'middle',class:'fdl'},G,''),q.f.label,m,y+10,q.w-6,11);const s=`${q.f.size} ${unit}`;fitText(E('text',{'text-anchor':'middle',class:'fdl'},G,''),tw(s)*9<=q.w-6?s:q.f.size,m,y+FIELDH-9,q.w-6,10);
+    T[q.path]={q,r,c,y,t:E('text',{'text-anchor':'middle',class:'vl'},G,'')}}
+  offsets(e,g,y+FIELDH+11,[[lay.L[0].x,lay.L[0].at],[e.w-14,lay.end],...lay.L.slice(1).map(q=>[q.x,q.at])]);return T}
+function fieldVals(e,x,T,animate){for(const path in T){const P=T[path],q=P.q,v=x.vals[path]??(q.f.fields||[]).map(f=>x.vals[path+'.'+f.id]).filter(v=>v!=null).join(' · ');P.r.setAttribute('style',`fill:color-mix(in srgb,${P.c} ${v===''?7:30}%,var(--panel));stroke:${P.c}`);
+    fitText(P.t,v,q.x+q.w/2,P.y+27,q.w-(q.cut?46:8),13);if(animate&&P.v!==undefined&&P.v!==v)glow({x:e.x+q.x,y:e.y+P.y,w:q.w,h:FIELDH});P.v=v}}
+
+const FRMH=30,FRMP=34;                                     // a frame of a call stack, and from one to the next
+const frameFit=e=>Math.max(1,Math.floor((e.h-e.top-6)/FRMP));
+function frameY(e,n,i){const fit=frameFit(e),hide=n<=fit?0:n-fit+1;return {hide,seen:i>=hide,y:e.h-10-FRMH-(hide?Math.max(0,i-hide+1):i)*FRMP}}   // too deep: the bottom ones fold up into one line
+const varText=f=>Object.entries(f.vars).map(([k,v])=>`${k}: ${v}`).join(' · ');
+function frameText(e,P,f,animate,jobs){const W=e.w-44,s=varText(f),fs=clamp(W/(tw(f.fn)+tw(s)+2),9,12.5);P.fnT.textContent=cut(f.fn,Math.max(3,W/fs-Math.min(tw(s),W/fs*.6)));for(const t of [P.fnT,P.v])t.style.fontSize=fs+'px';
+  const v=cut(s,Math.max(3,W/fs-tw(P.fnT.textContent)-1));if(P.val!==v){jobs.push(roll(P,P.val,v,animate));P.val=v}}
+function sayAt(x,y,s,c,ms){const w=tw(s)*11.5+18,g=E('g',{class:'casn',transform:`translate(${x},${y})`},LFX);E('rect',{x:-w/2,y:-11,width:w,height:22,rx:7,style:`stroke:${col(c)}`},g);E('text',{y:4,'text-anchor':'middle',style:`fill:${col(c)}`},g,s);tween(ms,t=>g.setAttribute('opacity',t<.8?1:5-5*t),()=>g.remove());return g}
+
+Object.assign(TOOLS,{
+  ring:{init:e=>({slots:Array(e.slots).fill(null),r:0,w:0,len:0,places:[],found:null}),
+    apply(x,o,e){const n=e.slots;x.found=null;
+      if(o.op==='enq'){x.slots[x.w]={v:o.v,who:o.who};x.w=(x.w+1)%n;if(x.len===n)x.r=(x.r+1)%n;else x.len++}   // full (and overwriting): the oldest one is gone, so reading goes on one further
+      if(o.op==='deq'){x.slots[x.r]=null;x.r=(x.r+1)%n;x.len--}
+      if(o.op==='place')x.places.push({id:o.id,at:o.at,label:o.label,kind:o.kind||'key'});if(o.op==='unplace')x.places=x.places.filter(p=>p.id!==o.id);
+      if(o.op==='find'&&!o.off)for(let k=0;k<n&&!x.found;k++){const at=(o.from+k)%n,p=x.places.find(p=>p.kind==='node'&&p.at===at);if(p)x.found={from:o.from,at,id:p.id}}},
+    build(e,g){headOf(e,g,e.kind||'ring',90);const n=e.slots;e.buffer=!!e.full||opsOn(e,'enq','deq').length>0;e.rim=e.buffer?32:9;e.fine=n>=24;e.mx=e.w/2;e.my=e.top+(e.h-e.top)/2;
+      e.tagW=clamp(Math.max(0,...opsOn(e,'place').map(o=>tw(o.label)*11))+12,30,84);let R=1e9;const places=[];for(const o of [{},...opsOn(e,'place','unplace')]){if(o.op==='place')places.push(o);if(o.op==='unplace')places.splice(places.findIndex(p=>p.id===o.id),1);R=Math.min(R,ringFit(e,places))}
+      e.R=R;const r=R-RINGT,arc=(q,v,w)=>`${ringP(e,v,q)}A${q} ${q} 0 0 ${w} `;e.sec=[];if(e.fine)for(const q of [R,r])E('circle',{cx:e.mx,cy:e.my,r:q,class:'rtick'},g);
+      for(let i=0;i<n;i++)e.sec.push(E('path',{d:`M${arc(R,i-.5,1)}${ringP(e,i+.5,R)}L${arc(r,i+.5,0)}${ringP(e,i-.5,r)}Z`,class:e.fine?'':'sec','data-i':i},g));
+      if(e.fine)E('path',{d:Array.from({length:n},(_,i)=>`M${ringP(e,i,R)}L${ringP(e,i,R-(i%4?6:11))}`).join(''),class:'rtick'},g);
+      e.cT=Array.from({length:n},(_,i)=>{const [x,y]=ringP(e,i,R-RINGT/2);return {x,y,t:E('text',{'text-anchor':'middle',class:'vl'},g,''),s:E('text',{'text-anchor':'middle',class:'vn2'},g,'')}});e.ixG=E('g',{},g);
+      e.arc=E('path',{class:'arc'},g);e.tgG=E('g',{},g);e.tg={};
+      e.hands=(e.cursors||[]).map((c,i)=>{const h=E('g',{class:'hand','data-id':c.id},g);return {c,i,p:E('path',{style:`stroke:${col(c.color)}`},h),t:E('text',{'text-anchor':'middle'},h,c.label)}});
+      if(e.buffer){const m=(k,s,c)=>{const q=E('g',{class:'rwm','data-id':k},g);return {p:E('path',{d:'M-6 -9H6L0 0Z',fill:col(c)},q),t:E('text',{'text-anchor':'middle',style:`fill:${col(c)}`},q,s)}};e.rm=m('r','读','c4');e.wm=m('w','写','c5');
+        const fs=(R-RINGT-24)*2/tw(`${n} / ${n} 格`),mid=e.mid=!e.hands.length&&fs>=11;e.hold=E('text',mid?{x:e.mx,y:e.my+4,'text-anchor':'middle',class:'hold'}:{x:e.w-12,y:17,'text-anchor':'end',class:'cnt hold'},g,'');e.hold.style.fontSize=(mid?Math.min(20,fs):12)+'px';e.holdS=E('text',{x:e.mx,y:e.my+22,'text-anchor':'middle',class:'none'},g,'')}},
+    render(e,x,animate,jobs){const n=e.slots,R=e.R,chord=2*(R-RINGT/2)*Math.sin(Math.PI/n)-5;
+      x.slots.forEach((q,i)=>{const C=e.cT[i],by=q&&ENT[q.who]&&chord>=34?nameOf(q.who):'',v=q?String(q.v):'';e.sec[i].setAttribute('style',`fill:${q?`color-mix(in srgb,${ITEMD[q.who]?tcol(q.who):'var(--h,var(--c2))'} 32%,var(--panel))`:e.fine?'none':'var(--panel2)'}`);
+        fitText(C.t,e.fine?'':v,C.x,C.y-(by?5:0),chord,13);fitText(C.s,e.fine?'':by,C.x,C.y+8,chord,9);const sig=JSON.stringify(q);
+        if(animate&&q&&C.sig!==sig){const f=E('path',{d:e.sec[i].getAttribute('d'),transform:`translate(${e.x},${e.y})`,style:'fill:var(--hot)'},LFX);tween(900,t=>f.setAttribute('opacity',.6*(1-t)),()=>f.remove())}C.sig=sig});
+      const used=e.fine?[...new Set([...x.places.map(p=>p.at),...Object.values(x.cur),...(x.found?[x.found.from]:[]),...(e.buffer?[x.r,x.w]:[]),0,n/4,n/2,3*n/4])].filter(Number.isInteger):x.slots.map((_,i)=>i),put=[];e.ixG.innerHTML='';
+      for(const i of used){const [X,Y]=ringP(e,i,R-RINGT-9);if(put.some(q=>Math.hypot(q[0]-X,q[1]-Y)<13))continue;put.push([X,Y]);E('text',{x:X,y:Y+3.5,'text-anchor':'middle',class:'ofs'},e.ixG,i)}
+      const T={},f=x.found;for(const q of ringTags(e,R,x.places)){const X=e.mx+q.x,Y=e.my+q.y;T[q.p.id]={p:q.p,to:[X,Y,1],from:[lerp(X,e.mx,-.12),lerp(Y,e.my,-.12),0]}}
+      keyed(e.tg,e.tgG,T,animate,jobs,g=>({g,l:E('path',{class:'spoke'},g),c:E('circle',{},g),r:E('rect',{width:e.tagW,height:TAGH},g),t:E('text',{'text-anchor':'middle',class:'vl'},g,'')}),(P,q,{p})=>{const [a,b]=ringP(e,p.at,R);P.at=p.at;P.g.setAttribute('class','tag2 '+p.kind);P.g.setAttribute('opacity',q[2]);
+        P.l.setAttribute('d',`M${a} ${b}L${q[0]} ${q[1]}`);P.c.setAttribute('cx',a);P.c.setAttribute('cy',b);P.c.setAttribute('r',p.kind==='node'?6:4.5);P.r.setAttribute('x',q[0]-e.tagW/2);P.r.setAttribute('y',q[1]-TAGH/2);P.r.setAttribute('rx',p.kind==='node'?3:TAGH/2);fitText(P.t,p.label,q[0],q[1],e.tagW-8,11.5)});
+      for(const h of e.hands)turn(h,x.cur[h.c.id],n,animate,jobs,v=>{const r=R-RINGT-18,[a,b]=ringP(e,v,r),[c,d]=ringP(e,v,r-7),s=ringA(e,v),L=[-1,1].map(k=>[c+5*k*Math.sin(s),d-5*k*Math.cos(s)]);h.p.setAttribute('d',`M${e.mx} ${e.my}L${a} ${b}M${L[0]}L${a} ${b}L${L[1]}`);const [X,Y]=ringP(e,v,(r-8)*(h.i%2?.25:.55));h.t.setAttribute('x',X);h.t.setAttribute('y',Y+4)});
+      if(e.buffer){const off=Math.max(.2,9*n/(2*Math.PI*(R+12)));for(const [m,to,k] of [[e.rm,x.r,-1],[e.wm,x.w,1]])turn(m,to,n,animate,jobs,v=>{const u=v+k*off,[a,b]=ringP(e,u,R+2),[c,d]=ringP(e,u,R+20);m.p.setAttribute('transform',`translate(${a},${b})rotate(${ringA(e,u)*180/Math.PI+90})`);m.t.setAttribute('x',c);m.t.setAttribute('y',d+4)});
+        const s=x.len===n?'满':x.len?'':'空',mid=e.mid;e.hold.textContent=`${x.len} / ${n} 格`+(mid||!s?'':' · '+s);e.holdS.textContent=mid?s:''}
+      const k=JSON.stringify(f),D=f?(f.at-f.from+n)%n:0,name=f&&x.places.find(p=>p.id===f.id).label,fresh=animate&&f&&e.fk!==k;e.fk=k;   // the way of a search: played once, then it stays until the next operation
+      const way=v=>{const end=f&&v===D,z=f&&f.from+v;e.arc.setAttribute('d',f?`M${ringP(e,f.from,R)}A${R} ${R} 0 ${v>n/2?1:0} 1 ${ringP(e,v?z:f.from+.001,R)}`:'');e.ft.textContent=!f?'':end?`${f.from} → ${cut(name,6)}`:`从 ${f.from} 找 …`;e.ft.setAttribute('class','fnd'+(end?' hit':''));for(const id in e.tg)e.tg[id].g.setAttribute('class','tag2 '+T[id].p.kind+(end&&id===f.id?' got':''))};
+      if(fresh)jobs.push(tween(clamp(D*220,300,1600),t=>way(t===1?D:Math.min(D*t,D-.01))));else way(D)}},
+  log:{init:e=>({recs:[],pads:[],start:e.range[0],end:e.range[0]}),
+    apply(x,o,e){const B=e.blockSize,room=()=>B?B-x.end%B:Infinity;
+      if(o.op==='truncate'){x.recs=x.recs.filter(r=>r.segs[0][0]>=o.to);x.pads=x.pads.filter(p=>p[0]>=o.to);x.start=o.to;return}
+      if(e.onFull==='pad'&&o.size>room()){const b=x.end+room();x.pads.push([x.end,b]);x.end=b}   // does not fit in what is left of the block: fill that up, start in the next one
+      const segs=[];for(let left=o.size;left>0;){const n=Math.min(room(),left);segs.push([x.end,x.end+n]);x.end+=n;left-=n}
+      x.recs.push({id:o.id,size:o.size,label:o.label,who:o.who,segs})},
+    box(e,x,id){const S=x.recs.find(r=>r.id===id).segs,a=byteX(e,S[0][0]),b=byteX(e,S[S.length-1][1]);return {x:a,y:e.by,w:b-a,h:e.bh}},
+    build(e,g){const w=e.w,h=e.h,app=opsOn(e,'append');E('rect',{width:w,height:h,rx:14,class:'box'},g);E('text',{x:14,y:17,class:'kind'},g,e.kind||'log');E('text',{x:14,y:36,class:'et'},g,e.title);if(e.sub)E('text',{x:14,y:52,class:'es'},g,e.sub);
+      if(!app.length&&!e.blockSize){e.ty=h/2+22;E('path',{d:`M22 ${e.ty}H${w-22}`,class:'track'},g);e.spG=E('g',{},g);e.sp={};buildCursors(e,g);return}   // only an axis with cursors on it
+      const y=bandGeom(e,e.sub?58:44,38),[a,z]=e.range,B=e.blockSize;e.ft=E('text',{x:w-12,y:36,'text-anchor':'end',class:'cnt'},g,'');e.hue={};app.forEach(o=>e.hue[o.id]??=HEAPC[Object.keys(e.hue).length%6]);
+      E('rect',{x:22,y:e.by,width:w-44,height:e.bh,class:'band'},g);e.goneR=E('rect',{x:22,y:e.by,height:e.bh,style:'fill:var(--panel);stroke:var(--faint);stroke-width:1.2;stroke-dasharray:3 3'},g);e.goneT=E('text',{'text-anchor':'middle',class:'none'},g,'');
+      if(B)for(let k=Math.floor(a/B);k*B<z;k++){const p=byteX(e,Math.max(a,k*B)),q=byteX(e,Math.min(z,(k+1)*B));if(k*B>a)E('path',{d:`M${p} ${e.by-6}V${e.by+e.bh+2}M${p} ${y+3}V${y+15}`,class:'blkl'},g);if(tw('块 '+k)*11<q-p-4)E('text',{x:(p+q)/2,y:y+13,'text-anchor':'middle',class:'none'},g,'块 '+k)}
+      e.sgG=E('g',{},g);e.sg={};e.offG=E('g',{},g);e.spG=E('g',{},g);e.sp={};buildCursors(e,g)},
+    render(e,x,animate,jobs){if(!e.band)return;const S={},bh=e.bh,a0=e.range[0];
+      for(const r of x.recs)r.segs.forEach(([a,b],k)=>{const X=byteX(e,a),W=byteX(e,b)-X;S[r.id+'/'+k]={r,k,more:k<r.segs.length-1,n:b-a,to:[X,W,1],from:[X,0,1]}});
+      for(const [a,b] of x.pads){const X=byteX(e,a),W=byteX(e,b)-X;S['pad'+a]={pad:true,n:b-a,to:[X,W,1],from:[X,0,1]}}
+      keyed(e.sg,e.sgG,S,animate,jobs,g=>({g,r:E('rect',{y:e.by+1,height:bh-2,rx:3},g),t:E('text',{'text-anchor':'middle',class:'vl'},g,''),s:E('text',{'text-anchor':'middle',class:'vn2'},g,''),c:E('circle',{r:7.5},g),l:E('path',{},g)}),(P,p,{r,k,more,n,pad,to})=>{const W=to[1],c=pad?'var(--faint)':ITEMD[r.who]?tcol(r.who):col(e.hue[r.id]);
+        P.g.setAttribute('class','rseg'+(pad?' pad':''));P.g.dataset.rec=pad?'':r.id;P.r.setAttribute('x',p[0]+1);P.r.setAttribute('width',Math.max(0,p[1]-2));P.r.setAttribute('style',pad?`fill:${hatch()};stroke:var(--faint)`:hueCss(c));const link=k>0&&p[1]===W;
+        for(const q of [P.c,P.l])q.setAttribute('opacity',link?1:0);P.c.setAttribute('cx',p[0]);P.c.setAttribute('cy',e.by+bh/2);P.c.style.stroke=P.l.style.stroke=c;P.l.setAttribute('d',`M${p[0]-2} ${e.by+bh/2-3.5}l3.5 3.5l-3.5 3.5`);
+        const il=k>0?11:3,ir=more?11:3,m=p[0]+(p[1]+il-ir)/2,w=W-il-ir,lab=pad?'填充':(k?'…':'')+(r.label??r.id),two=tw(lab)*9<=w,by=!pad&&ENT[r.who]?` · ${nameOf(r.who)}`:'',num=tw(n+by)*9<=w?n+by:tw(n)*9<=w+4?String(n):'';   // no room for the label: the size alone
+        fitText(P.t,two?lab:'',m,e.by+13,w,12);fitText(P.s,num,m,e.by+(two?28:bh/2),w+4,two?10.5:12);for(const q of [P.t,P.s])q.setAttribute('opacity',p[1]===W?1:clamp(p[1]/W,0,1)**3)});
+      const R=x.recs,cuts=[...R.map(r=>r.segs[0][0]),x.end,...R.flatMap(r=>r.segs.slice(1).map(q=>q[0])),...x.pads.map(p=>p[0]),e.range[1]];e.offG.innerHTML='';offsets(e,e.offG,e.by+bh+11,cuts.map(v=>[byteX(e,v),v]));
+      e.ft.textContent=x.end>a0?`${R.length} 条 · 末尾 ${x.end}`:'空的';
+      const to=byteX(e,x.start)-22,at=v=>{e.gw=v;e.goneR.setAttribute('width',v);e.goneR.setAttribute('opacity',v?1:0);const s=tw('已丢掉')*11<v-6?'已丢掉':'';e.goneT.textContent=s;e.goneT.setAttribute('x',22+v/2);e.goneT.setAttribute('y',e.by+bh/2+4)},from=e.gw;if(animate&&from!==to)jobs.push(tween(650,t=>at(t===1?to:lerp(from,to,ease(t)))));else at(to)}},
+  record:{init:()=>({vals:{},open:null}),
+    apply(x,o){if(o.op==='zoom')x.open=o.off?null:o.field;else if(String(o.v)==='')delete x.vals[o.field];else x.vals[o.field]=o.v},
+    box(e,x,path){const top=e.lay.L.find(q=>q.path===path),q=top||e.sub2[x.open].L.find(q=>q.path===path);return {x:q.x,y:top?e.by:e.zy,w:q.w,h:FIELDH}},
+    build(e,g){headOf(e,g,e.kind||'record',110);e.lay=fieldLay(e,e.fields,'',0);e.sub2={};for(const q of e.lay.L)if(q.f.fields)e.sub2[q.path]=fieldLay(e,q.f.fields,q.path+'.',q.at);
+      e.zy=bandGeom(e,e.top-4,FIELDH)+20;e.ft.setAttribute('class','cnt');e.ft.textContent=`共 ${e.lay.end} ${e.unit||'字节'}`;e.outT=drawFields(e,E('g',{},g),e.lay,e.by,0);e.zmG=E('g',{},g);e.zm={};e.spG=E('g',{},g);e.sp={};buildCursors(e,g)},
+    render(e,x,animate,jobs){fieldVals(e,x,e.outT,animate);const Z={};if(x.open)Z[x.open]={q:e.lay.L.find(q=>q.path===x.open),to:[1],from:[0]};
+      keyed(e.zm,e.zmG,Z,animate,jobs,g=>{const p=E('path',{class:'unf'},g),b=E('g',{},g),id=g.dataset.id;return {g,o:p,b,T:drawFields(e,b,e.sub2[id],e.zy,e.lay.L.find(q=>q.path===id).i+1)}},(P,p,{q})=>{const k=p[0],l=lerp(q.x,14,k),r=lerp(q.x+q.w,e.w-14,k),z=(r-l)/(e.w-28);P.g.setAttribute('class','inner');
+        P.g.setAttribute('opacity',Math.min(1,2*k));P.b.setAttribute('transform',`translate(${l-14*z},0)scale(${z},1)`);P.o.setAttribute('d',`M${q.x} ${e.by+e.bh+OFFH}L${l} ${e.zy-2}M${q.x+q.w} ${e.by+e.bh+OFFH}L${r} ${e.zy-2}`)});
+      for(const id in e.zm)fieldVals(e,x,e.zm[id].T,animate)}},
+  callstack:{init:e=>({frames:(e.frames||[]).map(f=>({id:f.id,fn:f.fn,vars:{...f.vars}})),last:null}),
+    apply(x,o){const F=x.frames;x.last=null;
+      if(o.op==='call')F.push({id:o.id,fn:o.fn,vars:{...o.vars}});if(o.op==='local')F[F.length-1].vars[o.k]=o.v;
+      if(o.op==='return'){const f=F.pop();if(o.into!=null)F[F.length-1].vars[o.into]=o.v;x.last={op:'return',v:o.v,gone:[f.id]}}
+      if(o.op==='throw'){const gone=[];while(F.length&&F[F.length-1].id!==o.catch)gone.push(F.pop().id);x.last={op:'throw',v:o.v,catch:o.catch,gone}}},   // from the running one down, until somebody catches it
+    box(e,x,id){const n=x.frames.length;return {x:12,y:frameY(e,n,x.frames.findIndex(f=>f.id===id)).y,w:e.w-24,h:FRMH}},
+    build(e,g){headOf(e,g,e.kind||'call stack',60);e.ft.setAttribute('class','cnt');e.floor=E('path',{d:`M10 ${e.h-7}H${e.w-10}`,class:'rowl'},g);e.lostR=E('rect',{x:12,y:e.h-10-FRMH,width:e.w-24,height:FRMH,rx:6,class:'lostb'},g);e.lostT=E('text',{x:e.w/2,y:e.h-10-FRMH/2+4.5,'text-anchor':'middle',class:'uncaught'},g,'');
+      e.deep=E('text',{x:e.w/2,y:e.h-10-FRMH/2+4,'text-anchor':'middle',class:'none'},g,'');e.fG=E('g',{},g);e.fr={}},
+    render(e,x,animate,jobs){const F=x.frames,n=F.length,L=x.last,my=token;if(!animate){e.fG.innerHTML='';e.fr={}}
+      const at=(P,y,o,dx=0)=>{P.p=[y,o];P.g.setAttribute('transform',`translate(${12+dx},${y})`);P.g.setAttribute('opacity',o)},top=id=>{for(const k in e.fr)e.fr[k].g.classList.toggle('top',k===id)};
+      const settle=()=>{const J=[],lost=L&&L.op==='throw'&&!L.catch;e.ft.textContent=`${n} 帧`;e.lostR.setAttribute('opacity',lost?1:0);e.lostT.textContent=lost?`✕ ${cut(L.v,14)}：没人接`:'';e.deep.textContent=n&&frameY(e,n,0).hide?`…+${frameY(e,n,0).hide} 帧`:n||lost?'':'空的';
+        F.forEach((f,i)=>{const q=frameY(e,n,i),o=q.seen?1:0;let P=e.fr[f.id];if(!P){const g=E('g',{class:'frm','data-id':f.id},e.fG);P=e.fr[f.id]={g,r:E('rect',{width:e.w-24,height:FRMH,rx:6},g),fnT:E('text',{x:10,y:FRMH/2+4.5,class:'fn'},g,''),v:E('text',{x:e.w-34,y:FRMH/2+4.5,'text-anchor':'end',class:'fv'},g,''),val:null};at(P,q.y-(animate?26:0),animate?0:o)}
+          frameText(e,P,f,animate,J);const [y0,o0]=P.p;if(y0!==q.y||o0!==o)J.push(tween(450,t=>at(P,t===1?q.y:lerp(y0,q.y,ease(t)),lerp(o0,o,t))))});top(n?F[n-1].id:'');return Promise.all(J)};
+      const gone=Object.keys(e.fr).filter(id=>!F.some(f=>f.id===id)).sort((a,b)=>L?L.gone.indexOf(a)-L.gone.indexOf(b):0);if(!gone.length){jobs.push(settle());return}
+      jobs.push((async()=>{const thrown=L&&L.op==='throw',order=[...F.map(f=>f.id),...[...gone].reverse()];   // one frame after the other
+        for(const id of gone){const P=e.fr[id],y=P.p[0];order.pop();if(thrown){P.g.classList.add('err');await wait(RM?0:220);if(my!==token)return}
+          await tween(thrown?480:380,t=>at(P,y-20*t,1-t,thrown?30*t:0),()=>{P.g.remove();delete e.fr[id]});if(my!==token)return;top(order[order.length-1])}
+        const f=F[n-1],X=e.x+e.w/2;
+        if(f&&L&&L.v!=null){const y=e.y+frameY(e,n,n-1).y,box={x:e.x+12,y,w:e.w-24,h:FRMH};if(thrown){ring(0,0,0,'c5',box);sayAt(X,y-16,`接到 ${cut(L.v,16)}`,'c5',2600)}
+          else{const g=sayAt(X,y-FRMP-10,`返回 ${cut(L.v,16)}`,'c6',900);await tween(620,t=>g.setAttribute('transform',`translate(${X},${lerp(y-FRMP-10,y+FRMH/2,ease(t))})`));if(my!==token)return;glow(box,'c6')}}
+        await settle()})())}}});
 
 /* a future: an item that starts hollow and gets its value (or its failure) later */
 const futText=(id,s,v)=>{const l=(ITEMD[id]||{}).label||id;return s==='wait'?l+' …':`${l} ${s==='ok'?'=':'✕'} ${cut(v,10)}`};

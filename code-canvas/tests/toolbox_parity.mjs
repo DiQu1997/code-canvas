@@ -92,13 +92,50 @@ def hashtable(scheme):
         return [e], {}, [], op
     return make
 
+def buffer(full):
+    def make(r):
+        n = r.randint(2, 5)
+        more = r.choice([3, 5])                                   # some runs fill up, others run dry
+        return [box("R", "ring", slots=n, full=full)] + PEOPLE, ITEMS, SPAWN, lambda r: r.choice([O("enq", "R", v="v%d" % r.randint(1, 99), **({"who": r.choice(WHO)} if r.random() < .5 else {}))] * more + [O("deq", "R")] * 3)
+    return make
+def places(r):
+    n, i = r.choice([5, 12, 40]), lambda: r.choice(A[:7])
+    return [box("R", "ring", slots=n, cursors=[{"id": "c", "at": 0}])], {}, [], lambda r: r.choice(
+        [O("place", "R", id=i(), at=r.randrange(n), label="x", **({"kind": r.choice(["node", "node", "key"])} if r.random() < .8 else {}))] * 4 + [O("unplace", "R", id=i())] * 2
+        + [O("find", "R", **{"from": r.randrange(n)})] * 5 + [O("find", "R", off=True), O("cursor", "R", id="c", at=r.randrange(n)), O("enq", "R", v="1"), O("deq", "R")])
+def log(full):
+    def make(r):
+        B, lo = r.choice([4, 8, 16]), r.choice([0, 0, 6])
+        e = box("G", "log", range=[lo, 400], cursors=[{"id": "c", "at": lo}], **({"blockSize": B, "onFull": full} if full else {}))
+        def op(r):
+            to = r.choice([lo, r.randint(lo, 120), r.randint(lo, 120)])
+            if r.random() < .6:                                   # aim: at a place where a record starts, or the end
+                g = op.scene and replay(op.scene)[0]["ent"]["G"]
+                to = r.choice([q["segs"][0][0] for q in g["recs"]] + [g["end"]] * (1 + len(g["recs"]))) if g else to
+            return r.choice([O("append", "G", id="r%d" % r.randint(1, 40), size=r.choice([1, 2, 3, B - 1, B, B, 2 * B + 1, r.randint(1, 3 * B)]), label="x")] * 4 + [O("truncate", "G", to=to)] * 2 + [O("cursor", "G", id="c", at=to)] * 3)
+        op.scene = None
+        return [e], {}, [], op
+    return make
+def record(r):
+    sub = [{"id": "p", "label": "p", "size": 3}, {"id": "q", "label": "q", "size": 5}]
+    F = [{"id": "a", "label": "a", "size": 4}, {"id": "b", "label": "b", "size": 8, "fields": sub}, {"id": "c", "label": "c", "size": 8, "fields": sub}]
+    return [box("D", "record", fields=F, cursors=[{"id": "c", "at": 0}])], {}, [], lambda r: r.choice(
+        [O("write", "D", field=r.choice(["a", "b", "b.p", "b.q", "c.p", "c.q"]), v=r.choice(["", "1", "22", 7]))] * 5 + [O("zoom", "D", field=r.choice("bc")), O("zoom", "D", off=True), O("cursor", "D", id="c", at=r.randint(0, 20))])
+def callstack(r):
+    i, k = lambda: r.choice(A[:9]), lambda: r.choice(["x", "y"])
+    return [box("C", "callstack", frames=[{"id": q, "fn": q, "vars": {"x": 0}} for q in A[:r.randint(0, 3)]])], {}, [], lambda r: r.choice(
+        [O("call", "C", id=i(), fn="f", **({"vars": {k(): r.randint(1, 9)}} if r.random() < .5 else {}))] * 7 + [O("return", "C"), O("return", "C", v="r%d" % r.randint(1, 9)), O("return", "C", v=r.randint(1, 9), into=k()), O("local", "C", k=k(), v=r.randint(1, 9)), O("local", "C", k=k(), v="t"),
+         O("throw", "C", v="E", catch=i()), O("throw", "C", v="E", catch=i())] + ([O("throw", "C", v="E")] if r.random() < .5 else []))
+
 def replay(sc, upto=None):
     R = z.Report()
     return z.replay_scene(sc, R, upto), R.err
 
 out = []
 for ti, (tool, make) in enumerate([("stack", stack), ("counter", counter), ("lock", lock), ("bell", bell), ("channel", channel), ("future", future), ("timer", timer), ("gate", gate), ("version", version),
-                                   ("list", linked), ("skiplist", skiplist), ("heap", heap), ("hashtable · chain", hashtable("chain")), ("hashtable · probe", hashtable("probe"))]):
+                                   ("list", linked), ("skiplist", skiplist), ("heap", heap), ("hashtable · chain", hashtable("chain")), ("hashtable · probe", hashtable("probe")),
+                                   ("ring · error", buffer("error")), ("ring · overwrite", buffer("overwrite")), ("ring · places", places), ("log · split", log("split")), ("log · pad", log("pad")), ("log · no blocks", log(None)),
+                                   ("record", record), ("callstack", callstack)]):
     for run in range(RUNS):
         r = random.Random(1000 * ti + run)
         ents, items, setup, op = make(r)
@@ -107,6 +144,8 @@ for ti, (tool, make) in enumerate([("stack", stack), ("counter", counter), ("loc
         want, tries = r.randint(10, 30), 0
         while len(sc["steps"]) < want and tries < 600:
             tries += 1
+            if hasattr(op, "scene"):
+                op.scene = sc
             sc["steps"].append({"text": "t", "beats": [[op(r)]]})
             if replay(sc)[1]:
                 sc["steps"].pop()
@@ -119,7 +158,8 @@ const runs = JSON.parse(execFileSync('python3', ['-c', PY, root, String(RUNS)], 
 const bare = v => Array.isArray(v) ? v.map(q => q ?? null).map(bare) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).filter(k => v[k] != null).sort().map(k => [k, bare(v[k])])) : v;
 const pick = (x, ...ks) => Object.fromEntries(ks.map(k => [k, x[k]]));
 const FIELDS = {thread: ['state', 'on'], lock: ['held', 'waitq'], bell: ['waitq', 'rung', 'left'], channel: ['sendq', 'recvq', 'closed'], timer: ['armed', 'left', 'for', 'fired'], gate: ['res', 'votes', 'verdict'], version: ['pins'],
-  list: ['nodes'], skiplist: ['nodes', 'found'], heap: ['items', 'swaps'], hashtable: ['buckets', 'entries', 'slots', 'found']};
+  list: ['nodes'], skiplist: ['nodes', 'found'], heap: ['items', 'swaps'], hashtable: ['buckets', 'entries', 'slots', 'found'],
+  ring: ['slots', 'r', 'w', 'len', 'places', 'found', 'cur'], log: ['recs', 'pads', 'start', 'end', 'cur'], record: ['vals', 'open', 'cur'], callstack: ['frames', 'last']};
 const shape = (sc, ent, hand, pile, vs, n, fut) => bare({hand, fut, ents: Object.fromEntries(sc.entities.map(e => [e.id, {...pick(ent[e.id], ...(FIELDS[e.type] || [])), ...((e.type === 'channel' || e.type === 'stack') && {pile: pile(e.id)}), ...(e.type === 'version' && {vs: vs(e.id)}), ...(e.type === 'counter' && {n: n(e.id)})}]))});
 const ver = v => pick(v, 'id', 'label', 'note', 's');
 const fromPy = (sc, s) => shape(sc, s.ent, s.hand, id => s.ent[id].buf || s.stacks[id], id => Object.values(s.ent[id].vs).map(ver), id => s.counts[id], s.fut);
@@ -151,13 +191,22 @@ for (const tool of [...new Set(runs.map(r => r.tool))]) {
       if (tool.startsWith('hashtable')) { if (op.op === 'find' && !op.off) { see(`${tool}: ${x.found.hit ? 'found' : 'not found'}`); if (x.slots && x.found.path.some((s, i) => i && s < x.found.path[i - 1])) see('probe: a search goes round the end'); if (x.slots && x.found.path.some(s => x.slots[s] && x.slots[s].key === null)) see('probe: a search passes a tombstone'); }
         if (op.op === 'rehash') { see(tool + ': rehash'); if (was.slots?.some(s => s && s.key === null)) see('probe: rehash drops tombstones'); }
         if (op.op === 'insert' && was.slots && x.slots.some((s, i) => s?.key === op.key && was.slots[i] && was.slots[i].key === null)) see('probe: a tombstone used again'); if (op.op === 'insert' && was.entries.some(q => q.key === op.key)) see(tool + ': a value changed'); if (x.slots && x.entries.length === x.buckets) see('probe: full'); }
-      if (tool === 'list' && op.op === 'tofront' && was.nodes[0].id === op.id) see('list: tofront of the first'); }
+      if (tool === 'list' && op.op === 'tofront' && was.nodes[0].id === op.id) see('list: tofront of the first');
+      if (tool.startsWith('ring')) { const n = x.slots.length; if (op.op === 'enq') { if (x.w === 0) see(tool + ': writing goes round'); if (was.len === n) see(tool + ': the oldest is overwritten'); if (x.len === n) see(tool + ': full'); } if (op.op === 'deq') { if (x.r === 0) see(tool + ': reading goes round'); if (!x.len) see(tool + ': empty again'); }
+        if (x.found) see(x.found.at === x.found.from ? 'ring: found where it starts' : x.found.at < x.found.from ? 'ring: a search goes round the end' : 'ring: found further on'); if (was.found && !x.found && op.op !== 'find') see('ring: the way is cleared'); if (new Set(x.places.map(p => p.at)).size < x.places.length) see('ring: two at one position'); }
+      if (tool.startsWith('log')) { const B = scene.entities[0].blockSize, last = x.recs[x.recs.length - 1]; if (op.op === 'append') { if (last.segs.length > 1) see(tool + ': cut in two'); if (last.segs.length > 2) see(tool + ': over three blocks'); if (B && x.end % B === 0) see(tool + ': a block exactly full'); if (x.pads.length > was.pads.length) see(tool + ': padded'); if (B && was.end % B === 0 && last.segs.length === 1) see(tool + ': starts a block'); }
+        if (op.op === 'truncate') { see(tool + ': truncated'); if (!x.recs.length && was.recs.length) see(tool + ': truncated to the end'); if (x.pads.length < was.pads.length) see('log · pad: padding goes too'); } if (op.op === 'cursor') see(tool + ': a cursor moves'); }
+      if (tool === 'record') { if (op.op === 'write') see(op.v === '' ? 'record: cleared' : op.field.includes('.') ? 'record: a nested field' : 'record: written'); if (op.op === 'zoom') see(op.off ? 'record: folded' : was.open && was.open !== op.field ? 'record: another one unfolded' : 'record: unfolded'); }
+      if (tool === 'callstack') { if (op.op === 'throw') see(op.catch ? x.last.gone.length > 1 ? 'callstack: caught further down' : 'callstack: caught right below' : 'callstack: nobody catches it'); if (op.op === 'return') see('into' in op ? 'callstack: return into' : !x.frames.length ? 'callstack: the last one returns' : 'callstack: return'); if (op.op === 'local') see('callstack: local'); if (x.frames.length > 5) see('callstack: deep'); } }
   }
   check(`${tool}: ${mine.length} scenes, ${steps} states, the same on both sides`, !bad && mine.length === RUNS && mine.every(r => r.scene.steps.length >= 10), bad ? `${bad} scenes differ; the first: ${first}` : 'too few or too short');
 }
 const CORNERS = ['lock: two in the queue', 'bell: two in the queue', 'channel: a sender waits', 'channel: a receiver waits', 'channel: closed', 'cas: goes in', 'cas: fails', 'version: dropped', 'future: wakes several', 'stack: gone from it', 'gate: open', 'gate: shut', 'gate: wait', 'timer: fired',
   'heap: several swaps', 'heap: equal children', 'heap: full', 'skiplist: found', 'skiplist: not found', 'list: tofront of the first', ...['chain', 'probe'].flatMap(s => ['found', 'not found', 'rehash', 'a value changed'].map(k => `hashtable · ${s}: ${k}`)),
-  'probe: a search goes round the end', 'probe: a search passes a tombstone', 'probe: a tombstone used again', 'probe: rehash drops tombstones', 'probe: full'];
+  'probe: a search goes round the end', 'probe: a search passes a tombstone', 'probe: a tombstone used again', 'probe: rehash drops tombstones', 'probe: full',
+  ...['error', 'overwrite'].flatMap(s => ['writing goes round', 'reading goes round', 'full', 'empty again'].map(k => `ring · ${s}: ${k}`)), 'ring · overwrite: the oldest is overwritten', 'ring: found where it starts', 'ring: a search goes round the end', 'ring: found further on', 'ring: the way is cleared', 'ring: two at one position',
+  ...['split', 'pad'].flatMap(s => ['a block exactly full', 'starts a block', 'truncated', 'truncated to the end', 'a cursor moves'].map(k => `log · ${s}: ${k}`)), 'log · split: cut in two', 'log · split: over three blocks', 'log · pad: padded', 'log · pad: padding goes too', 'log · no blocks: truncated',
+  'record: written', 'record: cleared', 'record: a nested field', 'record: unfolded', 'record: another one unfolded', 'record: folded', ...['caught further down', 'caught right below', 'nobody catches it', 'return into', 'the last one returns', 'return', 'local', 'deep'].map(k => 'callstack: ' + k)];
 const missed = CORNERS.filter(k => !(stats[k] >= 5)); check(`the scenes get into every one of ${CORNERS.length} corner cases, at least 5 times each`, !missed.length, JSON.stringify(missed.map(k => [k, stats[k] || 0])));
 await b.close();
 console.log(`${pass} PASS, ${fails} FAIL`);

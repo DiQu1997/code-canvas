@@ -8,7 +8,7 @@ cards[].code with the real lines (dedented, tabs expanded, ⋯ between ranges),
 validates every cross-reference, and injects the data into template/zoom.html.
 Exit code 1 if any ERROR. See zoom-spec.md for the format.
 """
-import argparse, json, operator, re, sys
+import argparse, json, math, operator, re, sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -286,9 +286,13 @@ def cell_index(e, at):
 
 
 def place_ok(e, at):
-    """A place on an array (a cell) or on a log (a value on its axis)."""
+    """A place on an array (a cell), a ring (a position), a record (an offset) or a log (a value on its axis)."""
     if e.get("type") == "array":
         return cell_index(e, at) is not None
+    if e.get("type") == "ring":
+        return type(at) is int and 0 <= at < e["slots"]
+    if e.get("type") == "record":
+        return is_num(at) and 0 <= at <= sum(f["size"] for f in e["fields"])
     return bool(e.get("range")) and is_num(at) and e["range"][0] <= at <= e["range"][1]
 
 
@@ -855,7 +859,7 @@ class Records:
 
 
 # linked structures and the heap: op -> the entity types it works on (node, shared with the tree, is handled in replay_scene)
-STRUCT_OPS = {"insert": ("list", "skiplist", "hashtable"), "remove": ("list", "skiplist", "heap", "hashtable"), "find": ("skiplist", "hashtable"),
+STRUCT_OPS = {"insert": ("list", "skiplist", "hashtable"), "remove": ("list", "skiplist", "heap", "hashtable"), "find": ("skiplist", "hashtable", "ring"),
               "tofront": ("list",), "push": ("heap",), "pop": ("heap",), "rekey": ("heap",), "rehash": ("hashtable",)}
 STRUCT_MIN = {"list": (200, 110), "skiplist": (200, 140), "heap": (260, 210), "hashtable": (230, 100)}   # smaller, and keys and values can no longer be read
 HEAP_MAX = 15
@@ -970,8 +974,12 @@ class Structs:
 
     def names(self, ent):
         """The elements a pointer can be on right now."""
-        x = self.ent[ent]
-        return [q["key"] for q in x["entries"]] if "entries" in x else [q["id"] for q in x.get("nodes", x.get("items", []))]
+        x, e = self.ent[ent], self.E[ent]
+        if e.get("type") == "record":                              # the fields, and what is inside the one that is unfolded
+            return [f["id"] for f in e["fields"]] + [f["id"] + "." + q["id"] for f in e["fields"] if f["id"] == x["open"] for q in f["fields"]]
+        if "entries" in x:
+            return [q["key"] for q in x["entries"]]
+        return [q["id"] for k in ("nodes", "items", "recs", "frames") for q in x.get(k, [])]
 
     def apply(self, o):
         """One op. Returns what is wrong with it (and then changes nothing)."""
@@ -1186,6 +1194,290 @@ class Structs:
         return bad
 
 
+# a ring, the records of a log, the fields of a record, a call stack: op -> the entity type it works on (find, shared with the search structures, is in STRUCT_OPS)
+BYTE_OPS = {"enq": "ring", "deq": "ring", "place": "ring", "unplace": "ring", "append": "log", "truncate": "log", "write": "record", "zoom": "record",
+            "call": "callstack", "return": "callstack", "local": "callstack", "throw": "callstack"}
+RINGT, RINGMIN, TAGH, FIELDMIN, FIELDH = 30, 62, 18, 34, 54   # the same numbers as in zoom.html
+
+
+def scene_ops(sc):
+    """Every op of the scene, in order."""
+    return list(sc.get("setup") or []) + [o for st in sc.get("steps") or [] for b in st.get("beats") or [] for o in as_list(b)]
+
+
+def ring_room(e, places, ops):
+    """What is wrong with the size of a ring with these tags around it (ringTags and ringFit in zoom.html)."""
+    if not is_num(e.get("w")) or not is_num(e.get("h")):
+        return []
+    mine = [o for o in ops if o.get("ent") == e["id"]]
+    buffer = bool(e.get("full")) or any(o.get("op") in ("enq", "deq") for o in mine)
+    tag = max(30, min(84, max([0] + [text_units(o.get("label") or "") * 11 for o in mine if o.get("op") == "place"]) + 12))
+    W, H = e["w"] / 2 - 8, (e["h"] - (66 if e.get("sub") else 50) - 8) / 2
+    fits, put = min(W, H) - (28 if buffer else 4) >= RINGMIN, []
+    for p in places:
+        a = (p["at"] / e["slots"] - .25) * 2 * math.pi
+        c, s = math.cos(a), math.sin(a)
+        d = RINGMIN + (32 if buffer else 9) + abs(c) * tag / 2 + abs(s) * TAGH / 2
+        side, spot = min((tag + 4) / max(1e-6, abs(s)), (TAGH + 4) / max(1e-6, abs(c))), None
+        while spot is None:                                        # straight out, else beside that, else further out
+            spot = next(((d * c - t * s, d * s + t * c) for t in (0, side, -side)
+                         if not any(abs(x - d * c + t * s) < tag + 3 and abs(y - d * s - t * c) < TAGH + 3 for x, y in put)), None)
+            d += 4
+        put.append(spot)
+        fits = fits and abs(spot[0]) + tag / 2 <= W and abs(spot[1]) + TAGH / 2 <= H
+    return [] if fits else [f"{e['id']} is too small for a ring of {e['slots']} with {len(places)} tags around it; make it larger"]
+
+
+def band_height(e, ops):
+    """How high a log with records or a record has to be: lanes for its cursors, the band, the offsets, the labels of its spans (bandGeom in zoom.html)."""
+    side = {c.get("side", "t") for c in e.get("cursors") or []}
+    mine = [o for o in ops if o.get("ent") == e["id"]]
+    under = 15 + 28 * ("b" in side) + 15 * any(o.get("op") == "span" and not o.get("off") for o in mine)
+    if e["type"] == "log":
+        return (58 if e.get("sub") else 44) + 28 * ("t" in side) + 38 + under + (20 if e.get("blockSize") else 6)
+    return (62 if e.get("sub") else 46) + 28 * ("t" in side) + FIELDH + under + (20 + FIELDH + 15 if any(o.get("op") == "zoom" for o in mine) else 0) + 6
+
+
+def check_byte_tool(e, ops, R):
+    """The fields of a ring, a log, a record or a call stack. False when it is too broken to replay."""
+    typ, before = e.get("type"), len(R.err)
+    name = f"scene entity {e['id']}: {typ}"
+    sized = is_num(e.get("w")) and is_num(e.get("h"))
+    if typ == "ring":
+        if not is_count(e.get("slots"), 2):
+            R.e(f"{name} needs slots, a whole number >= 2")
+        if e.get("full", "error") not in ("error", "overwrite"):
+            R.e(f"{name}: full must be error or overwrite, got {e['full']}")
+        if len(R.err) == before and sized:
+            for m in ring_room(e, [], ops):
+                R.e(f"scene entity {m}")
+    elif typ == "log":
+        r = e.get("range")
+        grows = "blockSize" in e or any(o.get("op") == "append" and o.get("ent") == e["id"] for o in ops)
+        if not (isinstance(r, list) and len(r) == 2 and all(is_num(v) for v in r) and r[0] < r[1] and (e.get("cursors") or grows)):
+            R.e(f"{name} needs range and cursors")
+        elif grows and not all(is_count(v, 0) for v in r):
+            R.e(f"{name}: with records in it, range must be whole numbers >= 0")
+        elif any(o.get("op") == "append" and o.get("ent") == e["id"] for o in ops) and any(c.get("at") != r[0] for c in e.get("cursors") or []):
+            R.e(f"{name}: nothing is written yet, so its cursors start at {r[0]}")
+        if "blockSize" in e and not is_count(e["blockSize"], 1):
+            R.e(f"{name}: blockSize must be a whole number >= 1")
+        if "onFull" in e and (e["onFull"] not in ("split", "pad") or "blockSize" not in e):
+            R.e(f"{name}: onFull is split or pad, and needs a blockSize")
+        if len(R.err) == before and grows and sized and (e["w"] < 200 or e["h"] < band_height(e, ops)):
+            R.e(f"{name} needs at least 200 x {band_height(e, ops)} for its records, cursors and offsets, got {e['w']} x {e['h']}")
+    elif typ == "record":
+        def fields(L, where, inner):
+            if not isinstance(L, list) or not L or not all(isinstance(f, dict) and is_id(f.get("id")) and "." not in f["id"] and has_text(f.get("label")) for f in L):
+                R.e(f"{name}: {where} must be a list of fields, each with an id (a text without a dot), a label and a size")
+                return
+            if len({f["id"] for f in L}) < len(L):
+                R.e(f"{name}: two fields of {where} have the same id")
+            for f in L:
+                if not is_count(f.get("size"), 1):
+                    R.e(f"{name}: field {f['id']}: size must be a whole number >= 1, got {f.get('size')}")
+                elif "fields" in f and inner:
+                    R.e(f"{name}: field {f['id']}: fields nest one level deep")
+                elif "fields" in f:
+                    n = len(R.err)
+                    fields(f["fields"], f["id"], True)
+                    if len(R.err) == n and sum(q["size"] for q in f["fields"]) != f["size"]:
+                        R.e(f"{name}: the fields of {f['id']} add up to {sum(q['size'] for q in f['fields'])}, and its size is {f['size']}")
+            if sized and e["w"] < 28 + FIELDMIN * len(L):
+                R.e(f"{name} is too narrow for the {len(L)} fields of {where}: it needs w >= {28 + FIELDMIN * len(L)}")
+        fields(e.get("fields"), "fields", False)
+        if len(R.err) == before and sized and e["h"] < band_height(e, ops):
+            R.e(f"{name} needs h >= {band_height(e, ops)}, got {e['h']}")
+    elif typ == "callstack":
+        L = e.get("frames", [])
+        if not isinstance(L, list) or not all(isinstance(f, dict) and is_id(f.get("id")) and has_text(f.get("fn")) and isinstance(f.get("vars", {}), dict) for f in L):
+            R.e(f"{name}: frames must be a list, each with id, fn and (when it has any) vars")
+        elif len({f["id"] for f in L}) < len(L):
+            R.e(f"{name}: two frames have the same id")
+        if sized and (e["w"] < 200 or e["h"] < 160):
+            R.e(f"{name} needs at least 200 x 160, got {e['w']} x {e['h']}")
+    return len(R.err) == before
+
+
+class Bytes:
+    """Which slot comes next, at which offset a record lands and where it is cut, which frame is running. The scene only says "append 35 bytes".
+    Same rules as in apply() of these four tools in template/zoom.html: change both together."""
+
+    def __init__(self, waits, ops):
+        self.w, self.E, self.ent, self.ops = waits, waits.E, waits.ent, ops
+        self.grows = {o.get("ent") for o in ops if o.get("op") == "append"}
+        for i, e in self.E.items():
+            typ, x = e.get("type"), self.ent[i]
+            if typ in ("ring", "log", "record"):
+                x["cur"] = {c.get("id"): c.get("at") for c in e.get("cursors") or []}
+            if typ == "ring":
+                x.update(slots=[None] * e["slots"], r=0, w=0, len=0, places=[], found=None)
+            if typ == "log":
+                x.update(recs=[], pads=[], start=e["range"][0], end=e["range"][0])
+            if typ == "record":
+                x.update(vals={}, open=None)
+            if typ == "callstack":
+                x.update(frames=[{"id": f["id"], "fn": f["fn"], "vars": dict(f.get("vars") or {})} for f in e.get("frames") or []], last=None)
+
+    def cursor(self, ent, cid, at):
+        """What is wrong with a cursor of a log with records at this place. No cursor stands on what is not written yet, or is gone."""
+        x = self.ent[ent]
+        if ent in self.grows and not x["start"] <= at <= x["end"]:
+            return [f"cursor {cid} cannot go to {at}: {ent} holds {x['start']} to {x['end']} at this point"]
+        return []
+
+    def apply(self, o):
+        """One op. Returns what is wrong with it (and then changes nothing)."""
+        op, ent = o["op"], o.get("ent")
+        e = self.E.get(ent)
+        if e is None:
+            return [] if "ent" in o else [f"{op} needs ent"]       # an unknown entity is reported by the caller
+        typ = BYTE_OPS.get(op, "ring")
+        if e.get("type") != typ:
+            return [f"{op} needs ent to be {typ}, and {ent} is a {e.get('type')}"]
+        if op in ("enq", "append") and "who" in o:
+            bad = self.w.nobody(op, o["who"])
+            if bad:
+                return bad
+        return getattr(self, typ)(o, self.ent[ent], e) or []
+
+    def ring(self, o, x, e):
+        op, n, ent = o["op"], e["slots"], o["ent"]
+        if op == "enq":
+            if not has_text(o.get("v")):
+                return ["enq needs v, the value to write"]
+            if x["len"] == n and e.get("full", "error") == "error":
+                return [f"enq: {ent} is full ({n} / {n}); take one out first, or give the ring full: overwrite"]
+            x["slots"][x["w"]] = {"v": o["v"], "who": o.get("who")}
+            x["w"] = (x["w"] + 1) % n
+            if x["len"] == n:                                      # the oldest one is gone, so reading goes on one further
+                x["r"] = (x["r"] + 1) % n
+            else:
+                x["len"] += 1
+        elif op == "deq":
+            if not x["len"]:
+                return [f"deq: {ent} is empty"]
+            if "expect" in o and o["expect"] != x["slots"][x["r"]]["v"]:
+                return [f"deq: {x['slots'][x['r']]['v']} comes out of {ent}, and the scene expects {o['expect']}"]
+            x["slots"][x["r"]] = None
+            x["r"] = (x["r"] + 1) % n
+            x["len"] -= 1
+        elif op == "place":
+            if not is_id(o.get("id")) or not has_text(o.get("label")):
+                return ["place needs an id (a text) and a label"]
+            if o["id"] in [p["id"] for p in x["places"]]:
+                return [f"place: {ent} already has {o['id']}"]
+            if not place_ok(e, o.get("at")):
+                return [f"place: {ent} has no position {o.get('at')}"]
+            if o.get("kind", "key") not in ("node", "key"):
+                return [f"place: kind must be node or key, got {o['kind']}"]
+            p = {"id": o["id"], "at": o["at"], "label": o["label"], "kind": o.get("kind", "key")}
+            room = ring_room(e, x["places"] + [p], self.ops)
+            if room:
+                return room
+            x["places"].append(p)
+        elif op == "unplace":
+            if o.get("id") not in [p["id"] for p in x["places"]]:
+                return [f"unplace: {ent} has no {o.get('id')}"]
+            x["places"] = [p for p in x["places"] if p["id"] != o["id"]]
+        found = None
+        if op == "find" and not o.get("off"):
+            if not place_ok(e, o.get("from")):
+                return [f"find: {ent} has no position {o.get('from')} to start from"]
+            way = [(o["from"] + k) % n for k in range(n)]          # clockwise, round the end, the first node there is
+            hit = next((p for at in way for p in x["places"] if p["kind"] == "node" and p["at"] == at), None)
+            if hit is None:
+                return [f"find: there is no node on {ent}"]
+            if "expect" in o and o["expect"] != hit["id"]:
+                return [f"find from {o['from']}: the first node is {hit['id']}, and the scene expects {o['expect']}"]
+            found = {"from": o["from"], "at": hit["at"], "id": hit["id"]}
+        x["found"] = found
+
+    def log(self, o, x, e):
+        ent, B = o["ent"], e.get("blockSize")
+        if o["op"] == "truncate":
+            to = o.get("to")
+            if to not in [r["segs"][0][0] for r in x["recs"]] + [x["end"]]:
+                return [f"truncate: {to} is not where a record of {ent} starts, and not its end ({x['end']})"]
+            late = [c for c, at in x["cur"].items() if at < to]
+            if late:
+                return [f"truncate to {to}: cursor {late[0]} still stands at {x['cur'][late[0]]}, in what would go"]
+            x.update(recs=[r for r in x["recs"] if r["segs"][0][0] >= to], pads=[q for q in x["pads"] if q[0] >= to], start=to)
+            return
+        size, at, pad = o.get("size"), x["end"], None
+        if not is_id(o.get("id")) or not is_count(size, 1):
+            return ["append needs an id (a text) and a size (a whole number >= 1)"]
+        if o["id"] in [r["id"] for r in x["recs"]]:
+            return [f"append: {ent} already has {o['id']}"]
+        if e.get("onFull") == "pad":
+            if size > B:
+                return [f"append: {o['id']} ({size}) is larger than a whole block of {ent} ({B})"]
+            if size > B - at % B:                                  # does not fit in what is left of the block: fill that up, start in the next one
+                pad = [at, at + B - at % B]
+                at = pad[1]
+        segs, left = [], size
+        while left:
+            n = min(left, B - at % B) if B else left
+            segs.append([at, at + n])
+            at += n
+            left -= n
+        if at > e["range"][1]:
+            return [f"append: {o['id']} would end at {at}, past the end of the axis ({e['range'][1]}); give {ent} a larger range"]
+        x["pads"] += [pad] if pad else []
+        x["recs"].append({"id": o["id"], "size": size, "label": o.get("label"), "who": o.get("who"), "segs": segs})
+        x["end"] = at
+
+    def record(self, o, x, e):
+        F, f = {q["id"]: q for q in e["fields"]}, o.get("field")
+        if o["op"] == "zoom":
+            if not o.get("off") and not F.get(f, {}).get("fields"):
+                return [f"zoom: {o['ent']} has no field {f} with fields inside"]
+            x["open"] = None if o.get("off") else f
+            return
+        if f not in list(F) + [i + "." + q["id"] for i in F for q in F[i].get("fields") or []]:
+            return [f"write: {o['ent']} has no field {f}"]
+        if not (has_text(o.get("v")) or o.get("v") == ""):
+            return ["write needs v, the value (an empty text clears the field)"]
+        if o["v"] == "":
+            x["vals"].pop(f, None)
+        else:
+            x["vals"][f] = o["v"]
+
+    def callstack(self, o, x, e):
+        op, F, ent = o["op"], x["frames"], o["ent"]
+        if op == "call":
+            if not is_id(o.get("id")) or not has_text(o.get("fn")) or not isinstance(o.get("vars", {}), dict):
+                return ["call needs an id (a text), fn and, when there are any, vars as an object"]
+            if o["id"] in [f["id"] for f in F]:
+                return [f"call: {ent} already has a frame {o['id']}"]
+            F.append({"id": o["id"], "fn": o["fn"], "vars": dict(o.get("vars") or {})})
+            x["last"] = None
+            return
+        if not F:
+            return [f"{op}: {ent} is empty, nothing is running"]
+        if op == "local":
+            if not is_id(o.get("k")) or not has_text(o.get("v")):
+                return ["local needs k, the name of a variable, and v, its value"]
+            F[-1]["vars"][o["k"]] = o["v"]
+            x["last"] = None
+        elif op == "return":
+            if "into" in o and (len(F) < 2 or not is_id(o["into"]) or not has_text(o.get("v"))):
+                return ["return with into needs v, and a frame below that gets it"]
+            gone = F.pop()
+            if "into" in o:
+                F[-1]["vars"][o["into"]] = o["v"]
+            x["last"] = {"op": op, "v": o.get("v"), "gone": [gone["id"]]}
+        else:
+            if not has_text(o.get("v")):
+                return ["throw needs v: what went wrong"]
+            if "catch" in o and o["catch"] not in [f["id"] for f in F[:-1]]:
+                return [f"throw: catch must name a frame of {ent} below the running one, got {o['catch']}"]
+            gone = []
+            while F and F[-1]["id"] != o.get("catch"):
+                gone.append(F.pop()["id"])
+            x["last"] = {"op": op, "v": o["v"], "catch": o.get("catch"), "gone": gone}
+
+
 def replay_scene(sc, R, upto=None):
     """Play every op, reporting the ones that meet a state they cannot. Stops after step `upto` (0: after the setup; None: all).
     Returns {"ent": {id: state}, "counts": {counter: value}, "fut": {item: state}, "hand": {item: the entity it is in},
@@ -1204,7 +1496,7 @@ def replay_scene(sc, R, upto=None):
     spans, points = {}, {}   # (entity, span id) / pointer id -> what it covers / joins right now
 
     def ref_ok(ref):
-        """[array, cell] / [map, row] / [tree, list, skiplist, heap or hashtable, one of its elements] / [entity]"""
+        """[array, cell] / [map, row] / [tree, list, skiplist, heap, hashtable, log, record or callstack, one of its elements] / [entity]"""
         if not (isinstance(ref, list) and ref and ref[0] in E): return False
         e = E[ref[0]]
         if len(ref) == 1: return True
@@ -1216,14 +1508,15 @@ def replay_scene(sc, R, upto=None):
     items, alive = sc.get("items") or {}, set()
     waits = Waits(E, items, alive)
     records = Records(waits)
-    structs = Structs(waits, [o for b in [sc.get("setup") or []] + [b for st in sc.get("steps") or [] for b in st.get("beats") or []] for o in as_list(b)])
+    structs = Structs(waits, scene_ops(sc))
+    bytes_ = Bytes(waits, scene_ops(sc))
     for e in E.values():
         if e.get("type") == "list":
             for m in structs.list_room(e, len(e["nodes"])): R.e(f"scene entity {m}")
     on = {}   # item -> [list, node] it sits on
     OPS = {"spawn", "move", "gone", "set", "state", "var", "wire", "segs", "batch", "alloc", "free", "hash", "pulse", "flash", "run", "node", "unnode",
-           "put", "clear", "cursor", "span", "point", "lookup", "count", "transfer", "cas"} | set(WAIT_OPS) | set(RECORD_OPS) | set(STRUCT_OPS)
-    NEEDS = {"put": ("array",), "clear": ("array",), "cursor": ("array", "log"), "span": ("array", "log"), "count": ("counter",), "cas": ("counter",)}
+           "put", "clear", "cursor", "span", "point", "lookup", "count", "transfer", "cas"} | set(WAIT_OPS) | set(RECORD_OPS) | set(STRUCT_OPS) | set(BYTE_OPS)
+    NEEDS = {"put": ("array",), "clear": ("array",), "cursor": ("array", "log", "ring", "record"), "span": ("array", "log", "record"), "count": ("counter",), "cas": ("counter",)}
     def chk(o, where):
         op = o.get("op")
         if op not in OPS:
@@ -1248,7 +1541,7 @@ def replay_scene(sc, R, upto=None):
             elif E[loc[0]].get("type") == "list":
                 if len(loc) < 2 or loc[1] not in structs.names(loc[0]): R.e(f"{where}: list {loc[0]} needs a node that exists at this point, got {loc}")
                 else: on[o.get("item")] = loc
-            elif E[loc[0]].get("type") in ("group", "log", "array", "capacity", "counter", "lock", "bell", "timer", "timeline", "gate", "version", "skiplist", "heap", "hashtable"): R.e(f"{where}: items cannot sit in a {E[loc[0]]['type']} ({loc[0]})")
+            elif E[loc[0]].get("type") in ("group", "log", "array", "capacity", "counter", "lock", "bell", "timer", "timeline", "gate", "version", "skiplist", "heap", "hashtable", "ring", "record", "callstack"): R.e(f"{where}: items cannot sit in a {E[loc[0]]['type']} ({loc[0]})")
             elif loc[0] in stacks:
                 if o.get("front"): R.e(f"{where}: front does not apply to a stack ({loc[0]}); a new item always goes on top")
                 stacks[loc[0]].append(o.get("item"))
@@ -1257,9 +1550,10 @@ def replay_scene(sc, R, upto=None):
         for k in ("via", "wire"):
             if k in o and o[k] not in W: R.e(f"{where}: unknown wire {o[k]}")
         if op == "wire" and o.get("id") not in W: R.e(f"{where}: unknown wire {o.get('id')}")
-        if op in STRUCT_OPS or (op == "node" and E.get(o.get("ent"), {}).get("type") == "list"):
+        if op in STRUCT_OPS or op in BYTE_OPS or (op == "node" and E.get(o.get("ent"), {}).get("type") == "list"):
             before = set(structs.names(o["ent"])) if o.get("ent") in E else set()
-            for m in structs.apply(o): R.e(f"{where}: {m}")
+            tool = bytes_ if op in BYTE_OPS or E.get(o.get("ent"), {}).get("type") == "ring" else structs
+            for m in tool.apply(o): R.e(f"{where}: {m}")
             for gone in before - set(structs.names(o["ent"]) if before else ()):
                 for pid, p in points.items():
                     if [o["ent"], gone] in (p.get("from"), p.get("to")): R.e(f"{where}: pointer {pid} still points at {gone} in {o['ent']}; take it off first")
@@ -1302,6 +1596,10 @@ def replay_scene(sc, R, upto=None):
         elif op == "cursor":
             if o.get("id") not in [c.get("id") for c in E[o["ent"]].get("cursors") or []]: R.e(f"{where}: unknown cursor {o.get('id')}")
             if not place_ok(E[o["ent"]], o.get("at")): R.e(f"{where}: cursor {o.get('id')} cannot go to {o.get('at')}: outside {o['ent']}")
+            elif "cur" in waits.ent[o["ent"]]:
+                bad = bytes_.cursor(o["ent"], o["id"], o["at"]) if "recs" in waits.ent[o["ent"]] else []
+                for m in bad: R.e(f"{where}: {m}")
+                if not bad: waits.ent[o["ent"]]["cur"][o.get("id")] = o["at"]
         elif op == "span":
             e, key = E[o["ent"]], (o["ent"], o.get("id"))
             if not o.get("id"): R.e(f"{where}: span needs an id")
@@ -1380,9 +1678,9 @@ def validate_scene(spec, R):
                     R.e(f"scene step {i + 1}: focus on unknown entity {f}")
         # every op must refer to things that exist, in an order that makes sense (replay the scene)
         ET = {"thread", "external", "queue", "map", "log", "array", "capacity", "group", "tree", "stack", "counter",
-              "lock", "bell", "channel", "timer", "timeline", "gate", "version", "list", "skiplist", "heap", "hashtable"}
+              "lock", "bell", "channel", "timer", "timeline", "gate", "version", "list", "skiplist", "heap", "hashtable", "ring", "record", "callstack"}
         E = {e["id"]: e for e in sc.get("entities") or []}
-        playable = True
+        all_ops, playable = scene_ops(sc), True
         for e in E.values():
             if e.get("type") not in ET:
                 R.e(f"scene entity {e['id']}: type must be one of {sorted(ET)}")
@@ -1391,13 +1689,13 @@ def validate_scene(spec, R):
                     R.e(f"scene entity {e['id']}: {k} missing")
             if e.get("type") == "array" and not (e.get("cols") and e.get("rowsN")):
                 R.e(f"scene entity {e['id']}: array needs cols and rowsN")
-            if e.get("type") == "log" and not (e.get("range") and e.get("cursors")):
-                R.e(f"scene entity {e['id']}: log needs range and cursors")
+            sound = check_byte_tool(e, all_ops, R)
             if "markers" in e:
                 R.e(f"scene entity {e['id']}: unknown field markers; a log's marks are cursors: [{{id, label, color, at, side}}]")
             for c in e.get("cursors") or []:
-                if e.get("type") not in ("array", "log"):
-                    R.e(f"scene entity {e['id']}: only an array or a log has cursors"); break
+                if e.get("type") not in ("array", "log", "ring", "record"):
+                    R.e(f"scene entity {e['id']}: only an array, a log, a ring or a record has cursors"); break
+                if not sound: break
                 if not c.get("id") or not place_ok(e, c.get("at")):
                     R.e(f"scene entity {e['id']}: cursor {c.get('id')} needs an id and an at inside the {e['type']}, got {c.get('at')}")
             for k, n in (("rowLabels", "rowsN"), ("colLabels", "cols")):
@@ -1412,9 +1710,8 @@ def validate_scene(spec, R):
             if e.get("type") == "tree" and not isinstance(e.get("nodes"), list):
                 R.e(f"scene entity {e['id']}: tree needs nodes (the nodes it starts with; [] for an empty tree)")
             check_waiting_tool(e, E, R)
-            playable = check_record_tool(e, R) and check_struct_tool(e, R) and playable
+            playable = check_record_tool(e, R) and check_struct_tool(e, R) and sound and playable
         # the lanes for cursors and span labels take their room out of an array's h (arrayGeom in zoom.html): cells must stay readable
-        all_ops = list(sc.get("setup") or []) + [o for st in sc.get("steps") or [] for b in st.get("beats") or [] for o in (b if isinstance(b, list) else [b])]
         for e in E.values():
             if e.get("type") != "array" or not (e.get("cols") and e.get("rowsN")) or not is_num(e.get("h")):
                 continue

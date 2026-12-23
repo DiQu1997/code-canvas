@@ -1,0 +1,1445 @@
+{
+ "meta": {
+  "mode": "zoom",
+  "title": "工具箱示范：一条消息写进日志",
+  "short": "写日志",
+  "subtitle": "暂存区首尾相接，日志只往后写，放不下的记录切开接着写",
+  "overview": [
+   "示意性的小例子：代码是为测试写的，不来自真实仓库。"
+  ],
+  "judgment": {
+   "scope": "工具箱第三批里环、日志、记录布局、调用栈 4 样的示范和测试夹具",
+   "shape": "flow",
+   "protagonist": "一条消息",
+   "parts": [],
+   "cut": "没有真实仓库"
+  }
+ },
+ "modules": [
+  {
+   "id": "staging",
+   "title": "暂存区",
+   "kind": "queue",
+   "pos": [
+    0,
+    0
+   ],
+   "span": [
+    1,
+    1
+   ],
+   "oneliner": "生产者放，写线程取",
+   "anatomy": {
+    "primitive": "pipeline",
+    "items": [
+     {
+      "id": "s1",
+      "label": "放",
+      "card": "put"
+     }
+    ]
+   }
+  },
+  {
+   "id": "writer",
+   "title": "写线程",
+   "kind": "thread",
+   "pos": [
+    1,
+    0
+   ],
+   "span": [
+    1,
+    1
+   ],
+   "oneliner": "取一条，写一条，出错再试",
+   "anatomy": {
+    "primitive": "pipeline",
+    "items": [
+     {
+      "id": "s1",
+      "label": "取和重试",
+      "card": "flush"
+     },
+     {
+      "id": "s2",
+      "label": "追加",
+      "card": "append"
+     }
+    ]
+   }
+  },
+  {
+   "id": "file",
+   "title": "日志文件",
+   "kind": "store",
+   "pos": [
+    2,
+    0
+   ],
+   "span": [
+    1,
+    1
+   ],
+   "oneliner": "编码成记录，分块追加",
+   "anatomy": {
+    "primitive": "pipeline",
+    "items": [
+     {
+      "id": "s1",
+      "label": "编码",
+      "card": "encode"
+     },
+     {
+      "id": "s2",
+      "label": "回收",
+      "card": "purge"
+     }
+    ]
+   }
+  }
+ ],
+ "channels": [
+  {
+   "from": "staging",
+   "to": "writer",
+   "kind": "queue",
+   "label": "消息"
+  },
+  {
+   "from": "writer",
+   "to": "file",
+   "kind": "data",
+   "label": "记录"
+  }
+ ],
+ "cards": [
+  {
+   "id": "put",
+   "title": "put()",
+   "file": "logwriter.py",
+   "ranges": [
+    [
+     2,
+     3
+    ]
+   ],
+   "blocks": [
+    [
+     2,
+     3,
+     "放进暂存区的写位置"
+    ]
+   ],
+   "code": [
+    [
+     2,
+     "def put(self, msg):"
+    ],
+    [
+     3,
+     "    self.staged.push(msg)             # 满了就报错"
+    ]
+   ]
+  },
+  {
+   "id": "flush",
+   "title": "flush()",
+   "file": "logwriter.py",
+   "ranges": [
+    [
+     9,
+     18
+    ]
+   ],
+   "blocks": [
+    [
+     9,
+     10,
+     "取最早的一条"
+    ],
+    [
+     11,
+     16,
+     "追加；磁盘报错就再试一次"
+    ],
+    [
+     17,
+     18,
+     "刷盘，记下刷到哪"
+    ]
+   ],
+   "code": [
+    [
+     9,
+     "def flush(self):"
+    ],
+    [
+     10,
+     "    msg = self.staged.pop()"
+    ],
+    [
+     11,
+     "    for attempt in (1, 2):"
+    ],
+    [
+     12,
+     "        try:"
+    ],
+    [
+     13,
+     "            end = self.append(msg)"
+    ],
+    [
+     14,
+     "            break"
+    ],
+    [
+     15,
+     "        except IOError:"
+    ],
+    [
+     16,
+     "            continue                  # 接住，再试一次"
+    ],
+    [
+     17,
+     "    self.file.sync()"
+    ],
+    [
+     18,
+     "    self.synced = end"
+    ]
+   ]
+  },
+  {
+   "id": "append",
+   "title": "append()",
+   "file": "logwriter.py",
+   "ranges": [
+    [
+     20,
+     25
+    ]
+   ],
+   "blocks": [
+    [
+     20,
+     22,
+     "编码，看末尾在哪"
+    ],
+    [
+     23,
+     25,
+     "按块切开，一段段写"
+    ]
+   ],
+   "code": [
+    [
+     20,
+     "def append(self, msg):"
+    ],
+    [
+     21,
+     "    rec = self.encode(msg)"
+    ],
+    [
+     22,
+     "    off = self.file.end"
+    ],
+    [
+     23,
+     "    for part in split(rec, off, BLOCK):   # 放不下就切开"
+    ],
+    [
+     24,
+     "        self.file.write(part)"
+    ],
+    [
+     25,
+     "    return self.file.end"
+    ]
+   ]
+  },
+  {
+   "id": "encode",
+   "title": "encode()",
+   "file": "logwriter.py",
+   "ranges": [
+    [
+     27,
+     30
+    ]
+   ],
+   "blocks": [
+    [
+     27,
+     30,
+     "头 7 字节，后面是正文"
+    ]
+   ],
+   "code": [
+    [
+     27,
+     "def encode(self, msg):"
+    ],
+    [
+     28,
+     "    body = msg.key + msg.value"
+    ],
+    [
+     29,
+     "    head = crc32(body), len(body), PUT"
+    ],
+    [
+     30,
+     "    return pack(head) + body"
+    ]
+   ]
+  },
+  {
+   "id": "purge",
+   "title": "purge()",
+   "file": "logwriter.py",
+   "ranges": [
+    [
+     32,
+     33
+    ]
+   ],
+   "blocks": [
+    [
+     32,
+     33,
+     "丢掉不再需要的开头"
+    ]
+   ],
+   "code": [
+    [
+     32,
+     "def purge(self, upto):"
+    ],
+    [
+     33,
+     "    self.file.truncate(upto)"
+    ]
+   ]
+  }
+ ],
+ "stories": [],
+ "scene": {
+  "title": "一条消息写进日志",
+  "subtitle": "暂存区首尾相接，日志只往后写，放不下的记录切开接着写",
+  "intro": "生产者把消息放进 8 格的暂存区，写线程取出来，编码成一条记录，追加到日志文件。设定：暂存区里先前已经有 5 条进出过，所以读、写都在 5 号格；日志 64 字节一块，切开的记录不另加头。",
+  "items": {
+   "m1": {
+    "label": "m1",
+    "color": "c1"
+   },
+   "m2": {
+    "label": "m2",
+    "color": "c2"
+   },
+   "m3": {
+    "label": "m3",
+    "color": "c3"
+   },
+   "m4": {
+    "label": "m4",
+    "color": "c4"
+   },
+   "m5": {
+    "label": "m5",
+    "color": "c6"
+   }
+  },
+  "entities": [
+   {
+    "id": "prod",
+    "type": "thread",
+    "x": 40,
+    "y": 125,
+    "w": 200,
+    "h": 135,
+    "title": "生产者",
+    "module": "staging",
+    "sub": "put(msg)",
+    "state": "run"
+   },
+   {
+    "id": "ring",
+    "type": "ring",
+    "x": 315,
+    "y": 40,
+    "w": 270,
+    "h": 310,
+    "title": "暂存区",
+    "module": "staging",
+    "kind": "ring buffer",
+    "slots": 8,
+    "full": "error"
+   },
+   {
+    "id": "wr",
+    "type": "thread",
+    "x": 660,
+    "y": 125,
+    "w": 200,
+    "h": 135,
+    "title": "写线程",
+    "module": "writer",
+    "sub": "run() 循环",
+    "state": "idle",
+    "on": "等消息"
+   },
+   {
+    "id": "cs",
+    "type": "callstack",
+    "x": 930,
+    "y": 40,
+    "w": 340,
+    "h": 250,
+    "title": "写线程的栈",
+    "module": "writer",
+    "frames": [
+     {
+      "id": "run",
+      "fn": "run()"
+     }
+    ]
+   },
+   {
+    "id": "rec",
+    "type": "record",
+    "x": 130,
+    "y": 410,
+    "w": 540,
+    "h": 240,
+    "title": "一条记录（m1）",
+    "module": "file",
+    "unit": "字节",
+    "cursors": [
+     {
+      "id": "at",
+      "label": "写到",
+      "color": "c1",
+      "at": 0
+     }
+    ],
+    "fields": [
+     {
+      "id": "crc",
+      "label": "crc32",
+      "size": 4
+     },
+     {
+      "id": "len",
+      "label": "length",
+      "size": 2
+     },
+     {
+      "id": "type",
+      "label": "type",
+      "size": 1
+     },
+     {
+      "id": "data",
+      "label": "payload",
+      "size": 28,
+      "fields": [
+       {
+        "id": "k",
+        "label": "key",
+        "size": 8
+       },
+       {
+        "id": "v",
+        "label": "value",
+        "size": 20
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "log",
+    "type": "log",
+    "x": 720,
+    "y": 450,
+    "w": 550,
+    "h": 160,
+    "title": "日志文件",
+    "module": "file",
+    "range": [
+     0,
+     192
+    ],
+    "blockSize": 64,
+    "onFull": "split",
+    "cursors": [
+     {
+      "id": "sync",
+      "label": "已刷盘",
+      "color": "c4",
+      "at": 0
+     }
+    ]
+   }
+  ],
+  "wires": [
+   {
+    "id": "w_put",
+    "a": [
+     "prod",
+     "r"
+    ],
+    "b": [
+     "ring",
+     "l",
+     0.49
+    ],
+    "kind": "queue",
+    "label": "放"
+   },
+   {
+    "id": "w_get",
+    "a": [
+     "ring",
+     "r",
+     0.49
+    ],
+    "b": [
+     "wr",
+     "l"
+    ],
+    "kind": "queue",
+    "label": "取"
+   },
+   {
+    "id": "w_run",
+    "a": [
+     "wr",
+     "r"
+    ],
+    "b": [
+     "cs",
+     "l",
+     0.61
+    ],
+    "kind": "call",
+    "label": "在跑"
+   },
+   {
+    "id": "w_enc",
+    "a": [
+     "wr",
+     "b",
+     0.25
+    ],
+    "b": [
+     "rec",
+     "t",
+     0.85
+    ],
+    "kind": "data",
+    "label": "编码"
+   },
+   {
+    "id": "w_log",
+    "a": [
+     "wr",
+     "b",
+     0.75
+    ],
+    "b": [
+     "log",
+     "t",
+     0.25
+    ],
+    "kind": "data",
+    "label": "追加"
+   }
+  ],
+  "setup": [
+   {
+    "op": "enq",
+    "ent": "ring",
+    "v": "旧1"
+   },
+   {
+    "op": "deq",
+    "ent": "ring"
+   },
+   {
+    "op": "enq",
+    "ent": "ring",
+    "v": "旧2"
+   },
+   {
+    "op": "deq",
+    "ent": "ring"
+   },
+   {
+    "op": "enq",
+    "ent": "ring",
+    "v": "旧3"
+   },
+   {
+    "op": "deq",
+    "ent": "ring"
+   },
+   {
+    "op": "enq",
+    "ent": "ring",
+    "v": "旧4"
+   },
+   {
+    "op": "deq",
+    "ent": "ring"
+   },
+   {
+    "op": "enq",
+    "ent": "ring",
+    "v": "旧5"
+   },
+   {
+    "op": "deq",
+    "ent": "ring"
+   }
+  ],
+  "steps": [
+   {
+    "text": "生产者放进第一条消息 m1。写位置在 5 号格，m1 就落在那里，写位置往前一格到 6。暂存区从空变成 1 / 8。",
+    "value": "5 号格 ← m1",
+    "tick": "放消息",
+    "focus": [
+     "prod",
+     "ring"
+    ],
+    "at": {
+     "card": "put",
+     "line": 3
+    },
+    "beats": [
+     [
+      {
+       "op": "spawn",
+       "item": "m1",
+       "at": [
+        "prod"
+       ]
+      }
+     ],
+     [
+      {
+       "op": "pulse",
+       "wire": "w_put"
+      },
+      {
+       "op": "enq",
+       "ent": "ring",
+       "v": "m1",
+       "who": "m1"
+      },
+      {
+       "op": "gone",
+       "item": "m1"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "再放 m2、m3，落在 6 号和 7 号。7 号是最后一格，写位置再往前就绕回到 0。读位置没动过，还在 5。",
+    "value": "写位置 7 → 0",
+    "tick": "放消息",
+    "focus": [
+     "prod",
+     "ring"
+    ],
+    "at": {
+     "card": "put",
+     "line": 3
+    },
+    "beats": [
+     [
+      {
+       "op": "spawn",
+       "item": "m2",
+       "at": [
+        "prod"
+       ]
+      }
+     ],
+     [
+      {
+       "op": "pulse",
+       "wire": "w_put"
+      },
+      {
+       "op": "enq",
+       "ent": "ring",
+       "v": "m2",
+       "who": "m2"
+      },
+      {
+       "op": "gone",
+       "item": "m2"
+      }
+     ],
+     [
+      {
+       "op": "spawn",
+       "item": "m3",
+       "at": [
+        "prod"
+       ]
+      }
+     ],
+     [
+      {
+       "op": "pulse",
+       "wire": "w_put"
+      },
+      {
+       "op": "enq",
+       "ent": "ring",
+       "v": "m3",
+       "who": "m3"
+      },
+      {
+       "op": "gone",
+       "item": "m3"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "写线程醒来，run() 调 flush()，栈上多一帧。flush() 从读位置 5 取走最早的 m1，读位置到 6。",
+    "value": "取走 m1",
+    "tick": "写 m1",
+    "focus": [
+     "ring",
+     "wr",
+     "cs"
+    ],
+    "at": {
+     "card": "flush",
+     "line": 10
+    },
+    "beats": [
+     [
+      {
+       "op": "state",
+       "ent": "wr",
+       "s": "run"
+      },
+      {
+       "op": "call",
+       "ent": "cs",
+       "id": "flush1",
+       "fn": "flush()"
+      }
+     ],
+     [
+      {
+       "op": "pulse",
+       "wire": "w_get"
+      },
+      {
+       "op": "deq",
+       "ent": "ring",
+       "expect": "m1"
+      }
+     ],
+     [
+      {
+       "op": "spawn",
+       "item": "m1",
+       "at": [
+        "wr"
+       ]
+      },
+      {
+       "op": "local",
+       "ent": "cs",
+       "k": "msg",
+       "v": "m1"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "flush() 调 append(m1)，append 又调 encode(m1)。栈上 4 帧，只有最上面的 encode 在跑，下面三帧都停着等它返回。",
+    "value": "4 帧，encode 在跑",
+    "tick": "写 m1",
+    "focus": [
+     "wr",
+     "cs"
+    ],
+    "at": {
+     "card": "append",
+     "line": 21
+    },
+    "beats": [
+     [
+      {
+       "op": "pulse",
+       "wire": "w_run"
+      },
+      {
+       "op": "call",
+       "ent": "cs",
+       "id": "app1",
+       "fn": "append(msg)",
+       "vars": {
+        "msg": "m1"
+       }
+      }
+     ],
+     [
+      {
+       "op": "call",
+       "ent": "cs",
+       "id": "enc1",
+       "fn": "encode(msg)",
+       "vars": {
+        "msg": "m1"
+       }
+      }
+     ]
+    ]
+   },
+   {
+    "text": "encode 先写记录头：crc32 占 4 字节，length 占 2 字节、写的是正文长度 28，type 占 1 字节。头一共 7 字节，正文从偏移 7 开始。",
+    "value": "4 + 2 + 1 = 7",
+    "tick": "写 m1",
+    "focus": [
+     "wr",
+     "rec"
+    ],
+    "at": {
+     "card": "encode",
+     "line": 29
+    },
+    "beats": [
+     [
+      {
+       "op": "write",
+       "ent": "rec",
+       "field": "crc",
+       "v": "9f3a61c0"
+      },
+      {
+       "op": "cursor",
+       "ent": "rec",
+       "id": "at",
+       "at": 4
+      }
+     ],
+     [
+      {
+       "op": "write",
+       "ent": "rec",
+       "field": "len",
+       "v": "28"
+      },
+      {
+       "op": "cursor",
+       "ent": "rec",
+       "id": "at",
+       "at": 6
+      }
+     ],
+     [
+      {
+       "op": "write",
+       "ent": "rec",
+       "field": "type",
+       "v": "PUT"
+      },
+      {
+       "op": "cursor",
+       "ent": "rec",
+       "id": "at",
+       "at": 7
+      }
+     ]
+    ]
+   },
+   {
+    "text": "展开 payload：里面是 8 字节的 key 和 20 字节的 value，8 + 20 = 28，正好是 length 里写的数。整条记录 7 + 28 = 35 字节。",
+    "value": "7 + 28 = 35",
+    "tick": "写 m1",
+    "focus": [
+     "wr",
+     "rec"
+    ],
+    "at": {
+     "card": "encode",
+     "line": 28,
+     "line2": 30
+    },
+    "beats": [
+     [
+      {
+       "op": "zoom",
+       "ent": "rec",
+       "field": "data"
+      }
+     ],
+     [
+      {
+       "op": "write",
+       "ent": "rec",
+       "field": "data.k",
+       "v": "user:042"
+      },
+      {
+       "op": "cursor",
+       "ent": "rec",
+       "id": "at",
+       "at": 15
+      }
+     ],
+     [
+      {
+       "op": "write",
+       "ent": "rec",
+       "field": "data.v",
+       "v": "name=Lina, city=Rome"
+      },
+      {
+       "op": "cursor",
+       "ent": "rec",
+       "id": "at",
+       "at": 35
+      }
+     ]
+    ]
+   },
+   {
+    "text": "encode 返回，它那一帧弹掉，返回值落到 append 的局部变量 rec 里：35 字节。现在轮到 append 接着跑。",
+    "value": "rec = 35 字节",
+    "tick": "写 m1",
+    "focus": [
+     "wr",
+     "cs"
+    ],
+    "at": {
+     "card": "append",
+     "line": 21
+    },
+    "beats": [
+     [
+      {
+       "op": "zoom",
+       "ent": "rec",
+       "off": true
+      }
+     ],
+     [
+      {
+       "op": "return",
+       "ent": "cs",
+       "v": "35 字节",
+       "into": "rec"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "append 把记录接在日志的末尾。日志是空的，所以 m1 占 0 到 35；第 0 块有 64 字节，放得下。",
+    "value": "m1 → [0, 35)",
+    "tick": "写 m1",
+    "focus": [
+     "wr",
+     "cs",
+     "log"
+    ],
+    "at": {
+     "card": "append",
+     "line": 23,
+     "line2": 24
+    },
+    "beats": [
+     [
+      {
+       "op": "pulse",
+       "wire": "w_log"
+      }
+     ],
+     [
+      {
+       "op": "append",
+       "ent": "log",
+       "id": "m1",
+       "label": "m1",
+       "size": 35,
+       "who": "m1"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "append 返回新的末尾 35。flush 调一次刷盘，“已刷盘”从 0 走到 35：到这里 m1 才算真的落在磁盘上。",
+    "value": "已刷盘 = 35",
+    "tick": "写 m1",
+    "focus": [
+     "cs",
+     "log"
+    ],
+    "at": {
+     "card": "flush",
+     "line": 17,
+     "line2": 18
+    },
+    "beats": [
+     [
+      {
+       "op": "return",
+       "ent": "cs",
+       "v": 35,
+       "into": "end"
+      }
+     ],
+     [
+      {
+       "op": "cursor",
+       "ent": "log",
+       "id": "sync",
+       "at": 35
+      }
+     ],
+     [
+      {
+       "op": "return",
+       "ent": "cs"
+      },
+      {
+       "op": "gone",
+       "item": "m1"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "下一条 m2。flush 取走它（读位置 6 → 7），编码出来 43 字节（设定：正文 36 字节，加 7 字节的头）。",
+    "value": "m2 = 43 字节",
+    "tick": "写 m2",
+    "focus": [
+     "ring",
+     "wr",
+     "cs"
+    ],
+    "at": {
+     "card": "flush",
+     "line": 10,
+     "line2": 13
+    },
+    "beats": [
+     [
+      {
+       "op": "call",
+       "ent": "cs",
+       "id": "flush2",
+       "fn": "flush()"
+      }
+     ],
+     [
+      {
+       "op": "pulse",
+       "wire": "w_get"
+      },
+      {
+       "op": "deq",
+       "ent": "ring",
+       "expect": "m2"
+      }
+     ],
+     [
+      {
+       "op": "spawn",
+       "item": "m2",
+       "at": [
+        "wr"
+       ]
+      },
+      {
+       "op": "local",
+       "ent": "cs",
+       "k": "msg",
+       "v": "m2"
+      }
+     ],
+     [
+      {
+       "op": "call",
+       "ent": "cs",
+       "id": "app2",
+       "fn": "append(msg)",
+       "vars": {
+        "msg": "m2",
+        "rec": "43 字节"
+       }
+      }
+     ]
+    ]
+   },
+   {
+    "text": "第 0 块只剩 64 − 35 = 29 字节，放不下 43。先用掉这 29 字节，余下 14 字节接着写进第 1 块。两段是同一条记录。",
+    "value": "43 = 29 + 14",
+    "tick": "写 m2",
+    "focus": [
+     "wr",
+     "cs",
+     "log"
+    ],
+    "at": {
+     "card": "append",
+     "line": 23,
+     "line2": 24
+    },
+    "beats": [
+     [
+      {
+       "op": "pulse",
+       "wire": "w_log"
+      }
+     ],
+     [
+      {
+       "op": "append",
+       "ent": "log",
+       "id": "m2",
+       "label": "m2",
+       "size": 43,
+       "who": "m2"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "append 返回末尾 78，刷盘，“已刷盘”从 35 走到 78。m2 的两段一起算数，flush 返回。",
+    "value": "已刷盘 = 78",
+    "tick": "写 m2",
+    "focus": [
+     "cs",
+     "log"
+    ],
+    "at": {
+     "card": "flush",
+     "line": 17,
+     "line2": 18
+    },
+    "beats": [
+     [
+      {
+       "op": "return",
+       "ent": "cs",
+       "v": 78,
+       "into": "end"
+      }
+     ],
+     [
+      {
+       "op": "cursor",
+       "ent": "log",
+       "id": "sync",
+       "at": 78
+      }
+     ],
+     [
+      {
+       "op": "return",
+       "ent": "cs"
+      },
+      {
+       "op": "gone",
+       "item": "m2"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "取走 m3。它在 7 号格，读位置也绕回到 0，和写位置重合，这一次是空：0 / 8。flush → append → write，栈上 4 帧。",
+    "value": "0 / 8，空",
+    "tick": "写 m3",
+    "focus": [
+     "ring",
+     "wr",
+     "cs"
+    ],
+    "at": {
+     "card": "flush",
+     "line": 10,
+     "line2": 13
+    },
+    "beats": [
+     [
+      {
+       "op": "call",
+       "ent": "cs",
+       "id": "flush3",
+       "fn": "flush()"
+      }
+     ],
+     [
+      {
+       "op": "pulse",
+       "wire": "w_get"
+      },
+      {
+       "op": "deq",
+       "ent": "ring",
+       "expect": "m3"
+      }
+     ],
+     [
+      {
+       "op": "spawn",
+       "item": "m3",
+       "at": [
+        "wr"
+       ]
+      },
+      {
+       "op": "local",
+       "ent": "cs",
+       "k": "msg",
+       "v": "m3"
+      }
+     ],
+     [
+      {
+       "op": "call",
+       "ent": "cs",
+       "id": "app3",
+       "fn": "append(msg)",
+       "vars": {
+        "msg": "m3",
+        "rec": "30 字节"
+       }
+      }
+     ],
+     [
+      {
+       "op": "call",
+       "ent": "cs",
+       "id": "wr3",
+       "fn": "file.write()",
+       "vars": {
+        "bytes": 30
+       }
+      }
+     ]
+    ]
+   },
+   {
+    "text": "磁盘报错 IOError。write 不处理，弹掉；append 也不处理，弹掉；flush 有 except，接住了。日志一个字节也没多，末尾还是 78。",
+    "value": "flush 接住",
+    "tick": "出错",
+    "focus": [
+     "cs",
+     "log"
+    ],
+    "at": {
+     "card": "flush",
+     "line": 15,
+     "line2": 16
+    },
+    "beats": [
+     [
+      {
+       "op": "throw",
+       "ent": "cs",
+       "v": "IOError",
+       "catch": "flush3"
+      }
+     ],
+     [
+      {
+       "op": "local",
+       "ent": "cs",
+       "k": "第几次",
+       "v": 2
+      }
+     ]
+    ]
+   },
+   {
+    "text": "这期间生产者没停：m4 放进 0 号格，m5 放进 1 号格。写位置已经绕回来，用的是最早那批消息腾出来的格子。",
+    "value": "0 号格 ← m4",
+    "tick": "放消息",
+    "focus": [
+     "prod",
+     "ring"
+    ],
+    "at": {
+     "card": "put",
+     "line": 3
+    },
+    "beats": [
+     [
+      {
+       "op": "spawn",
+       "item": "m4",
+       "at": [
+        "prod"
+       ]
+      }
+     ],
+     [
+      {
+       "op": "pulse",
+       "wire": "w_put"
+      },
+      {
+       "op": "enq",
+       "ent": "ring",
+       "v": "m4",
+       "who": "m4"
+      },
+      {
+       "op": "gone",
+       "item": "m4"
+      }
+     ],
+     [
+      {
+       "op": "spawn",
+       "item": "m5",
+       "at": [
+        "prod"
+       ]
+      }
+     ],
+     [
+      {
+       "op": "pulse",
+       "wire": "w_put"
+      },
+      {
+       "op": "enq",
+       "ent": "ring",
+       "v": "m5",
+       "who": "m5"
+      },
+      {
+       "op": "gone",
+       "item": "m5"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "flush 第 2 次试着写 m3，磁盘好了。30 字节接在 78 后面，到 108；第 1 块到 128 才满，不用切。",
+    "value": "m3 → [78, 108)",
+    "tick": "重写 m3",
+    "focus": [
+     "wr",
+     "cs",
+     "log"
+    ],
+    "at": {
+     "card": "append",
+     "line": 23,
+     "line2": 24
+    },
+    "beats": [
+     [
+      {
+       "op": "call",
+       "ent": "cs",
+       "id": "app4",
+       "fn": "append(msg)",
+       "vars": {
+        "msg": "m3",
+        "rec": "30 字节"
+       }
+      }
+     ],
+     [
+      {
+       "op": "pulse",
+       "wire": "w_log"
+      }
+     ],
+     [
+      {
+       "op": "append",
+       "ent": "log",
+       "id": "m3",
+       "label": "m3",
+       "size": 30,
+       "who": "m3"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "append 返回末尾 108，刷盘，“已刷盘”走到 108。flush 返回，栈上又只剩 run()。",
+    "value": "已刷盘 = 108",
+    "tick": "重写 m3",
+    "focus": [
+     "cs",
+     "log"
+    ],
+    "at": {
+     "card": "flush",
+     "line": 17,
+     "line2": 18
+    },
+    "beats": [
+     [
+      {
+       "op": "return",
+       "ent": "cs",
+       "v": 108,
+       "into": "end"
+      }
+     ],
+     [
+      {
+       "op": "cursor",
+       "ent": "log",
+       "id": "sync",
+       "at": 108
+      }
+     ],
+     [
+      {
+       "op": "return",
+       "ent": "cs"
+      },
+      {
+       "op": "gone",
+       "item": "m3"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "m1、m2 已经整理进数据文件（设定），它们的日志不再需要：把偏移 78 之前的丢掉。78 正好是 m3 的开头，不会切断任何一条。",
+    "value": "丢掉 [0, 78)",
+    "tick": "回收",
+    "focus": [
+     "wr",
+     "log"
+    ],
+    "at": {
+     "card": "purge",
+     "line": 33
+    },
+    "beats": [
+     [
+      {
+       "op": "truncate",
+       "ent": "log",
+       "to": 78
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

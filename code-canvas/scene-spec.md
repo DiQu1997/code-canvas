@@ -7,7 +7,7 @@
 - **每一步都从上一个画面动画过去**，并且带着这一步的代码：侧栏显示对应的伪代码和源码，可以一键放大到那几行。
 - **放大某个实体** → 进到它对应模块的内部结构图 → 函数卡 → 伪代码 / 源码。
 
-渲染器 `template/zoom.html`，构建和检查 `build_zoom.py`，截图 `zoom_shot.js`。完整例子：`scenes/kafka.json`（一个请求穿过线程和队列）、`scenes/vllm.json`（调度循环的一拍）、`scenes/radix.json`（一棵树被匹配、分裂、插入、淘汰）、`scenes/toolbox.json`（一次两级查表：格子里的值、游标、区间、指针、查表、计数、栈都用到）、`scenes/toolbox-wait.json`（一次会超时的异步调用：锁、铃、Future、通道、定时器都用到）、`scenes/toolbox-time.json`（错开一轮的调度循环：时间线、关卡、版本都用到）、`scenes/toolbox-links.json`（小键值库的有序表和会过期的 LRU 缓存：链表、跳表、堆、哈希表都用到）——**先读和你这次故事形态最接近的那个再动手**。
+渲染器 `template/zoom.html`，构建和检查 `build_zoom.py`，截图 `zoom_shot.js`。完整例子：`scenes/kafka.json`（一个请求穿过线程和队列）、`scenes/vllm.json`（调度循环的一拍）、`scenes/radix.json`（一棵树被匹配、分裂、插入、淘汰）、`scenes/toolbox.json`（一次两级查表：格子里的值、游标、区间、指针、查表、计数、栈都用到）、`scenes/toolbox-wait.json`（一次会超时的异步调用：锁、铃、Future、通道、定时器都用到）、`scenes/toolbox-time.json`（错开一轮的调度循环：时间线、关卡、版本都用到）、`scenes/toolbox-links.json`（小键值库的有序表和会过期的 LRU 缓存：链表、跳表、堆、哈希表都用到）、`scenes/toolbox-bytes.json`（一条消息写进日志：环、日志的记录、记录布局、调用栈都用到）——**先读和你这次故事形态最接近的那个再动手**。
 
 ---
 
@@ -75,7 +75,7 @@
 | `queue` | 队列 / 列表。横向时队首在右；`"dir": "v"` 竖向时队首在上 | `cap`: 容量（显示 n / cap 和填充条），`capShow`: 填充条按多少算满；`count: false` 不显示个数 | 横 210 × 46；竖 180 × 150–190 |
 | `stack` | 后进先出：竖着摞，新来的在最上面。**只有顶上那个能 `move` 走或 `gone`**，从中间拿是 ERROR | `cap`: 容量（显示 n / cap 和填充条），`capShow`；`count: false` 不显示个数 | 120 × 118（放得下 3 个；放不下时藏起最底下的） |
 | `map` | 键 → 值的表：几行，每行一个 key，后面放 Item | `rows: [{"id": "w", "label": "orders-0"}]` | 235 × 150 |
-| `log` | 一条刻度轴上的几个游标（offset、水位） | `range: [min, max]`，`cursors: [{"id","label","color","at","side"}]`（`at` 是轴上的值；`side`: `"t"` 画在轴上方（默认）/ `"b"` 下方，避免两个游标同值时重叠） | 235 × 150 |
+| `log` | 只追加的日志。有 `append` 时画成一条带子，记录一段段接着放，下面标偏移；没有时只是一条刻度轴和上面的几个游标（offset、水位） | `range: [min, max]`，`cursors: [{"id","label","color","at","side"}]`（`at` 是轴上的值；`side`: `"t"` 画在轴上方（默认）/ `"b"` 下方，避免两个游标同值时重叠；有 `append` 时可以不写，写了就从 `range` 的开头起）；`blockSize`: 一块多大，画出块的分界；`onFull`: 一块剩下的地方放不下一条记录时，`split`（切开接着写，默认）/ `pad`（填掉剩下的，从下一块写起） | 只有游标 235 × 150；有记录 550 × 160，`range` 别留太多空，一条记录至少占 30 宽才写得下名字 |
 | `array` | 一排或一张带下标的格子。格子里可以写值（`put`），也可以表示这格归谁（`batch` / `alloc`：GPU 批次、块池、槽位），两样可以同时有 | `cols` `rowsN`；`rowLabels: [...]` 每行的名字（左边）；`colLabels: [...]` 每列的名字（上边），或 `index: true` 自动标 0、1、2…；`cursors`: 同 `log`，但 `at` 是格子（AT）；`count: false` 不显示空闲数（格子里写的是值而不是归属时写上它） | 330 × 90–120；要写值的，每格 ≥ 26 宽、≥ 24 高 |
 | `counter` | 一个会跳的数：引用计数、余额、版本号 | `value`: 初始的数（默认 0）；`unit`: 跟在数后面的单位 | 190 × 104 |
 | `tree` | 一棵树，画成树：节点自动排版，父子连线。节点可以随步骤新增、改写、换父节点（分裂）、删除 | `nodes: [{"id", "label", "parent"?, "note"?, "tag"?, "color"?}]` 开场时就有的节点（空树写 `[]`）。`label` 节点上的字（≤ 14 字）；`note` 下面一行小字；`tag` 左上角的小标签（计数、状态，如 `ref 1`）；`color` 整个节点上色 | 300–360 × 260–320（同一层最多 4 个节点、最多 4 层） |
@@ -91,6 +91,9 @@
 | `skiplist` | 跳表：左边满高的头塔，右边 NIL，中间每个节点一座塔，最底下写 `key`；每一层用箭头把相邻的塔连起来 | `levels`: 最高几层；`nodes: [{"id": "a", "key": 3, "h": 1, "label"?}]`，`key` 是数，从小到大、不重复；`h` 是塔有几层（1…`levels`）；有 `label` 就写 `label` | (100 + 64 × 节点数) × (80 + 30 × 层数)，如 600 × 214 |
 | `heap` | 堆（优先队列）：上面一棵树，下面一排带下标的数组，同一个元素两处同色 | `kind`: `min`（默认）/ `max`；`items: [{"id": "t1", "key": 5, "label"?}]` 按数组顺序，必须已经是堆；最多 15 个 | ≤ 7 个 300 × 290；更多 420 × 300 |
 | `hashtable` | 哈希表的**内部**：左边一列带下标的桶。拉链：桶右边挂着链；开放寻址：每格里是键和值，旁边小字写它的本位。右上角显示几项 / 几个桶 | `buckets`: 几个桶；`scheme`: `chain`（拉链，默认）/ `probe`（开放寻址，线性探测）；`entries: [{"key": "k1", "value": "→ n1", "hash": 5}]` 开场的项（可省）。`hash` 由你给，落到哪个桶是 `hash % buckets` | 330 × (80 + 26 × 最多时的桶数)；一条链上每多一项加 100 宽 |
+| `ring` | 首尾相接的一圈格子，0 号在最上面，顺时针数。环形缓冲：格子里写值，外侧标着读、写位置，中间写"几 / 几格"和空 / 满。时间轮、一致性哈希：东西挂在外侧，游标是圆心出来的一根指针 | `slots`: 几格（≥ 24 时画成刻度，只标有东西的位置）；`full`: 满了再写时 `error`（报错，默认）/ `overwrite`（盖掉最早的）；`cursors`: 同 `log`，`at` 是位置，没有 `side` | 环形缓冲 270 × 310；外侧挂东西的 320 × 300 |
+| `record` | 一样东西按字段切开的一条横带：每段写字段名、值和大小，分界处写偏移，右上角写总大小。宽度按大小成比例，太小的有最小宽度，特别大的中间折断 | `fields: [{"id", "label", "size", "fields"?}]`，偏移由工具累加；`fields` 可以再嵌套一层，里面的 `size` 之和必须等于外层；字段 `id` 不能带点；`unit`: 单位（默认"字节"）；`cursors`: 同 `log`，`at` 是偏移 | 540 × 125；有上方的游标加 28；要 `zoom` 的再加 89（带一个游标、能展开的是 540 × 240） |
+| `callstack` | 调用栈：一帧一个扁框，往上长，左边函数名，右边局部变量；最上面那帧加粗，它在跑。放不下时最底下的缩成"…+n 帧" | `frames: [{"id", "fn", "vars"?}]` 开场就在栈上的，第一个在最底下（可省） | 340 × (56 + 34 × 帧数)，放 5 帧给 250 |
 | `group` | 包住几个实体的虚线框：线程池、进程边界 | | 比里面的实体每边多 20，上边多 30 |
 
 `queue` / `stack` / `array` / `capacity` / `channel` / `timeline` 的标题画在框的**上方**（占 ~34 高），`sub` 和 `vars` 画在框的**下方**——排位置时把这两条空间留出来。`thread` 的 `vars` 也在框下方。
@@ -100,10 +103,10 @@
 所以标题写短，别让指针落到标题正下方的那几格。
 
 **位置**。`AT` 是 `array` 里的一格：平铺下标（整数，行优先），或 `[行, 列]`。`REF` 是画面上任何一个位置：
-`[array, AT]`、`[map, 行id]`、`[tree, 节点id]`、`[list, 节点id]`、`[skiplist, 节点id]`、`[heap, 元素id]`、`[hashtable, 键]`，或 `[任意实体]`（指整个实体）。
+`[array, AT]`、`[map, 行id]`、`[tree, 节点id]`、`[list, 节点id]`、`[skiplist, 节点id]`、`[heap, 元素id]`、`[hashtable, 键]`、`[log, 记录id]`、`[record, 字段id]`（展开着的那个字段里面的写 `"data.k"`）、`[callstack, 帧id]`，或 `[任意实体]`（指整个实体）。
 `COL` 是 `timeline` 的一栏，从 1 数：`2` 是第 2 栏整栏；写了 `split` 时 `[2, 1]` 是第 2 栏的第 1 份、`[2, 2]` 是第 2 份。
 
-Item 可以放在 `thread` `external`（槽里）、`queue`、`stack`、`map`（要写行：`["purg", "w"]`）、`tree`（要写节点：`["tree", "n2"]`，贴在节点右上角——表示"谁正指着 / 锁着这个节点"）、`list`（同样写节点：`["lru", "n2"]`）、`channel`（只能用 `send` 进、`recv` 出；`spawn` 可以摆开场就在缓冲里的）里；不能放在 `log` `array` `capacity` `counter` `group` `lock` `bell` `timer` `timeline` `gate` `version` `skiplist` `heap` `hashtable` 里（要让 `array` 的一格属于某个 Item，用 `put` 的 `who` 或 `alloc`）。
+Item 可以放在 `thread` `external`（槽里）、`queue`、`stack`、`map`（要写行：`["purg", "w"]`）、`tree`（要写节点：`["tree", "n2"]`，贴在节点右上角——表示"谁正指着 / 锁着这个节点"）、`list`（同样写节点：`["lru", "n2"]`）、`channel`（只能用 `send` 进、`recv` 出；`spawn` 可以摆开场就在缓冲里的）里；不能放在 `log` `array` `capacity` `counter` `group` `lock` `bell` `timer` `timeline` `gate` `version` `skiplist` `heap` `hashtable` `ring` `record` `callstack` 里（要让 `array` 的一格属于某个 Item，用 `put` 的 `who` 或 `alloc`）。
 
 ### 等待和同步
 
@@ -136,6 +139,18 @@ Item 可以放在 `thread` `external`（槽里）、`queue`、`stack`、`map`（
 - 还有指针（`point`）指着、或者还有 Item 贴着的节点不能拿掉：先 `"off": true` / 先把 Item 挪走。
 - 几样东西拼起来：LRU 缓存 = `hashtable` + `list`，每一项用 `point` 从 `[hashtable, 键]` 指到 `[list, 节点id]`；命中 = `find` + `tofront`，淘汰 = 拿掉尾巴那个，两边都 `remove`。把 `list` 放在 `hashtable` 右边、略高一点，箭头就从下面进到节点，不压标题。
 
+### 环、日志、记录和调用栈
+
+**写到哪一格、落在哪个偏移、在哪里切开、哪一帧在跑由规矩算出来，场景里不写。** 只写"追加一条 43 字节的"。`who` 的约定同"等待和同步"一节：是 Item 就按它的颜色，是 `thread` / `external` 就把名字写在值下面。
+
+- 环形缓冲：写在写位置，取走读位置上那个（最早的），两个位置都是到头绕回 0。读、写位置重合时可能是空也可能是满，看中间写的几 / 几格。满了再 `enq`：`error` 报错；`overwrite` 盖掉最早的那个，**读位置也往前一格**。文字里说了取出来的是谁就写上 `expect`。
+- 环上挂东西：`find` 从 `from` 出发顺时针走，第一个 `node` 就是结果（`from` 自己有就是它），`key` 不算。走过的弧留在画面上，直到这个实体的下一次 `enq` / `deq` / `place` / `unplace` / `find`，或 `"off": true`。游标永远顺时针转过去：从 6 到 1 经过 7 和 0。
+- 日志：偏移接在末尾。`split` 先用掉这一块剩下的，余下的接着写进下一块（可以跨几块），几段同色，中间有一个"接着的"记号；`pad` 把剩下的填掉（斜线），从下一块开头写起，比一整块还大的放不下，报错。块从偏移 0 数起。切开的每一段不另加头：真实实现里有，文字里说明。
+- 有 `append` 的日志，游标不能越过末尾，也不能回到已经丢掉的地方。`truncate` 只能停在某条记录的开头或末尾，还有游标指在前面时不能丢。
+- 记录：每个字段的大小之和 = 它 `append` 进日志时的 `size`，自己保证对得上。里面的字段有值而外层没写时，外层显示里面几个值。
+- 调用栈：只有最上面那一帧在跑，所以 `local` 不写是哪一帧。`throw` 从上往下一帧帧弹，直到 `catch` 那一帧；不写 `catch` 就全弹掉，标红"没人接"，直到这个栈的下一个操作。
+- 还有指针指着的记录、帧、展开的字段不能拿掉（`truncate`、`return` / `throw`、收起）：先 `"off": true`。
+
 ### 连线
 
 `a` / `b`：`[实体, 边, 位置]`，边是 `l r t b`，位置 0–1（默认 0.5）。`kind`：`call` 调用 · `queue` 入队 / 出队 · `ret` 回程（虚线）· `cb` 回调（点线）· `ipc` 跨进程 · `data` 数据。`label` ≤ 12 字；`lt` 标签在线上的位置（0–1）；`bend` 弯曲程度（默认 0.4）；`hidden: true` 初始不显示。
@@ -154,8 +169,8 @@ Item 可以放在 `thread` `external`（槽里）、`queue`、`stack`、`map`（
 | `{"op":"var","ent":E,"k":"连接","v":"muted"}` | 实体下方的 名: 值（数字会滚动过去） |
 | `{"op":"put","ent":E,"at":AT,"v":"18","who":T}` | 往 `array` 的一格写一个值（短文本或数字），那一格闪一下；`who` 可省，给了就按它的颜色着色（不算占用，不影响空闲数） |
 | `{"op":"clear","ent":E,"at":AT}` | 清掉一格的值（归属不动） |
-| `{"op":"cursor","ent":E,"id":"hw","at":1005}` | 游标滑到新位置：`log` 上是值，`array` 上是 AT |
-| `{"op":"span","ent":E,"id":"pre","from":0,"to":7,"color":"c2","label":"借来的"}` | 把一段（含两端）框起来，标签在下面。`array` 上是一行里的第几格，二维加 `"row": r`；`log` 上是轴上的值。同一个 `id` 再发就是改它，只写要改的字段；`"off": true` 去掉 |
+| `{"op":"cursor","ent":E,"id":"hw","at":1005}` | 游标滑到新位置：`log` 上是值，`array` 上是 AT，`ring` 上是位置（顺时针转过去），`record` 上是偏移（0 到总大小） |
+| `{"op":"span","ent":E,"id":"pre","from":0,"to":7,"color":"c2","label":"借来的"}` | 把一段（含两端）框起来，标签在下面。`array` 上是一行里的第几格，二维加 `"row": r`；`log` 上是轴上的值，`record` 上是偏移。同一个 `id` 再发就是改它，只写要改的字段；`"off": true` 去掉 |
 | `{"op":"point","id":"p1","from":REF,"to":REF,"color":"c3","label":"…"}` | 一根带箭头的弯线，从一个位置指向另一个。同一个 `id` 再发就是改指向，只写要改的字段；`"off": true` 去掉。两端有一个不在 `focus` 里就变淡 |
 | `{"op":"lookup","path":[REF, REF, REF],"color":"c1"}` | 一个亮点沿路径一站一站走，每站闪一下；两站之间已经有同向的指针就沿着它走。走完不留痕迹 |
 | `{"op":"count","ent":E,"by":1}` / `{"op":"count","ent":E,"set":3}` | `counter` 加减 / 直接改成 |
@@ -192,6 +207,17 @@ Item 可以放在 `thread` `external`（槽里）、`queue`、`stack`、`map`（
 | `{"op":"remove","ent":E,"id":"n2"}` | `list` `skiplist` `heap` 拿掉一个；`hashtable` 写 `"key":"k9"` 而不是 `id` |
 | `{"op":"tofront","ent":L,"id":"n3"}` | `list`：挪到头（LRU 的“碰一下”）；已经在头就只闪一下 |
 | `{"op":"find","ent":S,"key":7,"expect":true}` / `{"op":"find","ent":T,"key":"k9","hash":13}` | 在 `skiplist` / `hashtable` 里找，路径由工具算并留在画面上；`expect` 可省。`{"op":"find","ent":E,"off":true}` 清掉路径 |
+| `{"op":"find","ent":R,"from":11,"expect":"n2"}` | `ring`：从位置 11 顺时针找第一个 `node`；`expect` 可省。一个 `node` 都没有报 ERROR；`"off":true` 同上 |
+| `{"op":"enq","ent":R,"v":"m1","who":X}` / `{"op":"deq","ent":R,"expect":"m1"}` | `ring`：写进写位置 / 取走最早的一个；`who`、`expect` 可省 |
+| `{"op":"place","ent":R,"id":"n1","at":5,"label":"节点 A","kind":"node"}` / `{"op":"unplace","ent":R,"id":"n1"}` | `ring`：在位置 5 外侧挂一个牌子，`kind` 是 `node` 或 `key`（默认）；同一个位置可以挂几个 / 拿掉 |
+| `{"op":"append","ent":L,"id":"r5","size":35,"label":"put k=v","who":X}` | `log`：接在末尾写一条，偏移和怎么切由工具算；`label`（省了写 `id`）、`who` 可省 |
+| `{"op":"truncate","ent":L,"to":70}` | `log`：把偏移 70 之前的丢掉 |
+| `{"op":"write","ent":R,"field":"len","v":"35"}` | `record`：把值填进一个字段，`"v": ""` 清掉；里层的字段写 `"field":"data.k"` |
+| `{"op":"zoom","ent":R,"field":"data"}` / `{"op":"zoom","ent":R,"off":true}` | `record`：在下面展开一个字段的里层（一次一个）/ 收起 |
+| `{"op":"call","ent":C,"id":"f2","fn":"append(rec)","vars":{"size":35}}` | `callstack`：压一帧，`vars` 可省 |
+| `{"op":"return","ent":C,"v":"ok","into":"n"}` | `callstack`：弹掉最上面一帧。`v`（返回值，落到下面那一帧）、`into`（存进下面那一帧的哪个变量）可省 |
+| `{"op":"local","ent":C,"k":"written","v":35}` | `callstack`：改（或新加）最上面那一帧的一个局部变量 |
+| `{"op":"throw","ent":C,"v":"IOError","catch":"f1"}` | `callstack`：一帧帧弹到 `f1` 接住（不能是最上面那帧）；不写 `catch` = 没人接 |
 | `{"op":"push","ent":H,"id":"t9","key":2,"label":"…"}` / `{"op":"pop","ent":H,"expect":"t9"}` | `heap`：放进去（上浮）/ 堆顶出去（末尾的补上，下沉）；`expect` 可省，是你说出去的那个 |
 | `{"op":"rekey","ent":H,"id":"t3","key":1}` | `heap`：改一个元素的 `key`，按需要上浮或下沉 |
 | `{"op":"rehash","ent":T,"buckets":8}` | `hashtable`：换成更多的桶，每一项重新落位 |
@@ -217,20 +243,21 @@ Item 可以放在 `thread` `external`（槽里）、`queue`、`stack`、`map`（
 | `queue` | `queue` 实体；按大小出队的（优先队列、谁先过期、谁先跑）用 `heap` | 字段图标 `queue` |
 | `stack` | `stack` 实体 | 字段图标 `stack` |
 | `map` | `map` 实体，一行一个 key；要讲它内部怎么分桶、冲突、扩容时用 `hashtable`；有序的、按层跳着找的用 `skiplist` | 字段图标 `map` |
-| `pool` `ring` | `array` 实体；`alloc` / `free`；`ring` 的读写位置用 `cursor` | 字段图标 `pool` / `ring` |
+| `pool` | `array` 实体；`alloc` / `free` | 字段图标 `pool` |
+| `ring` | `ring` 实体。环形缓冲用 `enq` / `deq`，满了怎样写 `full`；时间轮：任务用 `place`，"现在"是一个 `cursor`；一致性哈希：节点和键用 `place`，归谁用 `find` | 字段图标 `ring` |
 | `counter` | `counter` 实体，`count`；几个数之间挪账用 `transfer`；是一条会被吃掉的预算用 `capacity`。顺带一提的数放在实体的 `vars` 里 | 字段图标 `scalar` |
-| `log` | `log` 实体，游标用 `cursor`，一段范围用 `span` | 字段图标 `array` |
+| `log` | `log` 实体，写一条用 `append`，回收用 `truncate`，读到 / 刷到哪用 `cursor`，一段范围用 `span`。要讲一条记录、一个文件头或协议头里面有什么，用 `record`：`write` 填字段，`zoom` 展开正文 | 字段图标 `array` |
 | `thread` `coroutine` | `thread` 实体；挂起 = 在 `lock` / `bell` / `channel` 上等，或 `await` 一个 Future（状态自动变）；等的东西不在画面上才手写 `state: blocked` + `on` | `loop` 或 `statemachine` |
 | `loop` | 执行它的那个 `thread` 实体；要看先后、看哪一圈和哪一圈错开，用 `timeline`：一栏一圈，一条道一个执行者，一圈里的几站用 `split`。不比先后的，走到哪一站写在 `vars` 里 | `loop` |
 | `pipeline` `dispatch` `statemachine` | 执行它的那个 `thread` 实体；走到哪一站写在 `vars` 里。`pipeline` 要看几件活同时在不同的站上，用 `timeline`：一条道一站 | 同名的 primitive |
-| `call` | `pulse` + `back` | 边 |
+| `call` | 一个执行者调另一个：`pulse` + `back`。一层层调进去、递归、异常往外传：`callstack` 实体，`call` / `return` / `throw` | 边 |
 | `enqueue` | 两次 `move`：放进队列，另一个执行者取走 | 边连到字段 |
 | `callback` | 挂在 Future 上的用 `then`；单独存起来、由另一个执行者调用的用 `closure` 类 Item + 先隐藏的 `cb` 连线 | 虚线边 |
 | `refcount` | `counter` 实体，`count` 加减；计数的是树节点时用节点的 `tag`；数的是“谁还看着这个旧版本”时用 `version` 的 `pin` / `unpin`（归零才能 `drop`） | 字段图标 `scalar` |
 | `lock` | `lock` 实体，放在被保护的东西旁边，用一根 `data` 连线连过去；`acquire` / `release`。锁的是树的一个节点时用节点的 `tag` | 字段图标 `lock` |
 | `evict` | `unnode`（树）/ `gone`（Item）+ `free`（把格子还回 `array`）/ `drop`（丢掉没人看的旧版本）；LRU = `hashtable` + `list`，拿掉尾巴那个；按时间过期用 `heap`，`pop` 出最早到点的 | `flow` |
-| `retry` | 等多久再试用 `timer`（`arm` → `fire`），第几次用 `counter` 或 `vars`，重发用 `send` / `move` 再走一遍；要看每次隔多久、哪次丢了，用 `timeline` 的 `msg`（`lost`）。比较再换失败后重来 = 两次 `cas` | 没有固定画法 |
-| `switch` | “够不够 / 是不是才放行”用 `gate`；其余的分支没有固定画法 | 没有固定画法 |
+| `retry` | 出错后在哪一层接住再来用 `callstack` 的 `throw` + `catch`；等多久再试用 `timer`（`arm` → `fire`），第几次用 `counter` 或 `vars`，重发用 `send` / `move` 再走一遍；要看每次隔多久、哪次丢了，用 `timeline` 的 `msg`（`lost`）。比较再换失败后重来 = 两次 `cas` | 没有固定画法 |
+| `switch` | “够不够 / 是不是才放行”用 `gate`。上下文切换：两个 `callstack`（各是一个任务的栈）+ 一个 `record`（保存的寄存器）——换出 = 用 `write` 把现场存进 `record`，换入 = 从那里读回来；谁在跑由两个 `thread` 的 `state` 说，或用 `version` 的 `swap` 换“当前”。`callstack` 自己不知道它的任务有没有被换下，换下的那个最上面一帧仍然加粗，靠 `focus` 和文字分清。其余的分支没有固定画法 | 没有固定画法 |
 | `linked` | `list` 实体；`insert` / `remove` / `tofront`；别处指着它的某个节点用 `point` | 没有固定画法 |
 | `other` | 没有固定画法（`other` 里属于“另建一份再换指针”的——写时复制、快照发布、冻结——用 `version`；数票过半的用 `gate` 的 `votes`） | 没有固定画法 |
 
@@ -241,7 +268,7 @@ python3 build_zoom.py zoom.json --repo <仓库根> --out zoom.html   # scene.jso
 node zoom_shot.js zoom.html shots/                                # s-step-N.png：每一步结束时的画面，逐张看
 ```
 
-`build_zoom.py` 会重放整个场景：未知的实体 / 连线 / Item、还没 spawn 就用的 Item、不存在的格子 / 行 / 节点 / 游标、从栈的中间拿、不够减的 `transfer`、没拿着锁就放、睡着的线程又做事、Future 有值之后再给值、往关上的通道里发、没上弦就触发、时间线上的块重叠或消息倒流、关卡的数和 `expect` 不符、改已经发布的版本、丢还有人看的版本、`cas` 的结果和 `ok` 不符、`find` / `pop` 的结果和 `expect` 不符、开场就不是堆、跳表没按 `key` 排好、同一个键两次的 `hash` 不同、拿掉还有指针指着的节点、节点或桶多到画不下、实体重叠、`at` 指向不存在的卡或行，都报 ERROR。
+`build_zoom.py` 会重放整个场景：未知的实体 / 连线 / Item、还没 spawn 就用的 Item、不存在的格子 / 行 / 节点 / 游标、从栈的中间拿、不够减的 `transfer`、没拿着锁就放、睡着的线程又做事、Future 有值之后再给值、往关上的通道里发、没上弦就触发、时间线上的块重叠或消息倒流、关卡的数和 `expect` 不符、改已经发布的版本、丢还有人看的版本、`cas` 的结果和 `ok` 不符、`find` / `pop` 的结果和 `expect` 不符、开场就不是堆、跳表没按 `key` 排好、同一个键两次的 `hash` 不同、拿掉还有指针指着的节点、节点、桶或环上的牌子多到画不下、往满的环里写、从空的环里取、记录写出 `range`、游标越过日志末尾、`truncate` 停在一条记录中间、字段大小加起来对不上、写进没有的字段、空栈上 `return` / `local` / `throw`、`catch` 不在栈上、实体重叠、`at` 指向不存在的卡或行，都报 ERROR。
 
 看截图时查：Item 是不是停在该停的地方；连线和标签有没有压在实体上或互相重叠（调 `a` / `b` 的边和位置、`lt`、实体间距）；`vars` 有没有和下方的实体撞上；每一步点亮的实体是不是就是文字在讲的那几个；线程状态和文字是否一致（文字说"阻塞在队列上"，徽标就得是 blocked）。
 

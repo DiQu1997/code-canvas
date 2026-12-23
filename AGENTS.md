@@ -53,7 +53,9 @@ python3 tests/toolbox_time_test.py                      # 104 PASS（时间线 /
 node tests/toolbox_time.mjs                             # 40 PASS（时间线 / 关卡 / 版本在页面上：块和箭头的位置、“现在”线、灯和栏杆、当前 / 在建 / 旧的版本；往回跳画面回到那一步；手机）
 python3 tests/toolbox_links_test.py                     # 159 PASS（链表 / 跳表 / 堆 / 哈希表的校验契约：堆的上浮下沉和相等挑左、跳表查找的路径、哈希落桶 / 拉链 / 探测绕回 / 墓碑 / 扩容后的位置、链表的三种插法）
 node tests/toolbox_links.mjs                            # 52 PASS（链表 / 跳表 / 堆 / 哈希表在页面上：节点顺序、塔高和查找路径、树和数组两处一致、各桶里的键、指到链表节点的指针；往回跳；手机）
-node tests/toolbox_parity.mjs                           # 15 PASS（对拍：所有带规矩的工具，固定种子的随机操作串，渲染器的重放和校验器的重放逐步比状态，一处不同就失败）
+python3 tests/toolbox_bytes_test.py                     # 174 PASS（环 / 日志 / 记录布局 / 调用栈的校验契约：环形缓冲绕回、满和空、覆盖时读位置跟着走、顺时针找节点；日志的偏移、跨块切段、填充、回收；记录的偏移累加和嵌套；只有最上面一帧能改、出错弹到接住的那一帧）
+node tests/toolbox_bytes.mjs                            # 52 PASS（环 / 日志 / 记录布局 / 调用栈在页面上：各格的值和读写标记、被切开的记录是两段、字段里的值和展开的里层、帧数和局部变量；往回跳；手机）
+node tests/toolbox_parity.mjs                           # 23 PASS（对拍：所有带规矩的工具，固定种子的随机操作串，渲染器的重放和校验器的重放逐步比状态，一处不同就失败）
 ```
 
 ## 工具链（code-canvas/）
