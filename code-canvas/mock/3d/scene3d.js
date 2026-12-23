@@ -56,7 +56,9 @@ const box = S.entities.reduce((b, e) => [Math.min(b[0], e.x), Math.min(b[1], e.y
 const world = {
   x: (box[0] + box[2]) / 2 / U, z: (box[1] + box[3]) / 2 / U,
   who: (id) => (ITEMS[id] ? SV.col(ITEMS[id].color) : SV.C.faint),
-  name: (id) => (ITEMS[id] ? ITEMS[id].label || id : id === 'other' ? '别的' : id),
+  name: (id) => (ITEMS[id] ? ITEMS[id].label || id : ENT[id] ? ENT[id].title : id === 'other' ? '别的' : id), // 和 2D 的 nameOf 一样：Item 印标签，实体印标题
+  isItem: (id) => !!ITEMS[id],
+  states, // 整个场景每一拍的状态：要全程用同一把尺的视图（柱子的高度）在 make 里看得到
   ops: [...(S.setup || []), ...S.steps.flatMap((s) => (s.beats || []).flat())],
 };
 const entG = new THREE.Group(), wireG = new THREE.Group(), itemG = new THREE.Group(), ptrG = new THREE.Group(), fxG = new THREE.Group(), overG = new THREE.Group();
@@ -83,7 +85,12 @@ function head(curve, color, r) { // 箭头：尖正好落在曲线的末端
   m.position.copy(curve.getPoint(1)); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), curve.getTangent(1));
   return m;
 }
-const WIRES = Object.fromEntries((S.wires || []).map((w) => {
+// 通道两头的线不写在场景里，由通道自己带出来（照 2D 的 channelWires）：哪一头朝哪边看两个实体的相对位置
+const chanWires = S.entities.filter((e) => e.type === 'channel').flatMap((e) => [['from', '<', 'l', e.x], ['to', '>', 'r', e.x + e.w]].flatMap(([k, sep, end, px]) => [].concat(e[k] || []).map((id) => {
+  const o = ENT[id], side = px > o.x + o.w + 20 ? 'r' : px < o.x - 20 ? 'l' : o.y + o.h / 2 < e.y ? 'b' : 't', a = [id, side], b = [e.id, end];
+  return { id: e.id + sep + id, a: k === 'from' ? a : b, b: k === 'from' ? b : a, kind: (e.kind || 'chan') === 'chan' ? 'queue' : 'ipc' };
+})));
+const WIRES = Object.fromEntries([...(S.wires || []), ...chanWires].map((w) => {
   const a = anchor(w.a), b = anchor(w.b), d = Math.max(0.75, a.distanceTo(b) * (w.bend || 0.4)), out = (p, s) => p.clone().add(new THREE.Vector3(DIR[s][0] * d, 0, DIR[s][1] * d));
   const curve = new THREE.CubicBezierCurve3(a, out(a, w.a[1]), out(b, w.b[1]), b), [c, dash, gap] = KIND[w.kind] || KIND.call, color = SV.col(c), g = new THREE.Group(), len = curve.getLength();
   if (!dash) g.add(tube(curve, 0.055, color));
@@ -143,11 +150,13 @@ function showItems(st, o) {
   for (const id in have) if (!seen.has(id)) { const g = have[id]; g.userData.leaving = true; SV.leave(K, g, o.play); }
 }
 
-// 指针：从格子上方拱起来、落到另一格上方的一道弧。拱多高：先按距离，再抬到越过中间所有的实体
-function arc(a, b, ids) {
+// 指针：从格子上方拱起来、落到另一格上方的一道弧。拱多高：同一个实体里的，按距离拱高（中间隔着的格子要让出来）；
+// 跨实体的，只拱一点，再抬到越过中间所有的实体——拱得太高，几根一起会扫过目标的标题。
+// side === 'front'（视图的 spot 第四个数说的）：目标是一排东西、前面有过道，就贴着过道绕到它前沿再进去，不从它左右邻居的字上面划过
+function arc(a, b, ids, side) {
   const d = b.clone().sub(a);
-  let lift = 0.7 + 0.3 * d.length();
-  const make = () => new THREE.CubicBezierCurve3(a, a.clone().addScaledVector(d, 0.3).setY(a.y + lift), b.clone().addScaledVector(d, -0.3).setY(b.y + lift), b);
+  let lift = ids[0] === ids[1] ? 0.7 + 0.3 * d.length() : 0.6 + 0.1 * d.length();
+  const make = () => new THREE.CubicBezierCurve3(a, a.clone().addScaledVector(d, 0.3).setY(a.y + lift), side === 'front' ? new THREE.Vector3(b.x, b.y + 0.15, b.z + Math.max(1, 0.2 * d.length())) : b.clone().addScaledVector(d, -0.3).setY(b.y + lift), b);
   const hits = (c) => c.getPoints(30).some((p) => S.entities.some((e) => {
     const v = V[e.id];
     return e.type !== 'group' && !ids.includes(e.id) && Math.abs(p.x - v.group.position.x) < v.W / 2 + 0.2 && Math.abs(p.z - v.group.position.z) < v.D / 2 + 0.2 && p.y < v.h + 0.9;
@@ -158,9 +167,10 @@ function arc(a, b, ids) {
 }
 const refSpot = ([id, at], other) => { const v = V[id], w = V[other[0]]; return toWorld(v, v.kit.spot(v, at, (w.kit.spot(w, other[1], 0)[2] + w.group.position.z) - v.group.position.z)); };
 const ends = (p) => [refSpot(p.from, p.to), refSpot(p.to, p.from)];
+const sideOf = ([id, at]) => V[id].kit.spot(V[id], at, 0)[3];
 function drawPtr(g, a, b, part = 1, landed = part === 1) {
   for (const ch of [...g.children]) if (ch !== g.userData.label) SV.drop(K, ch);
-  const p = g.userData.p, c = SV.col(p.color), curve = arc(a, b, [p.from[0], p.to[0]]);
+  const p = g.userData.p, c = SV.col(p.color), curve = arc(a, b, [p.from[0], p.to[0]], sideOf(p.to));
   Object.assign(g.userData, { a, b, curve });
   const shown = part < 1 ? new Part(curve, 0, Math.max(0.01, part)) : curve;
   g.add(tube(shown, 0.06, c), head(shown, c, 0.2), K.at(K.solid(new THREE.SphereGeometry(0.1, 16, 12), c, { edges: false }), a.x, a.y, a.z));
@@ -224,7 +234,7 @@ function effects(st, beat) {
       for (let i = 1; i < o.path.length; i++) {
         const [p, q] = [o.path[i - 1], o.path[i]];
         const drawn = ptrG.children.find((g) => !g.userData.leaving && same(g.userData.p.from, p) && same(g.userData.p.to, q)); // 已经有指针就沿着它走
-        const curve = drawn ? drawn.userData.curve : arc(...ends({ from: p, to: q }), [p[0], q[0]]), last = i === o.path.length - 1;
+        const curve = drawn ? drawn.userData.curve : arc(...ends({ from: p, to: q }), [p[0], q[0]], sideOf(q)), last = i === o.path.length - 1;
         play(HOP - 250, (k) => { m.userData.fade = 1; m.position.copy(curve.getPoint(k)); if (last && k === 1) SV.drop(K, m); }, 250 + (i - 1) * HOP);
         glow(q[0], q[1], c, i * HOP);
       }
@@ -262,11 +272,16 @@ function tone(obj, dim, fade = 1) {
   const f = fade * (obj.userData.fade ?? 1), m = obj.material;
   if (m) {
     const was = m.userData.was ??= { color: m.color.clone(), opacity: m.opacity, transparent: m.transparent };
+    if (was.put) { // 两帧之间有人重新上了色、改了透明度（K.paint、动画）：那才是它现在"原来的样子"，不能拿第一次见到的盖回去
+      if (!m.color.equals(was.put.color)) was.color.copy(m.color);
+      if (m.opacity !== was.put.opacity) was.opacity = m.opacity;
+    }
     m.opacity = was.opacity * f * (m.map ? 1 - 0.55 * dim : 1);
     m.color.copy(was.color);
     if (!m.map) m.color.lerp(bg, 0.6 * dim);
     const clearish = was.transparent || f < 1;
     if (m.transparent !== clearish) { m.transparent = clearish; m.needsUpdate = true; }
+    (was.put ??= { color: new THREE.Color() }).color.copy(m.color); was.put.opacity = m.opacity;
   }
   for (const ch of obj.children) tone(ch, dim, f);
 }
@@ -276,13 +291,19 @@ function toneAll() {
   for (const g of itemG.children) tone(g, g.userData.moving || lit(g.userData.ent) ? 0 : 1);
   for (const g of ptrG.children) tone(g, lit(g.userData.p.from[0]) && lit(g.userData.p.to[0]) ? 0 : 1);
   for (const g of fxG.children) tone(g, 0);
+  for (const g of overG.children) tone(g, (g.userData.ends || []).every(lit) ? 0 : 1); // 跨实体的东西：两头（ends）都亮着才亮
 }
 
-// ───────────── 镜头：框住这一步的实体 ─────────────
+// ───────────── 镜头：框住这一步点名的实体，加上这一步里变了的（没点名但在变的也得看得见） ─────────────
+let moved = [];
+const changedIn = (i) => {
+  const a = states[after(i - 1)], b = states[after(i)], sig = (st, id) => JSON.stringify([st.ent[id], idsIn(st, id)]);
+  return S.entities.filter((e) => e.type !== 'group' && sig(a, e.id) !== sig(b, e.id)).map((e) => e.id);
+};
 function frame(animate) {
   const { right, up } = axes(), b = [1e9, 1e9, -1e9, -1e9];
   for (const e of S.entities) {
-    if (focus ? !focus.includes(e.id) : false) continue;
+    if (focus && !focus.includes(e.id) && !moved.includes(e.id)) continue;
     const v = V[e.id], c = v.group.position, n = Object.keys(states[0].ent[e.id].vars).length;
     for (const x of [-v.W / 2 - v.pad.l, v.W / 2 + v.pad.r]) for (const z of [-v.D / 2 - v.pad.back - 0.2, v.D / 2 + v.pad.front + 0.35 + 0.46 * n]) for (const y of [0, v.h + (e.type === 'stack' ? 1.6 : 0.6)]) {
       const p = new THREE.Vector3(c.x + x, y, c.z + z), r = p.dot(right), t = p.dot(up);
@@ -291,7 +312,7 @@ function frame(animate) {
   }
   const mid = right.clone().multiplyScalar((b[0] + b[2]) / 2).addScaledVector(up, (b[1] + b[3]) / 2);
   const from = { ...view }, to = { x: mid.x, y: mid.y, z: mid.z, zoom: 1, half: Math.max(4.2, 1.05 * Math.max((b[3] - b[1]) / 2, (b[2] - b[0]) / 2 * stage.clientHeight / stage.clientWidth)) };
-  if (animate) play(600, (k) => { for (const q in to) view[q] = from[q] + (to[q] - from[q]) * k; }); else Object.assign(view, to);
+  if (animate) play(600, (k) => { for (const q in to) view[q] = k === 1 ? to[q] : from[q] + (to[q] - from[q]) * k; }); else Object.assign(view, to);
 }
 function draw() {
   const w = stage.clientWidth, h = stage.clientHeight, { right, back } = axes(), half = view.half / view.zoom;
@@ -333,6 +354,7 @@ function enter(i, animate) {
   cur = i;
   const s = S.steps[i];
   focus = s && s.focus && s.focus.length ? s.focus : null;
+  moved = s ? changedIn(i) : [];
   $('#tick').textContent = s ? `${i + 1} / ${S.steps.length}${s.tick ? ' · ' + s.tick : ''}` : '开场';
   $('#text').textContent = s ? s.text : S.intro || '';
   $('#value').textContent = (s && s.value) || '';

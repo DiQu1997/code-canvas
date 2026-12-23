@@ -48,7 +48,7 @@ function expected(S, st, step) {
   }
   const ref = ([id, at]) => (at === undefined || !KNOWN.includes(ENT[id].type) ? [id] : [id, P_REFS[ENT[id].type] ? P_REFS[ENT[id].type](ENT[id], at) : ENT[id].type === 'array' ? cell(ENT[id], at) : at]);
   for (const [id, p] of Object.entries(st.ptr)) out.ptr[id] = { from: ref(p.from), to: ref(p.to), label: str(p.label) };
-  for (const w of S.wires || []) out.wires[w.id] = st.wires[w.id];
+  out.wires = { ...st.wires }; // 场景里写的连线，加上通道自己带出来的两头
   const over = PLUG.filter((p) => p.over).map((p) => p.over(S, st));
   if (over.length) out.over = Object.assign({}, ...over);
   return out;

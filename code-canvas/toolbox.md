@@ -39,20 +39,20 @@
 | 工具 | 是什么 | 操作 | 选项 | 2D | 3D |
 |---|---|---|---|---|---|
 | **Array** ● | 一排或一张带下标的格子。格子里放值，或者格子归谁（一池可复用的资源） | `put` `get` `clear`；`alloc` `free`；`grow`（装满了换一块更大的，拷过去）；`flash` | 一维 / 二维；`bits`（位图）；`mask`（盖住不算的格子）；列名（当表用） | 有 | 有 |
-| **Ring** | 首尾相接的一圈格子：环形缓冲、时间轮、哈希环 | `put` `get`，游标走到头**绕回**；`place`（把一个节点 / 键放到环上的某个位置） | `head` `tail` 两个游标；满 / 空怎么判 | 有 | 无 |
+| **Ring** | 首尾相接的一圈格子：环形缓冲、时间轮、哈希环 | `put` `get`，游标走到头**绕回**；`place`（把一个节点 / 键放到环上的某个位置） | `head` `tail` 两个游标；满 / 空怎么判 | 有 | 有 |
 | **Queue** ● | 先进先出 | `push` `shift` | `cap`；`deque`（两头都能进出） | 有 | 有 |
 | **Stack** ● | 后进先出 | `push` `pop` | `cap` | 有 | 有 |
-| **Call stack** | 调用栈：一帧一帧摞着，每帧有自己的局部变量 | `call`（压一帧）`return`（弹一帧）`unwind`（异常一路弹到有人接） | 每帧显示哪几个变量 | 有 | 无 |
-| **Heap** ● | 优先队列。既画成一棵树，也画成一排数组，两个视图对得上 | `push`（上浮）`pop`（下沉） | 小顶 / 大顶 | 有 | 无 |
-| **Linked list** ● | 带 next 的节点链 | `insert` `unlink` `moveToFront` | 单向 / 双向 | 有 | 无 |
-| **Skip list** ● | 多层的有序链表，高层跳着走 | `search`（从最高层往下）`insert`（抛硬币定层数） | 最高几层 | 有 | 无 |
+| **Call stack** | 调用栈：一帧一帧摞着，每帧有自己的局部变量 | `call`（压一帧）`return`（弹一帧）`unwind`（异常一路弹到有人接） | 每帧显示哪几个变量 | 有 | 有 |
+| **Heap** ● | 优先队列。既画成一棵树，也画成一排数组，两个视图对得上 | `push`（上浮）`pop`（下沉） | 小顶 / 大顶 | 有 | 有 |
+| **Linked list** ● | 带 next 的节点链 | `insert` `unlink` `moveToFront` | 单向 / 双向 | 有 | 有 |
+| **Skip list** ● | 多层的有序链表，高层跳着走 | `search`（从最高层往下）`insert`（抛硬币定层数） | 最高几层 | 有 | 有 |
 | **Map** ● | 键 → 值的逻辑表（不关心里面怎么存） | `put` `get` `remove` | `set`（只有键） | 有 | 有 |
-| **Hash table** ● | 哈希表的**内部**：键 → 哈希 → 桶 → 桶里的链或探测 | `hash` `probe` `insert` `rehash`（扩容搬家，可以分批搬） | 拉链 / 开放寻址；负载因子 | 有 | 无 |
+| **Hash table** ● | 哈希表的**内部**：键 → 哈希 → 桶 → 桶里的链或探测 | `hash` `probe` `insert` `rehash`（扩容搬家，可以分批搬） | 拉链 / 开放寻址；负载因子 | 有 | 有 |
 | **Tree** ● | 一棵树，画成树 | `add` `split` `remove` `relabel` `mark` `rotate`（平衡树旋转）`walk`（沿路径走） | 节点里放一个值 / **一排键**（B 树）；边上带标签（字典树 / 前缀树） | 有 | 有 |
-| **Graph** | 节点和有向边，自动排版 | `addNode` `addEdge` `visit` `mark` `order`（拓扑序）`remove` | 有向无环 / 有环；节点里可以放 Record | 有 | 无 |
-| **Log** ● | 只追加的序列，分块；放不下就切段 | `append` `cut` `truncate` | `blockSize` | 有 | 半（轴、游标、区间；记录还没有） |
-| **Record** ● | 一样东西按字段切开，每段带名字和大小。可以嵌套：文件 → 块 → 记录 → 字段 | `fill` `flash` 某一段、`zoom` 进某一段 | 字节数 / 位数；定长 / 变长 | 有 | 无 |
-| **Tensor** ● | 带形状的张量块 | `slice` `pickRow` `split` `add` `matmul` `reshape` | 各维的名字；`heat`（按数值着色） | 有 | 无 |
+| **Graph** | 节点和有向边，自动排版 | `addNode` `addEdge` `visit` `mark` `order`（拓扑序）`remove` | 有向无环 / 有环；节点里可以放 Record | 有 | 有 |
+| **Log** ● | 只追加的序列，分块；放不下就切段 | `append` `cut` `truncate` | `blockSize` | 有 | 有 |
+| **Record** ● | 一样东西按字段切开，每段带名字和大小。可以嵌套：文件 → 块 → 记录 → 字段 | `fill` `flash` 某一段、`zoom` 进某一段 | 字节数 / 位数；定长 / 变长 | 有 | 有 |
+| **Tensor** ● | 带形状的张量块 | `slice` `pickRow` `split` `add` `matmul` `reshape` | 各维的名字；`heat`（按数值着色） | 有 | 有 |
 | **Capacity** ● | 一条会被分段吃掉的预算 | `set` `fits`（放不下的露在外面） | `marks`（高低水位线） | 有 | 有 |
 
 ### 1.3 容器上的位置和关系（6）
@@ -64,17 +64,17 @@
 | **Pointer** ● | 这一格指向那一格 | 任意两个格子 / 节点 | `grow` `retarget` `pulse` | 有 | 有 |
 | **Lookup** ● | 一次多级查表：沿 Pointer 一跳一跳走到底 | 几个 Array / Map / Tree | `lookup(路径)` | 有 | 有 |
 | **Counter** ● | 一个会跳的数；几个数之间挪账（总数不变）叫 Ledger | 任何东西旁边 | `inc` `dec` `transfer` `cas`（比较再换：看到的还是原来的值才改，否则重来） | 有 | 有 |
-| **Version** ● | 旧的不动，另建新的，指针一换 | 任何容器 | `fork` `swap`；`chain`（一串带时间戳的旧版本） | 有 | 无 |
+| **Version** ● | 旧的不动，另建新的，指针一换 | 任何容器 | `fork` `swap`；`chain`（一串带时间戳的旧版本） | 有 | 有 |
 
 ### 1.4 等待和同步（5）
 
 | 工具 | 是什么 | 操作 | 选项 | 2D | 3D |
 |---|---|---|---|---|---|
-| **Lock** ● | 一把锁挂在被保护的东西上：谁拿着、谁排着队等 | `acquire` `release` | `kind`: 互斥 / 读写（多个读者或一个写者）/ 自旋（等的人原地转）；`permits: n`（信号量：能同时进 n 个） | 有 | 无 |
-| **Bell** ● | 一个在等，另一个摇铃叫醒：条件变量、Event、信号 | `wait` `ring`（叫一个 / 全叫醒） | 带不带条件；`count`（数到 0 才放行：Latch / WaitGroup / Barrier） | 有 | 无 |
-| **Future** ● | 一个"以后才有值"的占位：现在是空的，谁都可以先拿着它；有值了，等它的人被叫醒、挂在它上面的回调被调用 | `create` `await`（挂上去等）`resolve` `reject` `then`（挂回调） | Promise / Future / 异步结果句柄 | 有 | 无 |
-| **Channel** ● | 两个执行者之间的通道：满了发的人等，空了收的人等 | `send` `recv` `close` | 无缓冲（必须面对面交）/ 有缓冲 `cap`；`kind`: 进程内 / 跨进程管道 / 网络连接 | 有 | 无 |
-| **Timer** | 一个倒计时：到点触发一件事 | `arm` `fire` `cancel` | 一次 / 周期（心跳）；超时；租约到期 | 有 | 无 |
+| **Lock** ● | 一把锁挂在被保护的东西上：谁拿着、谁排着队等 | `acquire` `release` | `kind`: 互斥 / 读写（多个读者或一个写者）/ 自旋（等的人原地转）；`permits: n`（信号量：能同时进 n 个） | 有 | 有 |
+| **Bell** ● | 一个在等，另一个摇铃叫醒：条件变量、Event、信号 | `wait` `ring`（叫一个 / 全叫醒） | 带不带条件；`count`（数到 0 才放行：Latch / WaitGroup / Barrier） | 有 | 有 |
+| **Future** ● | 一个"以后才有值"的占位：现在是空的，谁都可以先拿着它；有值了，等它的人被叫醒、挂在它上面的回调被调用 | `create` `await`（挂上去等）`resolve` `reject` `then`（挂回调） | Promise / Future / 异步结果句柄 | 有 | 有 |
+| **Channel** ● | 两个执行者之间的通道：满了发的人等，空了收的人等 | `send` `recv` `close` | 无缓冲（必须面对面交）/ 有缓冲 `cap`；`kind`: 进程内 / 跨进程管道 / 网络连接 | 有 | 有 |
+| **Timer** | 一个倒计时：到点触发一件事 | `arm` `fire` `cancel` | 一次 / 周期（心跳）；超时；租约到期 | 有 | 有 |
 
 ### 1.5 控制和时间（8）
 
@@ -84,10 +84,10 @@
 | **Pipeline** ● | 一串有先后的阶段 | `advance` | `onion`（进去一层层、出来反着一层层：中间件、装饰器） | 半 | 无 |
 | **Dispatch** ● | 按条件分到几条支路 | `choose` | 按类型 / 按哈希 / 查表（虚函数表、路由表） | 半 | 无 |
 | **State** ● | 一排状态，亮着的是当前状态，转换带触发条件 | `go` | — | 半 | 无 |
-| **Gate** ● | 两个数放上去比，亮通过 / 不通过；可以串成一排关卡 | `check` | `votes`（数票，过半才过：法定人数） | 有 | 无 |
-| **Timeline** ● | 几条道 × 时间：谁在什么时候做了什么 | `fill` 某道某栏、`now`、`send`（从一条道到另一条道的一根箭头 = 时序图） | 按轮分栏 / 按时间连续；箭头可以丢、可以超时 | 有 | 无 |
-| **Buckets** ● | 一把刻度尺，数值落到某一档 | `drop(值)` | 往上凑到最近一档 / 按大小分级（内存分配的大小等级） | 有 | 无 |
-| **Distribution** ● | 一排高低不同的柱子（概率、分数、权重），从里面挑一个 | `set` `pick`（取最高 / 按概率抽）`scale`（除温度）`cut`（只留前几个） | — | 有 | 无 |
+| **Gate** ● | 两个数放上去比，亮通过 / 不通过；可以串成一排关卡 | `check` | `votes`（数票，过半才过：法定人数） | 有 | 有 |
+| **Timeline** ● | 几条道 × 时间：谁在什么时候做了什么 | `fill` 某道某栏、`now`、`send`（从一条道到另一条道的一根箭头 = 时序图） | 按轮分栏 / 按时间连续；箭头可以丢、可以超时 | 有 | 有 |
+| **Buckets** ● | 一把刻度尺，数值落到某一档 | `drop(值)` | 往上凑到最近一档 / 按大小分级（内存分配的大小等级） | 有 | 有 |
+| **Distribution** ● | 一排高低不同的柱子（概率、分数、权重），从里面挑一个 | `set` `pick`（取最高 / 按概率抽）`scale`（除温度）`cut`（只留前几个） | — | 有 | 有 |
 
 ### 1.6 会走的东西（1）
 
@@ -361,13 +361,13 @@ Log 上的 `markers` / `mark` 也已并进 `cursors` / `cursor` ✓（第一批�
 
 ## 6. 建议的先后
 
-39 个工具里，现在 2D 和 3D 都已是固定构件的 7 个，两边都完全没有的 14 个，其余 18 个是只有一边有、只有一半或靠凑的。做的顺序按"多少机制要靠它"排：
+39 个工具里，现在（2026-12-23）2D 和 3D 都已是固定构件的 35 个；剩下的 4 个是 Loop、Pipeline、Dispatch、State，两边都只有静态结构图里的画法（第四批）。做的顺序按"多少机制要靠它"排：
 
 1. **统一名字**：改 2D 的场景格式、三个例子和测试。不加新能力。
-2. **第一批（表和关系）——2D 已做完（2026-12-22），示范页 `demo/toolbox.html`，3D 还没跟进**：Array 补全（格子里放值、行列标签）、Cursor（连同把 Log 上的 `markers` / `mark` 改叫 `cursors` / `cursor`）、Span、Pointer 连到格子、Lookup、Counter（含挪账）、Stack。
+2. **第一批（表和关系）——2D 已做完（2026-12-22），示范页 `demo/toolbox.html`；3D 已跟进（`mock/3d-toolbox.html`）**：Array 补全（格子里放值、行列标签）、Cursor（连同把 Log 上的 `markers` / `mark` 改叫 `cursors` / `cursor`）、Span、Pointer 连到格子、Lookup、Counter（含挪账）、Stack。
    目录里约一半的配方要用到这几个。Version 原来排在这一批，挪到第二批：它要拿一个真实的例子（LevelDB 内存表冻结）来定画法，凭空定容易定歪。
-3. **第二批（等待和时间）——2D 已做完（2026-12-22）：上半 Lock、Bell、Future、Channel、Timer，示范页 `demo/toolbox-wait.html`；下半 Timeline、Gate、Version，示范页 `demo/toolbox-time.html`。3D 还没跟进**：Lock、Bell、Future、Channel、Timer、Timeline、Gate、Version。并发、分布式、异步这三大类靠它们。
-4. **第三批（形状特殊的容器）——2D 已全部做完（2026-12-22）：第一段 Linked list、Skip list、Heap、Hash table（`demo/toolbox-links.html`）；第二段 Ring、Log、Record、Call stack（`demo/toolbox-bytes.html`）；第三段 Tensor、Distribution、Buckets、Graph（`demo/toolbox-math.html`）**：Ring、Heap、Linked list、Hash table、Skip list、Graph、Call stack、Record、Log、Tensor、Distribution、Buckets。
+3. **第二批（等待和时间）——2D 已做完（2026-12-22）：上半 Lock、Bell、Future、Channel、Timer，示范页 `demo/toolbox-wait.html`；下半 Timeline、Gate、Version，示范页 `demo/toolbox-time.html`。3D 已跟进（2026-12-23，`mock/3d-toolbox-wait.html`、`mock/3d-toolbox-time.html`）**：Lock、Bell、Future、Channel、Timer、Timeline、Gate、Version。并发、分布式、异步这三大类靠它们。
+4. **第三批（形状特殊的容器）——2D 已全部做完（2026-12-22）：第一段 Linked list、Skip list、Heap、Hash table（`demo/toolbox-links.html`）；第二段 Ring、Log、Record、Call stack（`demo/toolbox-bytes.html`）；第三段 Tensor、Distribution、Buckets、Graph（`demo/toolbox-math.html`）。3D 已跟进（2026-12-23，`mock/3d-toolbox-links.html`、`-bytes.html`、`-math.html`）**：Ring、Heap、Linked list、Hash table、Skip list、Graph、Call stack、Record、Log、Tensor、Distribution、Buckets。
 5. **第四批**：把 Loop / Pipeline / Dispatch / State 从静态图变成能在动画场景里走的；动词 `copy` `fanout` `borrow` `rpc` `compare`。
 6. 每一批都是 2D 先做，3D 跟进；每做完一批，把机制目录里已经"拼得出来"的配方各做一个最小的示范，确认配方是对的。
 

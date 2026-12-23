@@ -555,7 +555,7 @@ const PLACEHOLDER = {
 // ───────────── 对外 ─────────────
 // 造一个实体。world：{ x, z 原点在世界里的位置, who(id) → 颜色, name(id) → 名字, ops 整个场景的操作 }
 export function make(K, e, world) {
-  const T = K.THREE, V = { K, e, W: e.w / U, D: e.h / U, group: new T.Group(), dyn: new T.Group(), h: 0.2, pad: { l: 0, r: 0, back: 0, front: 0 }, who: world.who, name: world.name, ops: world.ops.filter((o) => o.ent === e.id) };
+  const T = K.THREE, V = { K, e, W: e.w / U, D: e.h / U, group: new T.Group(), dyn: new T.Group(), h: 0.2, pad: { l: 0, r: 0, back: 0, front: 0 }, who: world.who, name: world.name, isItem: world.isItem, walk: world.states.map((st) => st.ent[e.id]), ops: world.ops.filter((o) => o.ent === e.id) };
   V.kit = { ...BASE, ...(VIEWS[e.type] || PLACEHOLDER) };
   V.group.position.set((e.x + e.w / 2) / U - world.x, 0, (e.y + e.h / 2) / U - world.z);
   V.group.add(V.dyn);
