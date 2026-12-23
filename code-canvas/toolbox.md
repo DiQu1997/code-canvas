@@ -80,10 +80,10 @@
 
 | 工具 | 是什么 | 操作 | 选项 | 2D | 3D |
 |---|---|---|---|---|---|
-| **Loop** ● | 一圈站点，标记绕着走，走完一圈轮数加一 | `advance`（带 `to`：跳过中间的站，或 `continue` 进下一圈）`break` | `by`：哪个线程在跑它；事件循环（站点之一是"取下一个事件"） | 有 | 无 |
-| **Pipeline** ● | 一串有先后的阶段，不能跳、不能倒着走 | `advance` `turn`（在这一层就地掉头：中间件自己应答了） | `onion`（进去一层层、出来反着一层层：中间件、装饰器）；`exclusive`（一个阶段同时只容一个：流水线停顿） | 有 | 无 |
-| **Dispatch** ● | 按条件分到几条支路，归哪条由工具算 | `choose` | `by`：`match`（按类型，或按值的范围）/ `hash`（哈希值由作者给，落到 `hash % 支路数`）/ `round`（轮转）。查表式的（虚函数表、路由表）不用它，那是 Map + Lookup | 有 | 无 |
-| **State machine** ● | 一排状态，亮着的是当前状态，转换带触发条件；没声明的转换走不了 | `go`（写触发条件，或写去哪） | `final`（终点，到了不能再走） | 有 | 无 |
+| **Loop** ● | 一圈站点，标记绕着走，走完一圈轮数加一 | `advance`（带 `to`：跳过中间的站，或 `continue` 进下一圈）`break` | `by`：哪个线程在跑它；事件循环（站点之一是"取下一个事件"） | 有 | 有 |
+| **Pipeline** ● | 一串有先后的阶段，不能跳、不能倒着走 | `advance` `turn`（在这一层就地掉头：中间件自己应答了） | `onion`（进去一层层、出来反着一层层：中间件、装饰器）；`exclusive`（一个阶段同时只容一个：流水线停顿） | 有 | 有 |
+| **Dispatch** ● | 按条件分到几条支路，归哪条由工具算 | `choose` | `by`：`match`（按类型，或按值的范围）/ `hash`（哈希值由作者给，落到 `hash % 支路数`）/ `round`（轮转）。查表式的（虚函数表、路由表）不用它，那是 Map + Lookup | 有 | 有 |
+| **State machine** ● | 一排状态，亮着的是当前状态，转换带触发条件；没声明的转换走不了 | `go`（写触发条件，或写去哪） | `final`（终点，到了不能再走） | 有 | 有 |
 | **Gate** ● | 两个数放上去比，亮通过 / 不通过；可以串成一排关卡 | `check` | `votes`（数票，过半才过：法定人数） | 有 | 有 |
 | **Timeline** ● | 几条道 × 时间：谁在什么时候做了什么 | `fill` 某道某栏、`now`、`send`（从一条道到另一条道的一根箭头 = 时序图） | 按轮分栏 / 按时间连续；箭头可以丢、可以超时 | 有 | 有 |
 | **Buckets** ● | 一把刻度尺，数值落到某一档 | `drop(值)` | 往上凑到最近一档 / 按大小分级（内存分配的大小等级） | 有 | 有 |
@@ -363,14 +363,14 @@ Log 上的 `markers` / `mark` 也已并进 `cursors` / `cursor` ✓（第一批�
 
 ## 6. 建议的先后
 
-39 个工具，2D 现在（2026-12-23）全部是固定构件；3D 有 35 个，还差 Loop、Pipeline、Dispatch、State machine 这四个的视图。做的顺序按"多少机制要靠它"排：
+39 个工具，现在（2026-12-23）2D 和 3D 全部是固定构件。还没做的是第 2 节的五个动词（第四批下半）。做的顺序按"多少机制要靠它"排：
 
 1. **统一名字**：改 2D 的场景格式、三个例子和测试。不加新能力。
 2. **第一批（表和关系）——2D 已做完（2026-12-22），示范页 `demo/toolbox.html`；3D 已跟进（`mock/3d-toolbox.html`）**：Array 补全（格子里放值、行列标签）、Cursor（连同把 Log 上的 `markers` / `mark` 改叫 `cursors` / `cursor`）、Span、Pointer 连到格子、Lookup、Counter（含挪账）、Stack。
    目录里约一半的配方要用到这几个。Version 原来排在这一批，挪到第二批：它要拿一个真实的例子（LevelDB 内存表冻结）来定画法，凭空定容易定歪。
 3. **第二批（等待和时间）——2D 已做完（2026-12-22）：上半 Lock、Bell、Future、Channel、Timer，示范页 `demo/toolbox-wait.html`；下半 Timeline、Gate、Version，示范页 `demo/toolbox-time.html`。3D 已跟进（2026-12-23，`mock/3d-toolbox-wait.html`、`mock/3d-toolbox-time.html`）**：Lock、Bell、Future、Channel、Timer、Timeline、Gate、Version。并发、分布式、异步这三大类靠它们。
 4. **第三批（形状特殊的容器）——2D 已全部做完（2026-12-22）：第一段 Linked list、Skip list、Heap、Hash table（`demo/toolbox-links.html`）；第二段 Ring、Log、Record、Call stack（`demo/toolbox-bytes.html`）；第三段 Tensor、Distribution、Buckets、Graph（`demo/toolbox-math.html`）。3D 已跟进（2026-12-23，`mock/3d-toolbox-links.html`、`-bytes.html`、`-math.html`）**：Ring、Heap、Linked list、Hash table、Skip list、Graph、Call stack、Record、Log、Tensor、Distribution、Buckets。
-5. **第四批——上半 2D 已做完（2026-12-23），示范页 `demo/toolbox-flow.html`，3D 还没跟进**：把 Loop / Pipeline / Dispatch / State machine 从静态图变成能在动画场景里走的。
+5. **第四批——上半 2D 已做完（2026-12-23），示范页 `demo/toolbox-flow.html`；3D 已跟进（`mock/3d-toolbox-flow.html`）**：把 Loop / Pipeline / Dispatch / State machine 从静态图变成能在动画场景里走的。
    **下半还没做**：动词 `copy` `fanout` `borrow` `rpc` `compare`。
 6. 每一批都是 2D 先做，3D 跟进；每做完一批，把机制目录里已经"拼得出来"的配方各做一个最小的示范，确认配方是对的。
 

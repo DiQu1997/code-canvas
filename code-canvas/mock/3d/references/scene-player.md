@@ -59,13 +59,14 @@ VIEWS.queue = {
 
 ## 现在支持什么
 
-- **实体**（`toolbox.md` 里 2D 有的 35 个工具都有视图）：
+- **实体**（`toolbox.md` 的 39 个工具都有视图）：
   - `scene_views.js`：`thread` `external` `group` `queue` `stack` `array` `map` `counter` `capacity` `tree`，`log` 的轴、游标、区间。`vars` 写在实体前面。
   - `views/wait.js`：`lock` `bell` `channel` `timer`，Item 的种类 `future`，等待线。
   - `views/time.js`：`timeline` `gate` `version`。
   - `views/links.js`：`list` `skiplist` `heap` `hashtable`。
   - `views/bytes.js`：`ring` `record` `callstack`，`log` 的记录。
   - `views/math.js`：`tensor` `dist` `buckets` `graph`。
+  - `views/flow.js`：`loop` `pipeline` `dispatch` `statemachine`。
 - **Item**：普通、`closure`、`gray`、`req`（进度条）、`future`；`tag`。出现、消失、搬动、改牌子。
 - **连线**：场景里写的，加上 `channel` 两头自动带出来的（id 是 `通道<发送方`、`通道>接收方`，和 2D 一样，`pulse` / `via` 可以点名它们）。
 - `lookup` `pulse` `transfer` `flash` `run` 放完不留东西，从两个状态的差里看不出来，由 `scene3d.js` 的 `effects` 直接看这一拍的操作；各组视图里只在动画里出现的东西（摇铃的波纹、堆的上浮下沉）同样读 `o.beat`。
@@ -75,7 +76,8 @@ VIEWS.queue = {
 **不支持的**：没有视图的实体画成灰色占位块（写着类型名和标题，Item 照样能放上去、指针指到整块），构建时打一行 WARN——现在只有以后新加的 2D 实体会走到这里。
 
 **已知的缺口**（2026-12-23）：`slide` 不能带延迟；`sync` 带延迟时，新东西在等的那段时间里看不见却挡着后面的；`find(V, x, z)` 不带高度（摞着的张量层靠落点的偏移分开）；
-`refs` 只拿得到实体的声明，拿不到当前的形状（`reshape` 之后）；`send` / `recv` 的 Item 直接飞过去，不沿通道的连线走；状态里没有"这一拍发生了什么"（谁被叫醒、堆交换了哪几次、哪些回调被调用），
+`refs` 只拿得到实体的声明，拿不到当前的形状（`reshape` 之后）；`show` 只拿到 `o.ids`，不知道 Item 各在哪个 slot（`pipeline` 在 `seat` 里自己记，再用一个 `OVERLAYS` 等入座后点亮格子）；
+同一个 `V.dyn` 上分几次调 `sync` 会互相删东西，`math.js` 的 `on()` 和 `flow.js` 的 `layer()` 各写了一遍分层，`flow.js` 另有一个 `later()`（延迟后做一件事），都该提到共用文件里；`send` / `recv` 的 Item 直接飞过去，不沿通道的连线走；状态里没有"这一拍发生了什么"（谁被叫醒、堆交换了哪几次、哪些回调被调用），
 各组靠读 `o.beat` 或自己记上一个状态来演，这要等状态核心抽出来、`apply` 顺带产出事件才能根治。
 
 ## 页面上的接口
