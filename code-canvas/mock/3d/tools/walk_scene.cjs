@@ -1,0 +1,111 @@
+// 把一个 3D 场景页走一遍：逐步播放、逐步直达、往回跳、放到一半跳走，核对画面。
+//   node tools/walk_scene.cjs <页面.html> [截图目录]
+//   截图：<截图目录>/step-NN.png（1440×860，每一步放完时读者看到的画面）
+// “画面”= __scene3d.snapshot()，从 3D 物体上读出来的；“状态”= 构建时嵌进页面的 states。
+// 用 tools/env.sh 里的 CANVAS_TEST_CHROMIUM 和 NODE_PATH（playwright）。
+const { chromium } = require('playwright');
+const path = require('path'), fs = require('fs');
+
+// 一个状态该画成什么样，写成和 snapshot() 一样的形状。没有 3D 视图的实体只看 Item 在不在它那里
+const KNOWN = ['thread', 'external', 'queue', 'stack', 'array', 'map', 'counter', 'capacity', 'tree', 'log'];
+function expected(S, st, step) {
+  const ENT = Object.fromEntries(S.entities.map((e) => [e.id, e])), out = { ents: {}, items: {}, ptr: {}, wires: {}, dim: [], fx: 0 };
+  const cell = (e, at) => (Array.isArray(at) ? at[0] * e.cols + at[1] : at), str = (v) => String(v ?? '');
+  const f = step && step.focus && step.focus.length ? step.focus : null;
+  for (const e of S.entities) {
+    if (e.type === 'group') continue;
+    if (f && !f.includes(e.id)) out.dim.push(e.id);
+    const x = st.ent[e.id], o = out.ents[e.id] = { vars: {}, items: [] };
+    for (const k in x.vars) if (!k.startsWith('_')) o.vars[k] = str(x.vars[k]);
+    const ids = Object.entries(st.loc).filter(([k]) => k.split('/')[0] === e.id).flatMap(([, v]) => v);
+    o.items = e.type === 'stack' ? [...ids].reverse() : KNOWN.includes(e.type) && !['map', 'tree'].includes(e.type) ? ids : [...ids].sort();
+    if (e.type === 'thread') o.state = x.state === 'run' ? '● running' : x.state === 'blocked' ? '‖ blocked' + (x.on ? ' on ' + x.on : '') : '○ ' + (x.on || 'idle');
+    if (e.type === 'counter') o.n = x.n + (e.unit ? ' ' + e.unit : '');
+    if (e.type === 'array') {
+      o.vals = {}; o.who = {};
+      x.vals.forEach((v, i) => { if (v) o.vals[i] = str(v.v); const w = (v && v.who) || x.cells[i]; if (w) o.who[i] = w; });
+      o.cur = Object.fromEntries(Object.entries(x.cur).map(([k, at]) => [k, cell(e, at)]));
+      o.spans = Object.fromEntries(Object.entries(x.spans).map(([k, s]) => [k, [s.row || 0, s.from, s.to, str(s.label)]]));
+    }
+    if (e.type === 'log') { o.cur = { ...x.cur }; o.spans = Object.fromEntries(Object.entries(x.spans).map(([k, s]) => [k, [0, s.from, s.to, str(s.label)]])); }
+    if (e.type === 'capacity') { o.segs = x.segs; o.tally = `剩 ${e.total - x.segs.reduce((a, [, n]) => a + n, 0)} / ${e.total}`; }
+    if (e.type === 'tree') o.nodes = Object.fromEntries(x.nodes.map((n) => [n.id, [n.parent ?? null, str(n.label), ...(n.note ? [str(n.note)] : []), ...(n.tag ? [str(n.tag)] : [])]]));
+  }
+  for (const [loc, ids] of Object.entries(st.loc)) for (const id of ids) {
+    const [ent, slot] = loc.split('/'), d = { label: id, ...st.item[id] };
+    out.items[id] = { at: ['map', 'tree'].includes(ENT[ent].type) ? [ent, slot] : [ent], text: [...(d.kind === 'gray' ? [] : [str(d.label)]), ...(d.kind === 'req' ? [`${d.done || 0} / ${d.total || 1}`] : []), ...(d.tag && d.kind !== 'gray' ? [d.tag] : [])] };
+  }
+  const ref = ([id, at]) => (at === undefined || !KNOWN.includes(ENT[id].type) ? [id] : [id, ENT[id].type === 'array' ? cell(ENT[id], at) : at]);
+  for (const [id, p] of Object.entries(st.ptr)) out.ptr[id] = { from: ref(p.from), to: ref(p.to), label: str(p.label) };
+  for (const w of S.wires || []) out.wires[w.id] = st.wires[w.id];
+  return out;
+}
+// 两边整理成能直接比的样子：指着整个实体的指针只比实体；一行里几个 Item 的先后不算
+function tidy(S, snap, want) {
+  const s = JSON.parse(JSON.stringify(snap)), type = Object.fromEntries(S.entities.map((e) => [e.id, e.type]));
+  delete s.cam; // 镜头不在状态里，只在“播放到达 = 直接跳到”里比
+  for (const id in s.ents) if (!KNOWN.includes(type[id]) || ['map', 'tree'].includes(type[id])) s.ents[id].items.sort();
+  for (const id in s.ptr) for (const k of ['from', 'to']) if (want.ptr[id] && want.ptr[id][k].length === 1) s.ptr[id][k].length = 1;
+  return s;
+}
+const plain = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, plain(v[k])])) : v);
+function diff(a, b, at = '') {
+  if (JSON.stringify(plain(a)) === JSON.stringify(plain(b))) return [];
+  if (a && b && typeof a === 'object' && typeof b === 'object' && !Array.isArray(a)) return [...new Set([...Object.keys(a), ...Object.keys(b)])].flatMap((k) => diff(a[k], b[k], at + '.' + k));
+  return [`${at.slice(1)}：画面 ${JSON.stringify(a)}，应当 ${JSON.stringify(b)}`];
+}
+
+(async () => {
+  const [html, out] = process.argv.slice(2);
+  if (out) fs.mkdirSync(out, { recursive: true });
+  const browser = await chromium.launch({ executablePath: process.env.CANVAS_TEST_CHROMIUM, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 1 });
+  const errs = [];
+  page.on('pageerror', (e) => errs.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
+  let pass = 0, fail = 0;
+  const check = (name, bad) => { if (bad.length) { fail++; console.log(`FAIL ${name}\n     ${bad.slice(0, 6).join('\n     ')}`); } else { pass++; console.log('PASS ' + name); } };
+  await page.goto('file://' + path.resolve(html));
+  await page.waitForFunction(() => window.__scene3d && window.__scene3d.ready, null, { timeout: 60000 });
+  const { scene: S, states } = await page.evaluate(() => JSON.parse(document.getElementById('scene-data').textContent));
+  const last = []; S.steps.reduce((n, s) => (last.push(n + (s.beats || []).length), last[last.length - 1]), 0);
+  const N = S.steps.length, nn = (i) => String(i + 1).padStart(2, '0');
+  const snap = () => page.evaluate(() => window.__scene3d.snapshot());
+  const go = (i) => page.evaluate((k) => window.__scene3d.go(k), i), jump = (i) => page.evaluate((k) => window.__scene3d.jump(k), i);
+  const paint = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  const versus = (got, i) => { const want = expected(S, states[i < 0 ? 0 : last[i]], S.steps[i]); return diff(tidy(S, got, want), want); };
+
+  check(`一共 ${N} 步`, (await page.evaluate(() => window.__scene3d.steps)) === N ? [] : ['步数不对']);
+  check('开场：3D 的画面 = 构建时的状态', versus(await snap(), -1));
+  const played = [];
+  for (let i = 0; i < N; i++) {
+    await go(i); await paint();
+    played.push(await snap());
+    if (out) await page.screenshot({ path: path.join(out, `step-${nn(i)}.png`) });
+    const said = await page.evaluate(() => [window.__scene3d.at(), document.querySelector('#text').textContent, document.querySelector('#value').textContent]);
+    check(`第 ${i + 1} 步，播放：3D 的画面 = 构建时的状态`, [...versus(played[i], i), ...diff(said, [i, S.steps[i].text, S.steps[i].value || ''], '.面板')]);
+  }
+  for (let i = 0; i < N; i++) {
+    await jump(i);
+    const got = await snap();
+    check(`第 ${i + 1} 步，直达：3D 的画面 = 构建时的状态`, versus(got, i));
+    check(`第 ${i + 1} 步：播放到达 = 直接跳到`, diff(played[i], got));
+  }
+  for (let i = N - 1; i > 0; i -= 3) { await go(i - 1); check(`从后面退回第 ${i} 步，没有残影`, diff(await snap(), played[i - 1])); }
+  // 放到一半走开：每一步都打断一次，去处轮流是 跳到开头附近 / 退一步 / 接着点下一步
+  for (let i = 0; i < N; i++) {
+    const to = [Math.floor(i / 2), Math.max(0, i - 1), Math.min(N - 1, i + 1)][i % 3], ms = [120, 500, 900, 1400][i % 4];
+    await jump(i - 1);
+    await page.evaluate(([k, wait, t]) => { window.__scene3d.go(k); return new Promise((r) => setTimeout(r, wait)).then(() => window.__scene3d.go(t)); }, [i, ms, to]);
+    await page.waitForTimeout(400);
+    check(`第 ${i + 1} 步放了 ${ms} 毫秒时去第 ${to + 1} 步，没有残影`, diff(await snap(), played[to]));
+  }
+  await jump(0); await page.keyboard.press('ArrowRight'); await page.waitForTimeout(100);
+  const right = await page.evaluate(() => window.__scene3d.at());
+  await page.keyboard.press('ArrowLeft'); await page.waitForTimeout(100);
+  check('键盘左右键', diff([right, await page.evaluate(() => window.__scene3d.at())], [Math.min(1, N - 1), 0], '.在第几步'));
+  check('全程没有页面报错', [...new Set([...errs, ...(await page.evaluate(() => window.__scene3d.errors))])]);
+  await browser.close();
+  console.log(`${pass} PASS, ${fail} FAIL`);
+  process.exit(fail ? 1 : 0);
+})().catch((e) => { console.log('FAIL ' + e.message); process.exit(1); });
