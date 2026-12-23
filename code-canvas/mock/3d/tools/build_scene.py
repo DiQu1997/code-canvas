@@ -10,6 +10,7 @@ states[0] 是开场（setup 之后），之后每一拍一个。规矩一条也�
     包括 replay_scene 不返回的格子里的值、归属、游标、区间、指针、连线、行、节点、队列里的先后。
 两份都给的那几样逐拍对一遍，对不上就构建失败。
 """
+import glob
 import io
 import json
 import os
@@ -82,15 +83,18 @@ def differences(scene, py, js):
 
 
 def warnings(scene):
-    views = set(re.findall(r"^VIEWS\.(\w+) =", read(os.path.join(MOCK3D, "scene_views.js")), re.M))
+    srcs = [os.path.join(MOCK3D, "scene_views.js")] + sorted(glob.glob(os.path.join(MOCK3D, "views", "*.js")))
+    code = "\n".join(read(f) for f in srcs)   # 视图分在几个文件里，各自登记
+    views = set(re.findall(r"^VIEWS\.(\w+) =", code, re.M))
+    caps = set(re.findall(r"^CAPS\.(\w+) = true", code, re.M))
     ops = [o for o in build_zoom.scene_ops(scene)]
     for e in scene["entities"]:
         if e["type"] not in views:
             yield "%s：%s 还没有 3D 视图，画成灰色占位块" % (e["id"], e["type"])
-        if e["type"] == "log" and any(o["op"] == "append" and o["ent"] == e["id"] for o in ops):
+        if e["type"] == "log" and "logRecords" not in caps and any(o["op"] == "append" and o["ent"] == e["id"] for o in ops):
             yield "%s：log 的记录（append）还没有 3D 画法，只画轴、游标和区间" % e["id"]
     for i, d in (scene.get("items") or {}).items():
-        if d.get("kind") == "future":
+        if d.get("kind") == "future" and "future" not in caps:
             yield "%s：Future 还没有 3D 画法，画成普通 Item（看不出有没有值、谁在等）" % i
 
 

@@ -43,7 +43,18 @@ VIEWS.queue = {
 - 会变的东西一律挂在 `V.dyn` 上，用 `sync`（按签名增、删、换）或 `slide`（位置会滑动的）增删。瞬间到位 = 先清空再摆，所以打断动画不会留下残影。
 - 动画只用 `o.play(毫秒, k => …, 延迟)`，不要自己 `setTimeout` 或 `await`：跳走时播放器把没放完的全部作废，别的计时方式作废不掉。`props.js` 里的道具因此没有直接用（它们的动画走 `kit.js` 的 `tween`，不能作废；尺寸也是固定的，不能按 `w` `h` 来），只沿用了造型。
 
-**加一个新视图**：在 `scene_views.js` 里加 `VIEWS.<type> = { … }`（构建脚本靠这一行认出它有视图，WARN 自动消失）→ 在 `walk_scene.cjs` 的 `KNOWN` 和 `expected()` 里写上这种状态该画成什么 → 构建、走一遍、看图。
+**加一个新视图**：视图按组分文件，放在 `views/<组>.js`（`views/index.js` 把它们都引进来）。在自己那一组的文件里写 `VIEWS.<type> = { … }`——构建脚本靠这一行认出它有视图，WARN 自动消失。
+共用的小工具（`text` `sync` `slide` `put` `slab` `tally` `headIn` `cursors` `bands` …）从 `scene_views.js` 引。除了视图还有几个登记口，都在 `scene_views.js` 里：
+
+| 登记口 | 用来做什么 |
+|---|---|
+| `ITEMS.<kind> = { size(d), make(K, d), state?(st, id) }` | Item 的一个新种类（Future）。`state` 返回的字段并进 `d`，状态变了 Item 就重画 |
+| `ORDER.<type> = (g, V) => 数` | `snapshot()` 里这种实体里的 Item 按什么排（默认从左到右） |
+| `OVERLAYS.push({ show(X, st, o), read?(X) })` | 跨实体的东西（从等的人连到一个 Item 的线）。画在 `X.group` 上，跳走时会被清空；`read` 的返回值并进 `snapshot().over` |
+| `CAPS.<name> = true` | 告诉构建脚本某样东西有画法了：`future`、`logRecords` |
+
+测试里的预期同样按组分文件：`tools/expect/<组>.cjs`，导出 `ents`（每种实体在 `snapshot().ents[id]` 里该有哪些字段）、`slotted`（Item 贴在节点上的那几种）、
+`items`（Item 新种类上印着的字）、`refs`（指针落在它身上时读回来的位置）、`over`。`walk_scene.cjs` 自动把它们都读进来，不用改它。
 
 ## 现在支持什么
 

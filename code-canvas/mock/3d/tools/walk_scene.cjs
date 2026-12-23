@@ -7,7 +7,16 @@ const { chromium } = require('playwright');
 const path = require('path'), fs = require('fs');
 
 // 一个状态该画成什么样，写成和 snapshot() 一样的形状。没有 3D 视图的实体只看 Item 在不在它那里
-const KNOWN = ['thread', 'external', 'queue', 'stack', 'array', 'map', 'counter', 'capacity', 'tree', 'log'];
+// 分文件的视图各带一份预期，放在 tools/expect/<组>.cjs，导出（都可以不写）：
+//   ents:    { <type>: (e, x, { S, st, str, cell }) => 这种实体在 snapshot().ents[id] 里除 vars / items 之外的字段 }
+//   slotted: [type…]   Item 贴在它的某个节点上（位置写 [实体, 节点]，同一处的几个不计先后），像 map / tree
+//   items:   (d, st, id) => Item 上印着的字 [..]，不归它管就返回 undefined（Item 的新种类用）
+//   refs:    { <type>: (e, at) => 指针落在它身上时 snapshot 里读回来的 at }
+//   over:    (S, st) => snapshot().over 该是什么（登记了 OVERLAYS 的才写）
+const PLUG = fs.readdirSync(path.join(__dirname, 'expect')).filter((f) => f.endsWith('.cjs')).sort().map((f) => require(path.join(__dirname, 'expect', f)));
+const P_ENTS = Object.assign({}, ...PLUG.map((p) => p.ents || {})), P_REFS = Object.assign({}, ...PLUG.map((p) => p.refs || {}));
+const KNOWN = ['thread', 'external', 'queue', 'stack', 'array', 'map', 'counter', 'capacity', 'tree', 'log', ...Object.keys(P_ENTS)];
+const SLOT = ['map', 'tree', ...PLUG.flatMap((p) => p.slotted || [])];
 function expected(S, st, step) {
   const ENT = Object.fromEntries(S.entities.map((e) => [e.id, e])), out = { ents: {}, items: {}, ptr: {}, wires: {}, dim: [], fx: 0 };
   const cell = (e, at) => (Array.isArray(at) ? at[0] * e.cols + at[1] : at), str = (v) => String(v ?? '');
@@ -18,7 +27,7 @@ function expected(S, st, step) {
     const x = st.ent[e.id], o = out.ents[e.id] = { vars: {}, items: [] };
     for (const k in x.vars) if (!k.startsWith('_')) o.vars[k] = str(x.vars[k]);
     const ids = Object.entries(st.loc).filter(([k]) => k.split('/')[0] === e.id).flatMap(([, v]) => v);
-    o.items = e.type === 'stack' ? [...ids].reverse() : KNOWN.includes(e.type) && !['map', 'tree'].includes(e.type) ? ids : [...ids].sort();
+    o.items = e.type === 'stack' ? [...ids].reverse() : KNOWN.includes(e.type) && !SLOT.includes(e.type) ? ids : [...ids].sort();
     if (e.type === 'thread') o.state = x.state === 'run' ? '● running' : x.state === 'blocked' ? '‖ blocked' + (x.on ? ' on ' + x.on : '') : '○ ' + (x.on || 'idle');
     if (e.type === 'counter') o.n = x.n + (e.unit ? ' ' + e.unit : '');
     if (e.type === 'array') {
@@ -29,22 +38,26 @@ function expected(S, st, step) {
     }
     if (e.type === 'log') { o.cur = { ...x.cur }; o.spans = Object.fromEntries(Object.entries(x.spans).map(([k, s]) => [k, [0, s.from, s.to, str(s.label)]])); }
     if (e.type === 'capacity') { o.segs = x.segs; o.tally = `剩 ${e.total - x.segs.reduce((a, [, n]) => a + n, 0)} / ${e.total}`; }
+    if (P_ENTS[e.type]) Object.assign(o, P_ENTS[e.type](e, x, { S, st, str, cell }));
     if (e.type === 'tree') o.nodes = Object.fromEntries(x.nodes.map((n) => [n.id, [n.parent ?? null, str(n.label), ...(n.note ? [str(n.note)] : []), ...(n.tag ? [str(n.tag)] : [])]]));
   }
   for (const [loc, ids] of Object.entries(st.loc)) for (const id of ids) {
     const [ent, slot] = loc.split('/'), d = { label: id, ...st.item[id] };
-    out.items[id] = { at: ['map', 'tree'].includes(ENT[ent].type) ? [ent, slot] : [ent], text: [...(d.kind === 'gray' ? [] : [str(d.label)]), ...(d.kind === 'req' ? [`${d.done || 0} / ${d.total || 1}`] : []), ...(d.tag && d.kind !== 'gray' ? [d.tag] : [])] };
+    const own = PLUG.map((p) => p.items && p.items(d, st, id)).find((t) => t !== undefined);
+    out.items[id] = { at: SLOT.includes(ENT[ent].type) ? [ent, slot] : [ent], text: own || [...(d.kind === 'gray' ? [] : [str(d.label)]), ...(d.kind === 'req' ? [`${d.done || 0} / ${d.total || 1}`] : []), ...(d.tag && d.kind !== 'gray' ? [d.tag] : [])] };
   }
-  const ref = ([id, at]) => (at === undefined || !KNOWN.includes(ENT[id].type) ? [id] : [id, ENT[id].type === 'array' ? cell(ENT[id], at) : at]);
+  const ref = ([id, at]) => (at === undefined || !KNOWN.includes(ENT[id].type) ? [id] : [id, P_REFS[ENT[id].type] ? P_REFS[ENT[id].type](ENT[id], at) : ENT[id].type === 'array' ? cell(ENT[id], at) : at]);
   for (const [id, p] of Object.entries(st.ptr)) out.ptr[id] = { from: ref(p.from), to: ref(p.to), label: str(p.label) };
   for (const w of S.wires || []) out.wires[w.id] = st.wires[w.id];
+  const over = PLUG.filter((p) => p.over).map((p) => p.over(S, st));
+  if (over.length) out.over = Object.assign({}, ...over);
   return out;
 }
 // 两边整理成能直接比的样子：指着整个实体的指针只比实体；一行里几个 Item 的先后不算
 function tidy(S, snap, want) {
   const s = JSON.parse(JSON.stringify(snap)), type = Object.fromEntries(S.entities.map((e) => [e.id, e.type]));
   delete s.cam; // 镜头不在状态里，只在“播放到达 = 直接跳到”里比
-  for (const id in s.ents) if (!KNOWN.includes(type[id]) || ['map', 'tree'].includes(type[id])) s.ents[id].items.sort();
+  for (const id in s.ents) if (!KNOWN.includes(type[id]) || SLOT.includes(type[id])) s.ents[id].items.sort();
   for (const id in s.ptr) for (const k of ['from', 'to']) if (want.ptr[id] && want.ptr[id][k].length === 1) s.ptr[id][k].length = 1;
   return s;
 }

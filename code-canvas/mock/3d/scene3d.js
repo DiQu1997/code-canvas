@@ -3,6 +3,7 @@
 // 各种实体怎么画在 scene_views.js。
 import * as K from './kit.js';
 import * as SV from './scene_views.js';
+import './views/index.js'; // 分文件的视图：各自往 SV.VIEWS / ITEMS / OVERLAYS 里登记
 
 const THREE = K.THREE, $ = (s) => document.querySelector(s), U = SV.U;
 const { scene: S, states } = JSON.parse($('#scene-data').textContent);
@@ -58,8 +59,8 @@ const world = {
   name: (id) => (ITEMS[id] ? ITEMS[id].label || id : id === 'other' ? '别的' : id),
   ops: [...(S.setup || []), ...S.steps.flatMap((s) => (s.beats || []).flat())],
 };
-const entG = new THREE.Group(), wireG = new THREE.Group(), itemG = new THREE.Group(), ptrG = new THREE.Group(), fxG = new THREE.Group();
-root.add(entG, wireG, itemG, ptrG, fxG);
+const entG = new THREE.Group(), wireG = new THREE.Group(), itemG = new THREE.Group(), ptrG = new THREE.Group(), fxG = new THREE.Group(), overG = new THREE.Group();
+root.add(entG, wireG, itemG, ptrG, fxG, overG);
 for (const e of S.entities) { V[e.id] = SV.make(K, e, world); entG.add(V[e.id].group); }
 const toWorld = (v, p) => new THREE.Vector3(...p).add(v.group.position);
 
@@ -101,14 +102,16 @@ let focus = null;
 const lit = (id) => !focus || focus.includes(id);
 const idsIn = (st, id) => Object.entries(st.loc).filter(([k]) => k.split('/')[0] === id).flatMap(([, ids]) => ids);
 
+// 一个 Item 此刻长什么样：声明 + 状态；它的种类另有状态（Future 有没有值）就并进来
+const itemDef = (st, id) => { const d = { label: id, ...st.item[id] }, k = SV.ITEMS[d.kind]; return k && k.state ? { ...d, ...k.state(st, id) } : d; };
 function showItems(st, o) {
   const have = Object.fromEntries(itemG.children.filter((g) => !g.userData.leaving).map((g) => [g.userData.id, g])), seen = new Set();
   const via = Object.fromEntries(o.beat.filter((q) => q.op === 'move' && q.via).map((q) => [q.item, q]));
   for (const [loc, ids] of Object.entries(st.loc)) {
-    const [ent, slot] = loc.split('/'), sizes = ids.map((id) => SV.itemSize({ label: id, ...st.item[id] }));
+    const [ent, slot] = loc.split('/'), sizes = ids.map((id) => SV.itemSize(itemDef(st, id)));
     ids.forEach((id, i) => {
       seen.add(id);
-      const def = { label: id, ...st.item[id] }, sig = JSON.stringify([def.label, def.kind, def.color, def.done, def.total, def.tag]);
+      const def = itemDef(st, id), sig = JSON.stringify(def);
       const to = toWorld(V[ent], V[ent].kit.seat(V[ent], slot, i, sizes));
       let g = have[id];
       const old = g;
@@ -241,11 +244,14 @@ function effects(st, beat) {
   }
 }
 
+// 跨实体的东西画在 overG 上；itemAt：一个 Item 现在在哪（还没出现就是 null）
+const OVER = { K, V, S, ENT, group: overG, play, toWorld, itemAt: (id) => { const g = itemG.children.find((q) => q.userData.id === id && !q.userData.leaving); return g ? g.position : null; } };
 function render(k, beat) { // beat 有值：从现在的画面过渡到 states[k]；没有：瞬间摆成 states[k]
   const st = states[k], o = { play: beat && play, beat: beat || [] };
-  if (!beat) { cancel(); for (const g of [itemG, ptrG, fxG]) SV.clear(K, g); }
+  if (!beat) { cancel(); for (const g of [itemG, ptrG, fxG, overG]) SV.clear(K, g); }
   for (const e of S.entities) SV.show(V[e.id], st.ent[e.id], { ...o, ids: idsIn(st, e.id) });
   showItems(st, o); showWires(st, o); showPtrs(st, o);
+  for (const ov of SV.OVERLAYS) ov.show(OVER, st, o);
   if (beat) effects(st, beat);
   dirty = true;
 }
@@ -374,7 +380,7 @@ const whereIs = (p) => { // 这个点落在哪个实体的地盘上
 function snapshot() {
   const out = { ents: {}, items: {}, ptr: {}, wires: {}, dim: S.entities.filter((e) => e.type !== 'group' && !lit(e.id)).map((e) => e.id), fx: fxG.children.length, cam: [view.x, view.y, view.z, view.half].map((v) => +v.toFixed(2)) };
   for (const e of S.entities) if (e.type !== 'group') out.ents[e.id] = { ...SV.read(V[e.id]), items: [] };
-  const v = { stack: (g) => -g.position.y, queue: (g, q) => (q.v ? g.position.z : -g.position.x) }; // 栈从顶到底，队列从队首到队尾，其余从左到右
+  const v = { stack: (g) => -g.position.y, queue: (g, q) => (q.v ? g.position.z : -g.position.x), ...SV.ORDER }; // 栈从顶到底，队列从队首到队尾，其余从左到右
   const list = itemG.children.map((g) => ({ g, at: whereIs(g.position) }));
   for (const { g, at } of list) { const id = g.userData.id in out.items ? g.userData.id + '（残影）' : g.userData.id; out.items[id] = { at, text: SV.texts(g) }; g.userData.seen = id; }
   for (const id in out.ents) {
@@ -383,6 +389,7 @@ function snapshot() {
   }
   for (const g of ptrG.children) out.ptr[g.userData.id in out.ptr ? g.userData.id + '（残影）' : g.userData.id] = { from: whereIs(g.userData.a), to: whereIs(g.userData.b), label: g.userData.label ? g.userData.label.userData.text : '' };
   for (const id in WIRES) out.wires[id] = WIRES[id].g.visible;
+  if (SV.OVERLAYS.length) out.over = Object.assign({}, ...SV.OVERLAYS.map((ov) => (ov.read ? ov.read(OVER) : {})));
   return out;
 }
 

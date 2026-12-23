@@ -14,11 +14,11 @@ export const U = 40;
 // template/zoom.html 浅色主题的那一组
 export const C = { c1: '#d07f12', c2: '#2f78d6', c3: '#7b62d6', c4: '#0d8d82', c5: '#d13f3f', c6: '#1f9a5c', ink: '#1f2328', muted: '#5b6470', faint: '#9aa2ad', line: '#d6d3c8' };
 export const col = (c) => C[c] || C.c6;
-const lerp = (a, b, k) => a + (b - a) * k;
+export const lerp = (a, b, k) => a + (b - a) * k;
 export const mix = (a, b, k) => '#' + [1, 3, 5].map((i) => Math.round(lerp(parseInt(a.slice(i, i + 2), 16), parseInt(b.slice(i, i + 2), 16), k)).toString(16).padStart(2, '0')).join('');
 // 一行字有多宽（字高的几倍），和 kit.js 的 silk 用同样的字体量
 const pen = document.createElement('canvas').getContext('2d');
-const em = (s, bold = true) => { pen.font = `${bold ? 700 : 500} 100px -apple-system, "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif`; return pen.measureText(String(s)).width / 100; };
+export const em = (s, bold = true) => { pen.font = `${bold ? 700 : 500} 100px -apple-system, "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif`; return pen.measureText(String(s)).width / 100; };
 
 // ───────────── 共用的小东西 ─────────────
 // 平躺的一行字，size 是字高。align：这一点是字的左边 'l' / 中间 'c' / 右边 'r'；max：最宽多少，超过就缩小
@@ -46,12 +46,12 @@ export function drop(K, obj) {
 export const clear = (K, group) => { for (const ch of [...group.children]) drop(K, ch); };
 export const leave = (K, obj, play) => (play ? play(320, (k) => { obj.userData.fade = 1 - k; if (k === 1) drop(K, obj); }) : drop(K, obj));
 
-const arrive = {
+export const arrive = {
   fall: (o, play, delay) => { const y = o.position.y; play(360, (k) => { o.position.y = y + 1.5 * (1 - k); o.userData.fade = Math.min(1, 3 * k); }, delay); },
   fade: (o, play, delay) => play(360, (k) => { o.userData.fade = k; }, delay),
 };
 // want: { 名字: [签名, 造出来的函数] }。签名没变的留着，变了的换掉，不在了的拿掉
-function sync(V, want, o, how = 'fade', delay = 0) {
+export function sync(V, want, o, how = 'fade', delay = 0) {
   const have = {};
   for (const ch of [...V.dyn.children]) {
     const key = ch.userData.key;
@@ -71,9 +71,9 @@ function sync(V, want, o, how = 'fade', delay = 0) {
     if (o.play) { obj.userData.fade = 0; arrive[how](obj, o.play, delay + 45 * n++); }
   }
 }
-const keyed = (V, prefix) => V.dyn.children.filter((c) => String(c.userData.key).startsWith(prefix));
+export const keyed = (V, prefix) => V.dyn.children.filter((c) => String(c.userData.key).startsWith(prefix));
 // 一样会滑动的东西（游标、区间、预算的一段、树的节点）：to 是一串数，draw(obj, 数) 摆它
-function slide(V, key, to, o, make, draw, from) {
+export function slide(V, key, to, o, make, draw, from) {
   let obj = V.dyn.children.find((c) => c.userData.key === key && !c.userData.leaving);
   if (!obj) {
     obj = make(); obj.userData.key = key;
@@ -86,22 +86,22 @@ function slide(V, key, to, o, make, draw, from) {
   else { put(was); o.play(650, (k) => put(k === 1 ? to : was.map((v, i) => lerp(v, to[i], k)))); }
   return obj;
 }
-const retire = (V, prefix, keep, o) => { for (const ch of keyed(V, prefix)) if (!keep.has(ch.userData.key) && !ch.userData.leaving) { ch.userData.leaving = true; leave(V.K, ch, o.play); } };
+export const retire = (V, prefix, keep, o) => { for (const ch of keyed(V, prefix)) if (!keep.has(ch.userData.key) && !ch.userData.leaving) { ch.userData.leaving = true; leave(V.K, ch, o.play); } };
 
-const slab = (V, h, color, r = 0.3) => V.group.add(V.K.box(V.W, h, V.D, color, r));
-const put = (V, obj, x, y, z) => { V.group.add(V.K.at(obj, x, y, z)); return obj; };
-const lx = (V, px) => px / U - V.W / 2, lz = (V, py) => py / U - V.D / 2;
-const pick = (list, v, of) => list.reduce((a, b) => (Math.abs(of(b) - v) < Math.abs(of(a) - v) ? b : a));
+export const slab = (V, h, color, r = 0.3) => V.group.add(V.K.box(V.W, h, V.D, color, r));
+export const put = (V, obj, x, y, z) => { V.group.add(V.K.at(obj, x, y, z)); return obj; };
+export const lx = (V, px) => px / U - V.W / 2, lz = (V, py) => py / U - V.D / 2;
+export const pick = (list, v, of) => list.reduce((a, b) => (Math.abs(of(b) - v) < Math.abs(of(a) - v) ? b : a));
 
 // 标题写在里面的（thread / external / map / tree / log）：第一行小字是类别，第二行是标题
-function headIn(V, y, kind) {
+export function headIn(V, y, kind) {
   const { K, e } = V;
   put(V, text(K, kind, 0.29, { ink: C.muted, align: 'l', max: V.W - 0.5 }), -V.W / 2 + 0.28, y, lz(V, 14));
   put(V, text(K, e.title, 0.42, { align: 'l', max: V.W - 0.5 }), -V.W / 2 + 0.28, y, lz(V, 33));
   if (e.sub) put(V, text(K, e.sub, 0.3, { ink: C.muted, align: 'l', max: V.W - 0.5, bold: false }), -V.W / 2 + 0.28, y, lz(V, 52));
 }
 // 标题写在外面的（queue / stack / array / capacity）：下面垫一块桌垫，标题在后沿，小字在前沿
-function headOut(V, room) {
+export function headOut(V, room) {
   const { K, e } = V, back = 1.15, front = e.sub ? 0.75 : 0.25, kind = e.kind ? text(K, e.kind, 0.3, { ink: C.muted, align: 'l' }) : null, x = -V.W / 2 - 0.05 + (kind ? kind.userData.w + 0.12 : 0);
   const w = Math.max(V.W + 0.7, x + V.W / 2 + em(e.title) * 0.46 + room + 0.4);
   V.pad = { l: 0.35, r: w - V.W - 0.35, back, front };
@@ -111,9 +111,9 @@ function headOut(V, room) {
   if (e.sub) put(V, text(K, e.sub, 0.3, { ink: C.muted, align: 'l', bold: false }), -V.W / 2 - 0.05, 0.08, V.D / 2 + 0.4);
 }
 // 标题那一行右边的数（几个、剩多少）
-const tally = (V, s) => (s ? { tally: [s, () => V.K.at(text(V.K, s, 0.34, { ink: C.muted, align: 'r' }), V.W / 2 + V.pad.r - 0.15, 0.08, -V.D / 2 - 0.65)] } : {});
+export const tally = (V, s) => (s ? { tally: [s, () => V.K.at(text(V.K, s, 0.34, { ink: C.muted, align: 'r' }), V.W / 2 + V.pad.r - 0.15, 0.08, -V.D / 2 - 0.65)] } : {});
 
-const BASE = {
+export const BASE = {
   show() {}, read: () => ({}),
   spot: (V) => [0, V.h, 0],
   find: () => null,
@@ -123,6 +123,14 @@ const BASE = {
   },
 };
 export const VIEWS = {};
+// 别的文件（views/*.js）往这几样里登记：
+//   VIEWS.<type>            一种实体的视图（上面的接口）
+//   ITEMS.<kind>            Item 的一个种类：{ size(d), make(K, d), state?(st, id) → 并进 d 的额外字段 }
+//   ORDER.<type>            snapshot() 里这种实体里的 Item 按什么排：(g, V) => 数
+//   OVERLAYS.push({ show(X, st, o), read?(X) })   跨实体的东西（一根从等的人连到 Item 的线）：
+//                           X = { K, V, S, ENT, group 画在这里（跳走时会被清空）, play, toWorld, itemAt(id) → Item 现在的位置或 null }；read 的返回值并进 snapshot().over
+//   CAPS.<name> = true      构建脚本靠这一行知道某样东西有画法了（future、logRecords）
+export const ITEMS = {}, ORDER = {}, OVERLAYS = [], CAPS = {};
 
 // ───────────── thread / external ─────────────
 VIEWS.thread = {
@@ -306,7 +314,7 @@ VIEWS.array = {
 };
 
 // 游标：一块带名字的小牌，尖头顶着它指的位置。to(at, 在上面吗) → [x, z]
-function cursors(V, x, o, to, y, label = (m) => m.label) {
+export function cursors(V, x, o, to, y, label = (m) => m.label) {
   const { K, e } = V;
   for (const m of e.cursors || []) {
     const up = m.side !== 'b', c = col(m.color), s = up ? -1 : 1, key = 'cur:' + m.id;
@@ -332,7 +340,7 @@ function cursors(V, x, o, to, y, label = (m) => m.label) {
   }
 }
 // 区间：框住一段的一圈矮栏，名字在下面。to(s) → [左, 右, 后, 前, 名字那一行的 z]
-function bands(V, x, o, to, y, tall) {
+export function bands(V, x, o, to, y, tall) {
   const { K } = V, T = K.THREE;
   retire(V, 'span:', new Set(Object.keys(x.spans).map((id) => 'span:' + id)), o);
   for (const [id, s] of Object.entries(x.spans)) {
@@ -355,7 +363,7 @@ function bands(V, x, o, to, y, tall) {
     }
   }
 }
-const readBands = (V, ends) => Object.fromEntries(keyed(V, 'span:').map((g) => [g.userData.key.slice(5), [...ends(g.userData.q), texts(g).join('').trim()]]));
+export const readBands = (V, ends) => Object.fromEntries(keyed(V, 'span:').map((g) => [g.userData.key.slice(5), [...ends(g.userData.q), texts(g).join('').trim()]]));
 
 // ───────────── map：一行一个 key，后面放 Item ─────────────
 VIEWS.map = {
@@ -447,7 +455,7 @@ VIEWS.capacity = {
 };
 
 // ───────────── tree：从上往下排，父子连线 ─────────────
-function treeLayout(e, nodes) { // 和 2D 的 treeLayout 同一个排法（上面多留一点给立着的牌子）：叶子从左到右，父节点在孩子们中间
+export function treeLayout(e, nodes) { // 和 2D 的 treeLayout 同一个排法（上面多留一点给立着的牌子）：叶子从左到右，父节点在孩子们中间
   const ids = new Set(nodes.map((n) => n.id)), kids = {}, roots = [], pos = {}, out = {};
   for (const n of nodes) (n.parent != null && ids.has(n.parent) ? (kids[n.parent] = kids[n.parent] || []) : roots).push(n);
   let leaf = 0, deep = 0;
@@ -571,11 +579,13 @@ export const read = (V) => ({ ...V.kit.read(V), vars: Object.fromEntries(V.vars.
 
 // Item：能被搬来搬去的小块。名字印在顶上；userData.front 是印在正面的那一份，只在被压在一摞里时露出来
 export function itemSize(d) {
+  if (ITEMS[d.kind]) return ITEMS[d.kind].size(d);
   if (d.kind === 'req') return { w: 3.6, h: 0.46, d: 1.0 };
   if (d.kind === 'gray') return { w: 0.75, h: 0.4, d: 0.5 };
   return { w: Math.max(1.1, em(d.label) * 0.4 + 0.4), h: 0.42, d: 0.74 };
 }
 export function item(K, d) {
+  if (ITEMS[d.kind]) { const made = ITEMS[d.kind].make(K, d); made.userData.size = made.userData.size || ITEMS[d.kind].size(d); return made; }
   const g = new K.THREE.Group(), s = itemSize(d), c = d.kind === 'gray' ? C.faint : col(d.color), ink = '#ffffff';
   g.userData = { size: s };
   g.add(d.kind === 'closure' ? K.box(s.w, s.h, s.d, mix(c, '#ffffff', 0.72), 0.2) : K.box(s.w, s.h, s.d, c, 0.14));
