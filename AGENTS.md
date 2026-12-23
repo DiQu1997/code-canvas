@@ -59,7 +59,8 @@ python3 tests/toolbox_math_test.py                      # 265 PASS（张量 / �
 node tests/toolbox_math.mjs                             # 77 PASS（张量 / 分布 / 分档 / 图在页面上：格子数和形状标注、slice 的框、柱子和被挑中的那根、标记归的档、节点的序号；往回跳；手机）
 python3 tests/toolbox_flow_test.py                      # 171 PASS（循环 / 流水线 / 分派 / 状态机的校验契约：下一站和轮数、跳站和 continue、退出后不能再走；不能跳阶段、onion 掉头、没走完不能拿出来、exclusive 时下一站被占；match 的先后和范围、hash 取模、轮转；没声明的转换走不了、终点之后不能再走）
 node tests/toolbox_flow.mjs                             # 57 PASS（循环 / 流水线 / 分派 / 状态机在页面上：标记在哪一站、轮数、被跳过的站是淡的；Item 在哪个阶段的哪一道；选中的支路和计数；当前状态和刚走的弧；往回跳；手机）
-node tests/toolbox_parity.mjs                           # 39 PASS（对拍：所有带规矩的工具，固定种子的随机操作串，渲染器的重放和校验器的重放逐步比状态，一处不同就失败）
+node tests/toolbox_parity.mjs                           # 39 PASS（对拍，在 Node 里跑、不开浏览器：所有带规矩的工具，固定种子的随机操作串，状态核心的重放和校验器的重放逐步比状态，一处不同就失败）
+node tests/scene_core.mjs                               # 26 PASS（状态核心：模板里圈出来的 sceneCore 在没有 DOM 的 Node 里能跑；十个场景 Node 重放和页面重放深度相等；页面播放时画面上读到的状态和快照一致）
 ```
 
 ## 工具链（code-canvas/）
@@ -77,6 +78,7 @@ node tests/toolbox_parity.mjs                           # 39 PASS（对拍：所
 | render.py | JSON → 自包含 HTML |
 | compare.py | 计划 vs diff 同底图对照（--repo 文件覆盖核对防瞒报；exit 2=有偏离） |
 | serve.py | 单画布问答桥 / --hub 常驻服务（生成/问答/下载/删除；只绑 tailscale IP） |
+| scene_core.mjs | 动画场景的状态核心在 Node 里的入口：规矩只有一份，在 `template/zoom.html` 里用 `SCENE_CORE_BEGIN` / `SCENE_CORE_END` 圈出来的 `sceneCore`（不碰 DOM）；这个文件按标记取出来执行。对拍测试和 3D 构建用它，不开浏览器 |
 | hooks/ | 计划闭环闸门（**已验证、未挂载**——作者裁决：耗 token，等日用价值明确） |
 | eval/run.py | 零上下文考试（改 SKILL.md 必跑一张考卷对基线；不许为过题加提示） |
 

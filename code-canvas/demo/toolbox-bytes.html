@@ -2019,101 +2019,14 @@ const LINKS={};for(const c of D.cards||[]){const nm=(c.name||String(c.title||'')
 const MODCARDS={};{const tmp=E('svg',{});for(const M of MODS){if(M.ext)continue;const c={...M,VW:640,VH:420,gA:E('g',{},tmp),gAT:E('g',{},tmp),l0:[]};layoutAnatomy(c);MODCARDS[M.id]=Object.keys(c.cardSrc||{})}
   for(const [m,ids] of Object.entries(MODCARDS))for(const id of ids)CARDS[id].mod=m}
 
-function makeScene(S,svg,getArea,onStep){
-const cam=E('g',{class:'cam'},svg),LG=E('g',{},cam),LW=E('g',{},cam),LE=E('g',{},cam),LWL=E('g',{},cam),LP=E('g',{},cam),LA=E('g',{},cam),LT=E('g',{},cam),LFX=E('g',{},cam);let camT={k:1,tx:0,ty:0};
-
-
-const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-const lerp=(a,b,t)=>a+(b-a)*t,clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
-const ease=t=>t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;
-const wait=ms=>new Promise(r=>setTimeout(r,ms));
-const ENT=Object.fromEntries(S.entities.map(e=>[e.id,e])),WIRE={},ITEMD=S.items||{},WIRES=[...(S.wires||[]),...S.entities.filter(e=>e.type==='channel').flatMap(channelWires)];
-
-const col=c=>c&&c.startsWith('c')?`var(--${c})`:(c||'var(--c6)');
-const tcol=id=>id==='other'?'var(--faint)':col((ITEMD[id]||{}).color);
-const tw=s=>{let n=0;for(const ch of String(s))n+=ch.charCodeAt(0)>255?1:.6;return n};
-
-/* ---------------- entities ---------------- */
-const TS={w:52,h:26};                                   // plain token size
-function itemSize(id){const d=ITEMD[id]||{};if(d.kind==='req')return {w:150,h:38};if(d.kind==='gray')return {w:30,h:22};if(d.kind==='future')return {w:futWidth(id),h:26};return {w:Math.max(46,tw(d.label||id)*8.4+20),h:26}}
-const titleAbove=e=>['queue','stack','array','capacity','channel','timeline'].includes(e.type);
-const barH=e=>e.cap&&e.type!=='channel'?8:0;                // the fill bar under a queue / stack
-/* array geometry: labels and lanes live inside w × h. A row gets a lane above / below its cells only if a cursor or a span ever visits it */
-const LANE=28,SPANH=15,LABH=15;
+/*SCENE_CORE_BEGIN*/
+// What a scene's state is after every step: the rules and nothing else. No page, no drawing, no sizes, so scene_core.mjs runs this very text in Node.
+// build_zoom.py (replay_scene) plays the same rules: change both together; tests/toolbox_parity.mjs compares them.
+function sceneCore(S){
+const ENT=Object.fromEntries(S.entities.map(e=>[e.id,e])),ITEMD=S.items||{};
+// the declared wires, then the ones a channel brings along: from each sender, to each receiver. Where they run and how they look is up to who draws them
+const WIRES=[...(S.wires||[]),...S.entities.filter(e=>e.type==='channel').flatMap(e=>[['from','<'],['to','>']].flatMap(([k,sep])=>[].concat(e[k]).map(who=>({id:e.id+sep+who,ch:e.id,k,who}))))];
 const cellAt=(e,at)=>Array.isArray(at)?at[0]*e.cols+at[1]:at;
-const allOps=()=>[...(S.setup||[]),...S.steps.flatMap(s=>(s.beats||[]).flat())];
-function arrayGeom(e){const rowOf=at=>Math.floor(cellAt(e,at)/e.cols),side={},up=new Set(),down=new Set(),spans=new Set(),rowBy={};
-  for(const c of e.cursors||[]){side[c.id]=c.side==='b'?down:up;side[c.id].add(rowOf(c.at))}
-  for(const o of allOps())if(o.ent===e.id){if(o.op==='cursor')side[o.id].add(rowOf(o.at));if(o.op==='span'&&!o.off)spans.add(rowBy[o.id]=o.row??rowBy[o.id]??0)}
-  e.colNames=e.colLabels||(e.index?Array.from({length:e.cols},(_,i)=>i):null);
-  const left=e.rowLabels?Math.max(...e.rowLabels.map(tw))*11+10:0,top=e.colNames?LABH:0,cw=(e.w-left)/e.cols;
-  const ch=(e.h-top-LANE*(up.size+down.size)-SPANH*spans.size)/e.rowsN;let y=top;
-  e.rowBox=Array.from({length:e.rowsN},(_,i)=>{y+=up.has(i)?LANE:0;const R={y,h:ch,spanY:y+ch+(down.has(i)?LANE:0)+12};y+=ch+(down.has(i)?LANE:0)+(spans.has(i)?SPANH:0);return R});
-  e.cellBox=i=>{const row=Math.floor(i/e.cols),R=e.rowBox[row];return {x:left+(i%e.cols)*cw,y:R.y,w:cw,h:ch,top:R.y-(row===0&&top&&!up.has(0)?LABH:0),left:i%e.cols?left+(i%e.cols)*cw:0}}}   // top / left: where an arrow from above / from the left lands, clear of the column / row label
-function buildCursors(e,g){e.mk={};for(const m of e.cursors||[]){const up=m.side!=='b';const mg=E('g',{class:'mk','data-id':m.id},g);E('path',{d:up?'M0 -5l-6 -9h12z':'M0 5l-6 9h12z',fill:col(m.color)},mg);
-  const t=E('text',{y:up?-19:28,'text-anchor':'middle'},mg,'');e.mk[m.id]={g:mg,t,label:m.label,up}}}
-function buildEnt(e){const g=e.g=E('g',{class:'ent st-'+(e.state||'idle'),'data-ent':e.id,transform:`translate(${e.x},${e.y})`},e.type==='group'?LG:LE);const w=e.w,h=e.h;
-  if(e.type==='group'){e.pad={l:0,t:0,r:0,b:0};E('rect',{width:w,height:h,rx:16,class:'grp'},g);E('text',{x:14,y:-7,class:'grpt'},g,e.title);return}
-  // queue / stack / array / capacity draw their title above the shape and their caption below it: the panel wraps all three
-  const P=e.pad=titleAbove(e)?{l:16,t:40,r:Math.max(16,tw(e.sub||'')*11.5-w+14),b:(e.sub?30:8)+barH(e)}:{l:0,t:0,r:0,b:0};
-  E('rect',{x:4-P.l,y:5-P.t,width:w+P.l+P.r,height:h+P.t+P.b,rx:14,class:'shadow'},g);
-  if(P.t)E('rect',{x:-P.l,y:-P.t,width:w+P.l+P.r,height:h+P.t+P.b,rx:14,class:'box'},g);
-  if(e.type==='thread'||e.type==='external'){E('rect',{width:w,height:h,rx:14,class:'box','stroke-dasharray':e.type==='external'?'6 5':null},g);E('text',{x:14,y:17,class:'kind'},g,e.type==='external'?(e.kind||'external'):(e.kind||'thread'));
-    E('text',{x:14,y:36,class:'et'},g,e.title);if(e.sub)E('text',{x:14,y:52,class:'es'},g,e.sub);
-    if(e.type==='thread'){E('path',{d:`M14 ${h-16}H${w-14}`,class:'lane'},g);const c=E('g',{class:'chip'},g);e.chipR=E('rect',{x:w/2,y:h-10,width:10,height:20},c);e.chipT=E('text',{x:w/2,y:h+4,'text-anchor':'middle'},c,'')}
-    E('rect',{x:w/2-34,y:h-62,width:68,height:34,rx:8,class:'slot'},g)}
-  if(e.type==='queue'){const v=e.dir==='v';E('text',{x:0,y:-22,class:'kind'},g,e.kind||'queue');E('text',{x:0,y:-6,class:'et'},g,e.title);e.cntT=E('text',{x:w,y:-6,'text-anchor':'end',class:'cnt'},g,'');
-    E('rect',{width:w,height:h,rx:v?12:h/2,class:'pipe'},g);
-    if(e.cap){E('rect',{x:10,y:h+6,width:w-20,height:4,rx:2,fill:'var(--line)'},g);e.fill=E('rect',{x:10,y:h+6,width:0,height:4,rx:2,class:'fillbar'},g)}
-    if(e.sub)E('text',{x:0,y:h+(e.cap?26:18),class:'es'},g,e.sub);
-    if(!v){E('path',{d:`M${w+4} ${h/2-6}l8 6l-8 6`,fill:'none',stroke:'var(--faint)','stroke-width':1.6},g);E('path',{d:`M-12 ${h/2-6}l8 6l-8 6`,fill:'none',stroke:'var(--faint)','stroke-width':1.6},g)}}
-  if(e.type==='stack'){E('text',{x:0,y:-22,class:'kind'},g,e.kind||'stack');E('text',{x:0,y:-6,class:'et'},g,e.title);e.cntT=E('text',{x:w,y:-6,'text-anchor':'end',class:'cnt'},g,'');
-    E('path',{d:`M0 0V${h-12}Q0 ${h} 12 ${h}H${w-12}Q${w} ${h} ${w} ${h-12}V0`,class:'pipe'},g);   // open at the top: the only way in and out
-    if(e.cap){E('rect',{x:10,y:h+6,width:w-20,height:4,rx:2,fill:'var(--line)'},g);e.fill=E('rect',{x:10,y:h+6,width:0,height:4,rx:2,class:'fillbar'},g)}
-    if(e.sub)E('text',{x:0,y:h+(e.cap?26:18),class:'es'},g,e.sub)}
-  if(e.type==='counter'){E('rect',{width:w,height:h,rx:14,class:'box'},g);E('text',{x:14,y:17,class:'kind'},g,e.kind||'counter');E('text',{x:14,y:36,class:'et'},g,e.title);
-    if(e.sub)E('text',{x:14,y:h-10,class:'es'},g,e.sub);const n=E('g',{class:'num'},g);e.num={g:n,v:E('text',{x:w/2,y:(36+h-(e.sub?22:0))/2+12,'text-anchor':'middle'},n,''),val:null}}
-  if(e.type==='map'){E('rect',{width:w,height:h,rx:14,class:'box'},g);E('text',{x:14,y:17,class:'kind'},g,e.kind||'map');E('text',{x:14,y:36,class:'et'},g,e.title);if(e.sub)E('text',{x:14,y:52,class:'es'},g,e.sub);
-    const top=e.sub?62:48,rh=(h-top-8)/e.rows.length;e.rowY={};e.rows.forEach((r,i)=>{const y=top+i*rh;E('path',{d:`M10 ${y}H${w-10}`,class:'rowl'},g);E('text',{x:14,y:y+rh/2+4,class:'rowk'},g,r.label);e.rowY[r.id]={y:y+rh/2,h:rh,x:14+tw(r.label.trimEnd())*11.6+12}})}
-  if(e.type==='tree'){E('rect',{width:w,height:h,rx:14,class:'box'},g);E('text',{x:14,y:17,class:'kind'},g,e.kind||'tree');E('text',{x:14,y:36,class:'et'},g,e.title);if(e.sub)E('text',{x:14,y:52,class:'es'},g,e.sub);
-    e.tE=E('path',{class:'tne'},g);e.tN=E('g',{},g);e.tn={}}
-  if(e.type==='array'){E('text',{x:0,y:-22,class:'kind'},g,e.kind||'array');E('text',{x:0,y:-6,class:'et'},g,e.title);e.cntT=E('text',{x:w,y:-6,'text-anchor':'end',class:'cnt'},g,'');
-    E('rect',{x:-6,y:-4,width:w+12,height:h+8,rx:8,class:'pipe'},g);arrayGeom(e);e.cells=[];e.hashes=[];
-    for(let i=0;i<e.cols*e.rowsN;i++){const b=e.cellBox(i);e.cells.push(E('rect',{x:b.x+1,y:b.y+1,width:b.w-2,height:b.h-2,rx:2.5,class:'cell','data-i':i,fill:'var(--panel2)'},g));
-      e.hashes.push(E('path',{d:`M${b.x+b.w*.3} ${b.y+b.h*.7}L${b.x+b.w*.7} ${b.y+b.h*.3}`,class:'hash',opacity:0},g))}
-    (e.colNames||[]).forEach((l,i)=>{const b=e.cellBox(i);E('text',{x:b.x+b.w/2,y:11,'text-anchor':'middle',class:'cidx',style:`font-size:${Math.min(11,(b.w-2)/tw(l))}px`},g,l)});
-    (e.rowLabels||[]).forEach((l,i)=>E('text',{x:2,y:e.rowBox[i].y+e.rowBox[i].h/2+4,class:'ridx'},g,l));
-    e.spG=E('g',{},g);e.sp={};e.vG=E('g',{},g);e.vals=[];buildCursors(e,g);
-    if(e.sub)E('text',{x:0,y:h+18,class:'es'},g,e.sub)}
-  if(e.type==='capacity'){E('text',{x:0,y:-22,class:'kind'},g,e.kind||'capacity');E('text',{x:0,y:-6,class:'et'},g,e.title);e.cntT=E('text',{x:w,y:-6,'text-anchor':'end',class:'cnt'},g,'');
-    E('rect',{width:w,height:h,rx:6,class:'pipe'},g);e.segG=E('g',{},g);if(e.sub)E('text',{x:0,y:h+18,class:'es'},g,e.sub)}
-  if(TOOLS[e.type])TOOLS[e.type].build(e,g);
-  e.varG=E('g',{},g);e.varEl={}}
-function slotPos(loc,i,n,id,st){const [eid,slot]=loc;const e=ENT[eid];const s=itemSize(id);
-  if(e.type==='tree'){const L=treeLayout(e,st.ent[eid].nodes),p=L[slot]||Object.values(L)[0]||{x:e.w/2,y:e.h/2,w:0,h:0};return {x:e.x+p.x+p.w/2-s.w/2+8-i*(s.w+4),y:e.y+p.y-p.h/2-3,o:1}}
-  if(e.type==='list'){const b=TOOLS.list.box(e,st.ent[eid],slot);return {x:e.x+b.x+b.w-s.w/2+8-i*(s.w+4),y:e.y+b.y-9,o:1}}
-  if(e.type==='graph'){const b=TOOLS.graph.box(e,st.ent[eid],slot);return {x:e.x+b.x+b.w-s.w/2+8-i*(s.w+4),y:e.y+b.y-3,o:1}}
-  if(e.type==='queue'){if(e.dir==='v')return {x:e.x+e.w/2,y:e.y+10+s.h/2+i*(s.h+7),o:(10+(i+1)*(s.h+7)>e.h+4)?0:1};
-    const x=e.x+e.w-14-s.w/2-i*(s.w+7);return {x,y:e.y+e.h/2,o:x-s.w/2<e.x+4?0:1}}
-  if(e.type==='stack'){const fit=Math.max(1,Math.floor((e.h-4)/(s.h+7))),up=i-Math.max(0,n.length-fit);   // a pile standing on the floor; too tall, and the bottom goes out of sight, never the top
-    return {x:e.x+e.w/2,y:e.y+e.h-8-s.h/2-Math.max(0,up)*(s.h+7),o:up<0?0:1}}
-  if(e.type==='channel')return channelSlot(e,slot,i,s);
-  if(TOOLS[e.type]?.seat)return TOOLS[e.type].seat(e,st.ent[eid],slot,i,n);
-  if(e.type==='map'){const r=e.rowY[slot]||Object.values(e.rowY)[0];return {x:e.x+r.x+s.w/2+i*(s.w+6),y:e.y+r.y,o:1}}
-  const gap=6;let tot=0;const ws=[];for(const t of n)ws.push(itemSize(t).w);tot=ws.reduce((a,b)=>a+b,0)+gap*(ws.length-1);let x=e.x+e.w/2-tot/2;for(let k=0;k<i;k++)x+=ws[k]+gap;
-  return {x:x+s.w/2,y:e.y+e.h-45,o:1}}
-
-/* ---------------- wires ---------------- */
-function anchor([eid,side,t=.5]){const e=ENT[eid],out=e.type==='channel'?e.pad.l:0;const p=side==='l'?[e.x-out,e.y+e.h*t]:side==='r'?[e.x+e.w+out,e.y+e.h*t]:side==='t'?[e.x+e.w*t,e.y]:[e.x+e.w*t,e.y+e.h];return {p,side}}
-const WK={call:['var(--c2)',null],queue:['var(--c1)',null],ret:['var(--c4)','7 6'],cb:['var(--c3)','2 6'],ipc:['var(--c6)','10 4 2 4'],data:['var(--c6)',null]};
-function buildWire(w){WIRE[w.id]=w;const a=anchor(w.a),b=anchor(w.b);const d=Math.max(30,Math.hypot(b.p[0]-a.p[0],b.p[1]-a.p[1])*(w.bend||.4));
-  const cp=(q)=>q.side==='l'?[q.p[0]-d,q.p[1]]:q.side==='r'?[q.p[0]+d,q.p[1]]:q.side==='t'?[q.p[0],q.p[1]-d]:[q.p[0],q.p[1]+d];
-  const c1=cp(a),c2=cp(b);const [c,dash]=WK[w.kind]||WK.call;
-  const defs=svg.querySelector('defs')||E('defs',{},svg);if(!svg.querySelector('#ah-'+w.kind)){const m=E('marker',{id:'ah-'+w.kind,viewBox:'0 0 10 10',refX:9,refY:5,markerWidth:6,markerHeight:6,orient:'auto'},defs);E('path',{d:'M0 0L10 5L0 10z',fill:c},m)}
-  w.el=E('path',{d:`M${a.p} C${c1} ${c2} ${b.p}`,class:'wire'+(w.hidden?' hid':''),stroke:c,'stroke-dasharray':dash,'marker-end':`url(#ah-${w.kind})`},LW);w.L=w.el.getTotalLength();w.color=c;
-  if(w.label){const m=w.el.getPointAtLength(w.L*(w.lt||.5));w.lab=E('text',{x:m.x,y:m.y-7,'text-anchor':'middle',class:'wl'+(w.hidden?' hid':''),fill:c},LWL,w.label)}}
-const wpt=(w,t)=>{const p=w.el.getPointAtLength(w.L*t);return [p.x,p.y]};
 
 /* ---------------- state ---------------- */
 // state = {loc:{'ent/slot':[itemIds]}, item:{id:{done,total,tag}}, ent:{id:{state,on,vars:{},cur:{k:at},spans:{id:{from,to,row,color,label}},cells:[],hash:[],vals:[],n,segs:[]}}, ptr:{id:{from,to,color,label}}, wires:{id:shown}}
@@ -2208,6 +2121,225 @@ function apply(st,o){const x=o.ent&&st.ent[o.ent];
     case 'drop':x.vs=x.vs.filter(v=>v.id!==o.id);break;
     case 'cas':x.cas={ok:x.n===o.expect,expect:o.expect,was:x.n};if(x.cas.ok)x.n=o.set;break;
   }}
+
+const NEAR=1e-9;                                           // sums of probabilities this close count as equal: exp() may differ in the last digit from machine to machine
+const tFlat=(v,at=[])=>Array.isArray(v)?Object.assign({},...v.map((q,i)=>tFlat(q,[...at,i]))):{[at]:v},cellsOf=s=>s.reduce((a,b)=>a*b,1);
+const tMap=(vals,f)=>Object.fromEntries(Object.entries(vals).map(([k,v])=>[f(k.split(',').map(Number)),v]).filter(([k])=>k));   // f(index): where the number goes, null when it does not come along
+// graph: depth first, from every node and along every edge as declared. back: the edges to a node still being walked; cycle: the first one met
+function graphWalk(ids,edges){const seen={},path=[],back=[];let cycle=null;const go=a=>{seen[a]=1;path.push(a);
+    for(const q of edges)if(q.from===a){if(seen[q.to]===1){back.push(q);cycle??=path.slice(path.indexOf(q.to))}else if(!seen[q.to])go(q.to)}path.pop();seen[a]=2};for(const i of ids)if(!seen[i])go(i);return {back,cycle}}
+function graphLayers(ids,edges){const {back}=graphWalk(ids,edges),fwd=edges.filter(q=>!back.includes(q)),L=Object.fromEntries(ids.map(i=>[i,0]));for(let moved=true;moved;){moved=false;for(const q of fwd)if(L[q.to]<=L[q.from]){L[q.to]=L[q.from]+1;moved=true}}return L}
+
+/* the tools with rules of their own: init (the state they start with) and apply (one operation) */
+const TOOLS={
+  lock:{init:()=>({held:[],waitq:[]})},
+  bell:{init:e=>({waitq:[],rung:false,left:e.kind==='latch'?e.count:undefined})},
+  channel:{init:()=>({sendq:[],recvq:[],closed:false})},
+  timer:{init:()=>({armed:false,left:0,for:'',fired:0})},
+  timeline:{init:()=>({now:0,blocks:{},msgs:{}})},
+  gate:{init:()=>({res:{},votes:[],verdict:'wait'})},
+  version:{init:e=>({vs:e.versions.map(v=>({...v,s:v.id===e.current?'cur':'old'})),pins:[]})},
+  // linked structures and the heap: build_zoom.py (class Structs) plays the same rules: change both together
+  list:{init:e=>({nodes:e.nodes.map(n=>({...n}))}),
+    apply(x,o){const L=x.nodes,i=L.findIndex(n=>n.id===o.id);
+      if(o.op==='insert')L.splice(o.at==='head'?0:o.at==='tail'?L.length:L.findIndex(n=>n.id===o.after)+1,0,{id:o.id,label:o.label,note:o.note,color:o.color});
+      if(o.op==='remove')L.splice(i,1);if(o.op==='tofront')L.unshift(...L.splice(i,1));if(o.op==='node')Object.assign(L[i],o.set)}},
+  skiplist:{init:e=>({nodes:e.nodes.map(n=>({...n})),found:null}),
+    apply(x,o,e){const L=x.nodes;x.found=null;
+      if(o.op==='insert'){const i=L.findIndex(n=>n.key>o.key);L.splice(i<0?L.length:i,0,{id:o.id,key:o.key,h:o.h,label:o.label})}
+      if(o.op==='remove')L.splice(L.findIndex(n=>n.id===o.id),1);
+      if(o.op==='find'&&!o.off){let at=-1,lv=e.levels;const path=[[null,lv]];   // null = the head tower. Right while the next key is not past it, else down
+        while(true){const nx=L.findIndex((n,i)=>i>at&&n.h>=lv);if(nx>=0&&L[nx].key<=o.key)at=nx;else if(lv>1)lv--;else break;path.push([at<0?null:L[at].id,lv])}
+        x.found={key:o.key,path,hit:at>=0&&L[at].key===o.key}}}},
+  heap:{init:e=>({items:e.items.map(i=>({...i})),swaps:[]}),
+    apply(x,o,e){const H=x.items,before=(a,b)=>e.kind==='max'?H[a].key>H[b].key:H[a].key<H[b].key,i=H.findIndex(q=>q.id===o.id);x.swaps=[];   // swaps: what the last operation exchanged, in order
+      const swap=(a,b)=>{[H[a],H[b]]=[H[b],H[a]];x.swaps.push([a,b]);return b},up=a=>{while(a>0&&before(a,(a-1)>>1))a=swap(a,(a-1)>>1)};
+      const down=a=>{for(;;){let c=2*a+1;if(c+1<H.length&&before(c+1,c))c++;if(c>=H.length||!before(c,a))return;a=swap(a,c)}};   // of two equal children the left one
+      const fix=a=>{up(a);if(!x.swaps.length)down(a)},take=a=>{const last=H.pop();if(a<H.length){H[a]=last;fix(a)}};
+      if(o.op==='push'){H.push({id:o.id,key:o.key,label:o.label});up(H.length-1)}if(o.op==='pop')take(0);if(o.op==='remove')take(i);if(o.op==='rekey'){H[i].key=o.key;fix(i)}}},
+  hashtable:{init(e){const x={buckets:e.buckets,entries:[],slots:e.scheme==='probe'?Array(e.buckets).fill(null):null,found:null};for(const q of e.entries||[])this.apply(x,{op:'insert',...q});return x},
+    // entries in the order they came in: a chain is the ones of its bucket. slots (probing only): null = never used, {key:null} = a tombstone
+    apply(x,o){const place=q=>{let i=q.hash%x.buckets;while(x.slots[i]&&x.slots[i].key!==null)i=(i+1)%x.buckets;x.slots[i]={key:q.key}},had=x.entries.find(q=>q.key===o.key);x.found=null;
+      if(o.op==='insert'){if(had)had.value=o.value;else{const q={key:o.key,value:o.value,hash:o.hash};x.entries.push(q);if(x.slots)place(q)}}
+      if(o.op==='remove'){x.entries=x.entries.filter(q=>q!==had);if(x.slots)x.slots[x.slots.findIndex(s=>s&&s.key===o.key)]={key:null}}
+      if(o.op==='rehash'){x.buckets=o.buckets;if(x.slots){x.slots=Array(o.buckets).fill(null);x.entries.forEach(place)}}
+      if(o.op==='find'&&!o.off){const b=o.hash%x.buckets,path=[];   // path: the bucket and then the keys compared in its chain; when probing, the slots looked at
+        if(x.slots)for(let k=0;k<x.buckets;k++){const i=(b+k)%x.buckets;path.push(i);if(!x.slots[i]||x.slots[i].key===o.key)break}
+        else{path.push(b);for(const q of x.entries.filter(q=>q.hash%x.buckets===b)){path.push(q.key);if(q.key===o.key)break}}
+        x.found={key:o.key,path,hit:!!had}}}},
+  // a ring, the records of a log, the fields of a record, a call stack: build_zoom.py (class Bytes) plays the same rules
+  ring:{init:e=>({slots:Array(e.slots).fill(null),r:0,w:0,len:0,places:[],found:null}),
+    apply(x,o,e){const n=e.slots;x.found=null;
+      if(o.op==='enq'){x.slots[x.w]={v:o.v,who:o.who};x.w=(x.w+1)%n;if(x.len===n)x.r=(x.r+1)%n;else x.len++}   // full (and overwriting): the oldest one is gone, so reading goes on one further
+      if(o.op==='deq'){x.slots[x.r]=null;x.r=(x.r+1)%n;x.len--}
+      if(o.op==='place')x.places.push({id:o.id,at:o.at,label:o.label,kind:o.kind||'key'});if(o.op==='unplace')x.places=x.places.filter(p=>p.id!==o.id);
+      if(o.op==='find'&&!o.off)for(let k=0;k<n&&!x.found;k++){const at=(o.from+k)%n,p=x.places.find(p=>p.kind==='node'&&p.at===at);if(p)x.found={from:o.from,at,id:p.id}}}},
+  log:{init:e=>({recs:[],pads:[],start:e.range[0],end:e.range[0]}),
+    apply(x,o,e){const B=e.blockSize,room=()=>B?B-x.end%B:Infinity;
+      if(o.op==='truncate'){x.recs=x.recs.filter(r=>r.segs[0][0]>=o.to);x.pads=x.pads.filter(p=>p[0]>=o.to);x.start=o.to;return}
+      if(e.onFull==='pad'&&o.size>room()){const b=x.end+room();x.pads.push([x.end,b]);x.end=b}   // does not fit in what is left of the block: fill that up, start in the next one
+      const segs=[];for(let left=o.size;left>0;){const n=Math.min(room(),left);segs.push([x.end,x.end+n]);x.end+=n;left-=n}
+      x.recs.push({id:o.id,size:o.size,label:o.label,who:o.who,segs})}},
+  record:{init:()=>({vals:{},open:null}),
+    apply(x,o){if(o.op==='zoom')x.open=o.off?null:o.field;else if(String(o.v)==='')delete x.vals[o.field];else x.vals[o.field]=o.v}},
+  callstack:{init:e=>({frames:(e.frames||[]).map(f=>({id:f.id,fn:f.fn,vars:{...f.vars}})),last:null}),
+    apply(x,o){const F=x.frames;x.last=null;
+      if(o.op==='call')F.push({id:o.id,fn:o.fn,vars:{...o.vars}});if(o.op==='local')F[F.length-1].vars[o.k]=o.v;
+      if(o.op==='return'){const f=F.pop();if(o.into!=null)F[F.length-1].vars[o.into]=o.v;x.last={op:'return',v:o.v,gone:[f.id]}}
+      if(o.op==='throw'){const gone=[];while(F.length&&F[F.length-1].id!==o.catch)gone.push(F.pop().id);x.last={op:'throw',v:o.v,catch:o.catch,gone}}}},   // from the running one down, until somebody catches it
+  // a tensor, a distribution, a ruler with marks, a graph: build_zoom.py (class Maths) plays the same rules
+  tensor:{init:e=>({shape:[...e.shape],vals:tFlat(e.values||[]),slices:{}}),
+    apply(x,o,e,st){const d=o.dim,T=id=>st.ent[id],full=y=>Object.keys(y.vals).length===cellsOf(y.shape);
+      if(o.op==='put')x.vals[o.at]=o.v;if(o.op==='clear')delete x.vals[o.at];
+      if(o.op==='slice'){if(o.off)delete x.slices[o.id];else{const {op,ent,id,...q}=o;x.slices[id]={...x.slices[id],...q}}}
+      if(o.op==='take')T(o.into).vals=tMap(x.vals,k=>k[d]===o.index&&k.filter((_,i)=>i!==d));
+      if(o.op==='split'){let at=0;for(const y of o.into.map(T)){const n=y.shape[d],a=at;y.vals=tMap(x.vals,k=>k[d]>=a&&k[d]<a+n&&k.map((v,i)=>i===d?v-a:v));at+=n}}
+      if(o.op==='concat'){let at=0;const all={};for(const y of o.from.map(T)){const a=at;Object.assign(all,tMap(y.vals,k=>k.map((v,i)=>i===d?v+a:v)));at+=y.shape[d]}x.vals=all}
+      if(o.op==='add'||o.op==='matmul'){const [A,B]=o.from.map(T),out={};
+        if(full(A)&&full(B)){if(o.op==='add'){const wide=String(A.shape)!==String(B.shape);for(const k in A.vals)out[k]=A.vals[k]+B.vals[wide?k.split(',').pop():k]}   // one row, added to every row
+          else for(let i=0;i<A.shape[0];i++)for(let j=0;j<B.shape[1];j++){let s=0;for(let k=0;k<A.shape[1];k++)s+=A.vals[[i,k]]*B.vals[[k,j]];out[[i,j]]=s}}
+        x.vals=out}
+      if(o.op==='reshape'){const was=x.shape;x.vals=tMap(x.vals,k=>{let n=k.reduce((a,v,i)=>a*was[i]+v,0);return [...o.shape].reverse().map(m=>{const i=n%m;n=(n-i)/m;return i}).reverse()});x.shape=[...o.shape];x.slices={}}}},
+  dist:{init:e=>({bars:e.items.map(q=>({id:q.id,label:q.label,v:q.v,cut:false})),prob:false,pick:null}),
+    apply(x,o){const live=x.bars.filter(q=>!q.cut),norm=L=>{let s=0;for(const q of L)s+=q.v;for(const q of L)q.v/=s};x.pick=null;
+      if(o.op==='score')x.bars.find(q=>q.id===o.id).v=o.v;if(o.op==='scale')for(const q of x.bars)q.v/=o.div;
+      if(o.op==='softmax'){const m=Math.max(...live.map(q=>q.v));for(const q of x.bars)q.v=q.cut?0:Math.exp(q.v-m);norm(live);x.prob=true}
+      if(o.op==='cut'){const order=[...live].sort((a,b)=>b.v-a.v);let keep=[];   // of equals the one declared first comes first (sort is stable)
+        if(o.top!==undefined)keep=order.slice(0,o.top);else{let s=0;for(const q of order){keep.push(q);s+=q.v;if(s>=o.p-NEAR)break}}
+        for(const q of live)q.cut=!keep.includes(q);if(x.prob)norm(live.filter(q=>!q.cut))}
+      if(o.op==='pick'){let hit=live[live.length-1];if(o.how)hit=live.reduce((a,q)=>q.v>a.v?q:a);else{let s=0;for(const q of live){s+=q.v;if(s>o.u+NEAR){hit=q;break}}}x.pick={id:hit.id,u:o.u??null}}}},
+  buckets:{init:()=>({drops:[]}),
+    apply(x,o,e){if(o.op==='remove'){x.drops=x.drops.filter(q=>q.id!==o.id);return}
+      const m=(e.mode==='down'?e.marks.filter(m=>m<=o.v).pop():e.marks.find(m=>m>=o.v))??null;x.drops.push({id:o.id,v:o.v,label:o.label,mark:m,ok:m!==null&&!(e.maxRatio!==undefined&&m/o.v>e.maxRatio)})}},
+  graph:{init(e){const x={nodes:e.nodes.map(n=>({...n})),edges:e.edges.map(([from,to])=>({from,to})),order:null,visited:[],marks:{},found:null};this.relay(x);return x},
+    relay(x){x.layer=graphLayers(x.nodes.map(n=>n.id),x.edges)},
+    apply(x,o,e){const ids=x.nodes.map(n=>n.id),L=x.visited;
+      if(o.op==='sort'){x.order=[];while(x.order.length<ids.length)x.order.push(ids.find(i=>!x.order.includes(i)&&x.edges.every(q=>q.to!==i||x.order.includes(q.from))));return}   // again and again the first declared one whose predecessors are all in
+      if(o.op==='visit'){L.push({id:o.id,n:L.length?L[L.length-1].n+1:1});return}
+      if(o.op==='mark'){if(o.off){x.marks={};x.visited=[]}else for(const i of o.ids)x.marks[i]={color:o.color,label:o.label};return}
+      if(o.op==='find'){x.found=o.off?null:{cycle:graphWalk(ids,x.edges).cycle};return}
+      if(o.op==='node'&&ids.includes(o.id)){Object.assign(x.nodes.find(n=>n.id===o.id),o.set);return}
+      if(o.op==='node')x.nodes.push({id:o.id,label:o.label,note:o.note,tag:o.tag,color:o.color});
+      if(o.op==='unnode'){x.nodes=x.nodes.filter(n=>n.id!==o.id);x.visited=L.filter(q=>q.id!==o.id);delete x.marks[o.id]}
+      if(o.op==='edge'){if(o.off)x.edges=x.edges.filter(q=>q.from!==o.from||q.to!==o.to);else x.edges.push({from:o.from,to:o.to,label:o.label})}
+      x.order=x.found=null;this.relay(x)}},                   // another graph now: its order and its cycle are no longer known
+  // which station, stage, branch or state comes next: build_zoom.py (class Flows) plays the same rules
+  loop:{init:()=>({at:null,round:0,skipped:[],stopped:false}),
+    apply(x,o,e){if(o.op==='break'){x.at=null;x.stopped=true;return}
+      const S=e.stations.map(s=>s.id),i=S.indexOf(x.at),k=o.to===undefined?(i+1)%S.length:S.indexOf(o.to),again=i<0||k<=i;   // a new round; what lies before its first stop is skipped as well
+      x.at=S[k];x.round+=again?1:0;x.skipped=again?S.slice(0,k):[...x.skipped,...S.slice(i+1,k)]}},
+  pipeline:{init:()=>({mark:null}),
+    where(st,e,id){const k=Object.keys(st.loc).find(k=>k.startsWith(e.id+'/')&&st.loc[k].includes(id));if(!k)return null;const s=k.slice(e.id.length+1),i=s.indexOf('.');return {dir:s.slice(0,i),stage:s.slice(i+1)}},
+    apply(x,o,e,st){const S=e.stages.map(s=>s.id),p=o.item?this.where(st,e,o.item):x.mark,k=p?S.indexOf(p.stage):-1;
+      const to=o.op==='turn'?{stage:p.stage,dir:'out'}:p&&(p.dir==='out'||k===S.length-1)?{stage:S[k-1],dir:'out'}:{stage:S[k+1],dir:'in'};
+      if(o.item){unplace(st,o.item);locOf(st,e.id,to.dir+'.'+to.stage).push(o.item)}else x.mark=to}},
+  dispatch:{init:e=>({last:null,counts:Object.fromEntries(e.branches.map(b=>[b.id,0])),next:0}),
+    apply(x,o,e,st){const B=e.branches,fits=v=>Array.isArray(v)?v.includes(o.key):!!v&&typeof o.key==='number'&&v.lo<=o.key&&o.key<v.hi;
+      const b=e.by==='hash'?B[o.hash%B.length]:e.by==='round'?B[x.next]:B.find(b=>fits(b.when))||B.find(b=>b.default);if(e.by==='round')x.next=(x.next+1)%B.length;
+      x.counts[b.id]++;x.last={key:o.key,hash:o.hash,branch:b.id};if(o.item){unplace(st,o.item);locOf(st,e.id,b.id).push(o.item)}}},
+  statemachine:{init:e=>({cur:e.start,last:null}),
+    apply(x,o,e){const t=e.transitions.find(t=>t.from===x.cur&&(o.on===undefined||t.on===o.on)&&(o.to===undefined||t.to===o.to));x.cur=t.to;x.last={from:t.from,to:t.to,on:t.on}}}};
+
+// the state before the first step (after the setup) and after every step
+function replay(){const SNAP=[];let st=init();SNAP.push(JSON.parse(JSON.stringify(st)));for(const s of S.steps){for(const b of s.beats||[])for(const o of [].concat(b))apply(st,o);SNAP.push(JSON.parse(JSON.stringify(st)))}return SNAP}
+return {ENT,ITEMD,WIRES,nameOf,cellAt,ruleOf,apply,replay};
+}
+/*SCENE_CORE_END*/
+
+function makeScene(S,svg,getArea,onStep){
+const cam=E('g',{class:'cam'},svg),LG=E('g',{},cam),LW=E('g',{},cam),LE=E('g',{},cam),LWL=E('g',{},cam),LP=E('g',{},cam),LA=E('g',{},cam),LT=E('g',{},cam),LFX=E('g',{},cam);let camT={k:1,tx:0,ty:0};
+
+
+const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+const lerp=(a,b,t)=>a+(b-a)*t,clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const ease=t=>t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+const core=sceneCore(S),{ENT,ITEMD,nameOf,cellAt,ruleOf,apply}=core,WIRE={},WIRES=core.WIRES.map(w=>w.ch?channelWire(w):w);
+
+const col=c=>c&&c.startsWith('c')?`var(--${c})`:(c||'var(--c6)');
+const tcol=id=>id==='other'?'var(--faint)':col((ITEMD[id]||{}).color);
+const tw=s=>{let n=0;for(const ch of String(s))n+=ch.charCodeAt(0)>255?1:.6;return n};
+
+/* ---------------- entities ---------------- */
+const TS={w:52,h:26};                                   // plain token size
+function itemSize(id){const d=ITEMD[id]||{};if(d.kind==='req')return {w:150,h:38};if(d.kind==='gray')return {w:30,h:22};if(d.kind==='future')return {w:futWidth(id),h:26};return {w:Math.max(46,tw(d.label||id)*8.4+20),h:26}}
+const titleAbove=e=>['queue','stack','array','capacity','channel','timeline'].includes(e.type);
+const barH=e=>e.cap&&e.type!=='channel'?8:0;                // the fill bar under a queue / stack
+/* array geometry: labels and lanes live inside w × h. A row gets a lane above / below its cells only if a cursor or a span ever visits it */
+const LANE=28,SPANH=15,LABH=15;
+const allOps=()=>[...(S.setup||[]),...S.steps.flatMap(s=>(s.beats||[]).flat())];
+function arrayGeom(e){const rowOf=at=>Math.floor(cellAt(e,at)/e.cols),side={},up=new Set(),down=new Set(),spans=new Set(),rowBy={};
+  for(const c of e.cursors||[]){side[c.id]=c.side==='b'?down:up;side[c.id].add(rowOf(c.at))}
+  for(const o of allOps())if(o.ent===e.id){if(o.op==='cursor')side[o.id].add(rowOf(o.at));if(o.op==='span'&&!o.off)spans.add(rowBy[o.id]=o.row??rowBy[o.id]??0)}
+  e.colNames=e.colLabels||(e.index?Array.from({length:e.cols},(_,i)=>i):null);
+  const left=e.rowLabels?Math.max(...e.rowLabels.map(tw))*11+10:0,top=e.colNames?LABH:0,cw=(e.w-left)/e.cols;
+  const ch=(e.h-top-LANE*(up.size+down.size)-SPANH*spans.size)/e.rowsN;let y=top;
+  e.rowBox=Array.from({length:e.rowsN},(_,i)=>{y+=up.has(i)?LANE:0;const R={y,h:ch,spanY:y+ch+(down.has(i)?LANE:0)+12};y+=ch+(down.has(i)?LANE:0)+(spans.has(i)?SPANH:0);return R});
+  e.cellBox=i=>{const row=Math.floor(i/e.cols),R=e.rowBox[row];return {x:left+(i%e.cols)*cw,y:R.y,w:cw,h:ch,top:R.y-(row===0&&top&&!up.has(0)?LABH:0),left:i%e.cols?left+(i%e.cols)*cw:0}}}   // top / left: where an arrow from above / from the left lands, clear of the column / row label
+function buildCursors(e,g){e.mk={};for(const m of e.cursors||[]){const up=m.side!=='b';const mg=E('g',{class:'mk','data-id':m.id},g);E('path',{d:up?'M0 -5l-6 -9h12z':'M0 5l-6 9h12z',fill:col(m.color)},mg);
+  const t=E('text',{y:up?-19:28,'text-anchor':'middle'},mg,'');e.mk[m.id]={g:mg,t,label:m.label,up}}}
+function buildEnt(e){const g=e.g=E('g',{class:'ent st-'+(e.state||'idle'),'data-ent':e.id,transform:`translate(${e.x},${e.y})`},e.type==='group'?LG:LE);const w=e.w,h=e.h;
+  if(e.type==='group'){e.pad={l:0,t:0,r:0,b:0};E('rect',{width:w,height:h,rx:16,class:'grp'},g);E('text',{x:14,y:-7,class:'grpt'},g,e.title);return}
+  // queue / stack / array / capacity draw their title above the shape and their caption below it: the panel wraps all three
+  const P=e.pad=titleAbove(e)?{l:16,t:40,r:Math.max(16,tw(e.sub||'')*11.5-w+14),b:(e.sub?30:8)+barH(e)}:{l:0,t:0,r:0,b:0};
+  E('rect',{x:4-P.l,y:5-P.t,width:w+P.l+P.r,height:h+P.t+P.b,rx:14,class:'shadow'},g);
+  if(P.t)E('rect',{x:-P.l,y:-P.t,width:w+P.l+P.r,height:h+P.t+P.b,rx:14,class:'box'},g);
+  if(e.type==='thread'||e.type==='external'){E('rect',{width:w,height:h,rx:14,class:'box','stroke-dasharray':e.type==='external'?'6 5':null},g);E('text',{x:14,y:17,class:'kind'},g,e.type==='external'?(e.kind||'external'):(e.kind||'thread'));
+    E('text',{x:14,y:36,class:'et'},g,e.title);if(e.sub)E('text',{x:14,y:52,class:'es'},g,e.sub);
+    if(e.type==='thread'){E('path',{d:`M14 ${h-16}H${w-14}`,class:'lane'},g);const c=E('g',{class:'chip'},g);e.chipR=E('rect',{x:w/2,y:h-10,width:10,height:20},c);e.chipT=E('text',{x:w/2,y:h+4,'text-anchor':'middle'},c,'')}
+    E('rect',{x:w/2-34,y:h-62,width:68,height:34,rx:8,class:'slot'},g)}
+  if(e.type==='queue'){const v=e.dir==='v';E('text',{x:0,y:-22,class:'kind'},g,e.kind||'queue');E('text',{x:0,y:-6,class:'et'},g,e.title);e.cntT=E('text',{x:w,y:-6,'text-anchor':'end',class:'cnt'},g,'');
+    E('rect',{width:w,height:h,rx:v?12:h/2,class:'pipe'},g);
+    if(e.cap){E('rect',{x:10,y:h+6,width:w-20,height:4,rx:2,fill:'var(--line)'},g);e.fill=E('rect',{x:10,y:h+6,width:0,height:4,rx:2,class:'fillbar'},g)}
+    if(e.sub)E('text',{x:0,y:h+(e.cap?26:18),class:'es'},g,e.sub);
+    if(!v){E('path',{d:`M${w+4} ${h/2-6}l8 6l-8 6`,fill:'none',stroke:'var(--faint)','stroke-width':1.6},g);E('path',{d:`M-12 ${h/2-6}l8 6l-8 6`,fill:'none',stroke:'var(--faint)','stroke-width':1.6},g)}}
+  if(e.type==='stack'){E('text',{x:0,y:-22,class:'kind'},g,e.kind||'stack');E('text',{x:0,y:-6,class:'et'},g,e.title);e.cntT=E('text',{x:w,y:-6,'text-anchor':'end',class:'cnt'},g,'');
+    E('path',{d:`M0 0V${h-12}Q0 ${h} 12 ${h}H${w-12}Q${w} ${h} ${w} ${h-12}V0`,class:'pipe'},g);   // open at the top: the only way in and out
+    if(e.cap){E('rect',{x:10,y:h+6,width:w-20,height:4,rx:2,fill:'var(--line)'},g);e.fill=E('rect',{x:10,y:h+6,width:0,height:4,rx:2,class:'fillbar'},g)}
+    if(e.sub)E('text',{x:0,y:h+(e.cap?26:18),class:'es'},g,e.sub)}
+  if(e.type==='counter'){E('rect',{width:w,height:h,rx:14,class:'box'},g);E('text',{x:14,y:17,class:'kind'},g,e.kind||'counter');E('text',{x:14,y:36,class:'et'},g,e.title);
+    if(e.sub)E('text',{x:14,y:h-10,class:'es'},g,e.sub);const n=E('g',{class:'num'},g);e.num={g:n,v:E('text',{x:w/2,y:(36+h-(e.sub?22:0))/2+12,'text-anchor':'middle'},n,''),val:null}}
+  if(e.type==='map'){E('rect',{width:w,height:h,rx:14,class:'box'},g);E('text',{x:14,y:17,class:'kind'},g,e.kind||'map');E('text',{x:14,y:36,class:'et'},g,e.title);if(e.sub)E('text',{x:14,y:52,class:'es'},g,e.sub);
+    const top=e.sub?62:48,rh=(h-top-8)/e.rows.length;e.rowY={};e.rows.forEach((r,i)=>{const y=top+i*rh;E('path',{d:`M10 ${y}H${w-10}`,class:'rowl'},g);E('text',{x:14,y:y+rh/2+4,class:'rowk'},g,r.label);e.rowY[r.id]={y:y+rh/2,h:rh,x:14+tw(r.label.trimEnd())*11.6+12}})}
+  if(e.type==='tree'){E('rect',{width:w,height:h,rx:14,class:'box'},g);E('text',{x:14,y:17,class:'kind'},g,e.kind||'tree');E('text',{x:14,y:36,class:'et'},g,e.title);if(e.sub)E('text',{x:14,y:52,class:'es'},g,e.sub);
+    e.tE=E('path',{class:'tne'},g);e.tN=E('g',{},g);e.tn={}}
+  if(e.type==='array'){E('text',{x:0,y:-22,class:'kind'},g,e.kind||'array');E('text',{x:0,y:-6,class:'et'},g,e.title);e.cntT=E('text',{x:w,y:-6,'text-anchor':'end',class:'cnt'},g,'');
+    E('rect',{x:-6,y:-4,width:w+12,height:h+8,rx:8,class:'pipe'},g);arrayGeom(e);e.cells=[];e.hashes=[];
+    for(let i=0;i<e.cols*e.rowsN;i++){const b=e.cellBox(i);e.cells.push(E('rect',{x:b.x+1,y:b.y+1,width:b.w-2,height:b.h-2,rx:2.5,class:'cell','data-i':i,fill:'var(--panel2)'},g));
+      e.hashes.push(E('path',{d:`M${b.x+b.w*.3} ${b.y+b.h*.7}L${b.x+b.w*.7} ${b.y+b.h*.3}`,class:'hash',opacity:0},g))}
+    (e.colNames||[]).forEach((l,i)=>{const b=e.cellBox(i);E('text',{x:b.x+b.w/2,y:11,'text-anchor':'middle',class:'cidx',style:`font-size:${Math.min(11,(b.w-2)/tw(l))}px`},g,l)});
+    (e.rowLabels||[]).forEach((l,i)=>E('text',{x:2,y:e.rowBox[i].y+e.rowBox[i].h/2+4,class:'ridx'},g,l));
+    e.spG=E('g',{},g);e.sp={};e.vG=E('g',{},g);e.vals=[];buildCursors(e,g);
+    if(e.sub)E('text',{x:0,y:h+18,class:'es'},g,e.sub)}
+  if(e.type==='capacity'){E('text',{x:0,y:-22,class:'kind'},g,e.kind||'capacity');E('text',{x:0,y:-6,class:'et'},g,e.title);e.cntT=E('text',{x:w,y:-6,'text-anchor':'end',class:'cnt'},g,'');
+    E('rect',{width:w,height:h,rx:6,class:'pipe'},g);e.segG=E('g',{},g);if(e.sub)E('text',{x:0,y:h+18,class:'es'},g,e.sub)}
+  if(TOOLS[e.type])TOOLS[e.type].build(e,g);
+  e.varG=E('g',{},g);e.varEl={}}
+function slotPos(loc,i,n,id,st){const [eid,slot]=loc;const e=ENT[eid];const s=itemSize(id);
+  if(e.type==='tree'){const L=treeLayout(e,st.ent[eid].nodes),p=L[slot]||Object.values(L)[0]||{x:e.w/2,y:e.h/2,w:0,h:0};return {x:e.x+p.x+p.w/2-s.w/2+8-i*(s.w+4),y:e.y+p.y-p.h/2-3,o:1}}
+  if(e.type==='list'){const b=TOOLS.list.box(e,st.ent[eid],slot);return {x:e.x+b.x+b.w-s.w/2+8-i*(s.w+4),y:e.y+b.y-9,o:1}}
+  if(e.type==='graph'){const b=TOOLS.graph.box(e,st.ent[eid],slot);return {x:e.x+b.x+b.w-s.w/2+8-i*(s.w+4),y:e.y+b.y-3,o:1}}
+  if(e.type==='queue'){if(e.dir==='v')return {x:e.x+e.w/2,y:e.y+10+s.h/2+i*(s.h+7),o:(10+(i+1)*(s.h+7)>e.h+4)?0:1};
+    const x=e.x+e.w-14-s.w/2-i*(s.w+7);return {x,y:e.y+e.h/2,o:x-s.w/2<e.x+4?0:1}}
+  if(e.type==='stack'){const fit=Math.max(1,Math.floor((e.h-4)/(s.h+7))),up=i-Math.max(0,n.length-fit);   // a pile standing on the floor; too tall, and the bottom goes out of sight, never the top
+    return {x:e.x+e.w/2,y:e.y+e.h-8-s.h/2-Math.max(0,up)*(s.h+7),o:up<0?0:1}}
+  if(e.type==='channel')return channelSlot(e,slot,i,s);
+  if(TOOLS[e.type]?.seat)return TOOLS[e.type].seat(e,st.ent[eid],slot,i,n);
+  if(e.type==='map'){const r=e.rowY[slot]||Object.values(e.rowY)[0];return {x:e.x+r.x+s.w/2+i*(s.w+6),y:e.y+r.y,o:1}}
+  const gap=6;let tot=0;const ws=[];for(const t of n)ws.push(itemSize(t).w);tot=ws.reduce((a,b)=>a+b,0)+gap*(ws.length-1);let x=e.x+e.w/2-tot/2;for(let k=0;k<i;k++)x+=ws[k]+gap;
+  return {x:x+s.w/2,y:e.y+e.h-45,o:1}}
+
+/* ---------------- wires ---------------- */
+function anchor([eid,side,t=.5]){const e=ENT[eid],out=e.type==='channel'?e.pad.l:0;const p=side==='l'?[e.x-out,e.y+e.h*t]:side==='r'?[e.x+e.w+out,e.y+e.h*t]:side==='t'?[e.x+e.w*t,e.y]:[e.x+e.w*t,e.y+e.h];return {p,side}}
+const WK={call:['var(--c2)',null],queue:['var(--c1)',null],ret:['var(--c4)','7 6'],cb:['var(--c3)','2 6'],ipc:['var(--c6)','10 4 2 4'],data:['var(--c6)',null]};
+function buildWire(w){WIRE[w.id]=w;const a=anchor(w.a),b=anchor(w.b);const d=Math.max(30,Math.hypot(b.p[0]-a.p[0],b.p[1]-a.p[1])*(w.bend||.4));
+  const cp=(q)=>q.side==='l'?[q.p[0]-d,q.p[1]]:q.side==='r'?[q.p[0]+d,q.p[1]]:q.side==='t'?[q.p[0],q.p[1]-d]:[q.p[0],q.p[1]+d];
+  const c1=cp(a),c2=cp(b);const [c,dash]=WK[w.kind]||WK.call;
+  const defs=svg.querySelector('defs')||E('defs',{},svg);if(!svg.querySelector('#ah-'+w.kind)){const m=E('marker',{id:'ah-'+w.kind,viewBox:'0 0 10 10',refX:9,refY:5,markerWidth:6,markerHeight:6,orient:'auto'},defs);E('path',{d:'M0 0L10 5L0 10z',fill:c},m)}
+  w.el=E('path',{d:`M${a.p} C${c1} ${c2} ${b.p}`,class:'wire'+(w.hidden?' hid':''),stroke:c,'stroke-dasharray':dash,'marker-end':`url(#ah-${w.kind})`},LW);w.L=w.el.getTotalLength();w.color=c;
+  if(w.label){const m=w.el.getPointAtLength(w.L*(w.lt||.5));w.lab=E('text',{x:m.x,y:m.y-7,'text-anchor':'middle',class:'wl'+(w.hidden?' hid':''),fill:c},LWL,w.label)}}
+const wpt=(w,t)=>{const p=w.el.getPointAtLength(w.L*t);return [p.x,p.y]};
 
 /* ---------------- rendering (state → positions and attributes) ---------------- */
 const ITEM={};let cur=null;
@@ -2361,7 +2493,7 @@ function renderTree(e,x,animate){const L=treeLayout(e,x.nodes),seen=new Set(),fr
   tween(650,t=>{const k=ease(t);for(const id in e.tn){const N=e.tn[id],f=from[id];if(gone.includes(N)){N.o=f[2]*(1-k);continue}N.x=lerp(f[0],N.tx,k);N.y=lerp(f[1],N.ty,k);N.o=lerp(f[2],1,k)}treeDraw(e)},
     ()=>{for(const id in e.tn)if(gone.includes(e.tn[id])){e.tn[id].g.remove();delete e.tn[id]}treeDraw(e)})}
 
-/* ---------------- waiting and synchronising: lock, bell, future, channel, timer. The rules are in apply(); this only draws the state ---------------- */
+/* ---------------- waiting and synchronising: lock, bell, future, channel, timer. The rules are in sceneCore; this only draws the state ---------------- */
 /* a plate = who holds or waits. {who, n: place in line, mode: R / W, spin, x, y (top left), max: width} */
 const PLH=19,cut=(s,u)=>{s=String(s);if(tw(s)<=u)return s;while(s.length>1&&tw(s)>u-1)s=s.slice(0,-1);return s+'…'};
 const plateExtra=p=>(p.n?11:0)+(p.mode?13:0)+(p.spin?15:0)+12;
@@ -2390,17 +2522,16 @@ const BELL='M0 0C-6 0-9 5-9 10V17L-13 23H13L9 17V10C9 5 6 0 0 0ZM-4 26A4 4 0 0 0
 function shake(e){const c=e.bellAt,w=E('circle',{cx:c[0]+e.x,cy:c[1]+e.y+13,class:'ring'},LFX);tween(1000,t=>{w.setAttribute('r',18+34*t);w.setAttribute('opacity',1-t)},()=>w.remove());
   return tween(760,t=>e.bellG.setAttribute('transform',`translate(${c})rotate(${22*Math.sin(6*Math.PI*t)*(1-t)})`),()=>e.bellG.setAttribute('transform',`translate(${c})`))}
 
-function channelWires(e){const mid=o=>[o.x+o.w/2,o.y+o.h/2];
-  return [['from','<','l',e.x],['to','>','r',e.x+e.w]].flatMap(([k,sep,end,px])=>[].concat(e[k]).map(id=>{const o=ENT[id];
-    const side=px>o.x+o.w+20?'r':px<o.x-20?'l':mid(o)[1]<e.y?'b':'t',a=[id,side],b=[e.id,end];
-    return {id:e.id+sep+id,a:k==='from'?a:b,b:k==='from'?b:a,kind:(e.kind||'chan')==='chan'?'queue':'ipc'}}))}
+function channelWire({id,ch,k,who}){const mid=o=>[o.x+o.w/2,o.y+o.h/2],e=ENT[ch],o=ENT[who],[end,px]=k==='from'?['l',e.x]:['r',e.x+e.w];
+  const side=px>o.x+o.w+20?'r':px<o.x-20?'l':mid(o)[1]<e.y?'b':'t',a=[who,side],b=[ch,end];
+  return {id,a:k==='from'?a:b,b:k==='from'?b:a,kind:(e.kind||'chan')==='chan'?'queue':'ipc'}}
 const CHY=43;                                              // centre line of a waiting item, under its sender's plate
 function channelSlot(e,slot,i,s){if(slot==='in')return {x:e.x+e.inW-12-s.w/2,y:e.y+CHY,o:i?0:1};   // stopped at the entrance: the first in line is drawn, the count says the rest
   const cw=Math.max(e.pipeW/e.cap,s.w+6),x=e.x+e.inW+e.pipeW-cw*(i+.5);return {x,y:e.y+e.h/2,o:x-s.w/2<e.x+e.inW?0:1}}
 
-/* the tools that carry their own init (state), build (what never changes) and render (state → picture) */
+/* the tools that draw themselves: build (what never changes) and render (state → picture) */
 const TOOLS={
-  lock:{init:()=>({held:[],waitq:[]}),
+  lock:{
     build(e,g){tint(e,g);const bw=e.bw=Math.min(96,(e.w-26)/2),cx=12+bw/2;e.lk=E('g',{},g);e.shk=E('path',{class:'shk'},e.lk);E('rect',{x:12,y:33,width:bw,height:e.h-43,rx:8,class:'lkb'},e.lk);e.cx=cx;
       e.kd=E('text',{x:bw+20,y:17,class:'kind'},g,'');fitTitle(e,g,bw+20,e.w-bw-28);e.free=E('text',{x:cx,y:33+(e.h-43)/2+4,'text-anchor':'middle',class:'none'},g,'空着');
       e.m1=E('text',{x:18,class:'more'},g,'');e.m2=E('text',{x:e.bw+20,class:'more'},g,'');e.plG=E('g',{},g);e.pl={}},
@@ -2410,13 +2541,13 @@ const TOOLS={
       const A=column(x.held,'hold',17,37+Math.max(0,(inH-used)/2),e.bw-10,inH);for(const p of A.plates)p.x=cx-plateW(p)/2;const B=column(x.waitq,'wait',e.bw+20,46,e.w-e.bw-28,e.h-52,{spin:e.kind==='spin'});
       for(const [t,c,s] of [[e.m1,A,''],[e.m2,B,'在等']]){t.textContent=c.more?`+${c.more} ${s}`:'';t.setAttribute('y',c.my)}
       renderPlates(e,[...A.plates,...B.plates],animate,jobs)}},
-  bell:{init:e=>({waitq:[],rung:false,left:e.kind==='latch'?e.count:undefined}),
+  bell:{
     build(e,g){tint(e,g);e.bellAt=[32,12];e.bellG=E('g',{transform:'translate(32,12)'},g);E('path',{d:BELL},e.bellG);e.kd=E('text',{x:56,y:17,class:'kind'},g,'');fitTitle(e,g,56,e.w-66-(e.kind==='latch'?26:0));
       e.lf=E('text',{x:e.w-12,y:36,'text-anchor':'end',class:'left'},g,'');e.none=E('text',{x:14,y:67,class:'none'},g,'');e.plG=E('g',{},g);e.pl={}},
     render(e,x,animate,jobs){const latch=e.kind==='latch',on=x.rung||x.left===0;e.bellG.setAttribute('class','bell'+(on?' on':''));if(!animate)e.bellG.setAttribute('transform',`translate(${e.bellAt})`);
       e.kd.textContent=(e.kind||'cond')+(x.rung?' · 响着':latch?(on?' · 放行':' · 还差'):'');e.lf.textContent=latch?x.left:'';
       const F=flow(x.waitq,'wait',12,52,e.w-10,e.h-4,e.w-24);e.none.textContent=F.more?`+${F.more}`:x.waitq.length?'':'没人在等';e.none.setAttribute('x',F.more?F.mx:14);e.none.setAttribute('y',F.more?F.my:67);renderPlates(e,F.plates,animate,jobs)}},
-  channel:{init:()=>({sendq:[],recvq:[],closed:false}),
+  channel:{
     build(e,g){const kind=e.kind||'chan',cap=e.cap||0;e.inW=Math.max(62,...allOps().filter(o=>o.op==='send'&&o.ent===e.id).map(o=>itemSize(o.item).w+16));e.pipeW=e.w-e.inW-56;const x0=e.inW,x1=e.inW+e.pipeW,m=(x0+x1)/2;
       E('text',{x:0,y:-22,class:'kind'},g,{chan:'channel',pipe:'pipe · 跨进程',net:'net · 网络'}[kind]);E('text',{x:0,y:-6,class:'et'},g,e.title);e.cntT=E('text',{x:e.w,y:-6,'text-anchor':'end',class:'cnt'},g,'');
       const b=e.tubeG=E('g',{},g);e.tubeC=kind==='net'?'net':kind==='pipe'?'pipe2':'';const tube=(a,z)=>{E('path',{d:`M${a} 8H${z}A7 ${e.h/2-8} 0 0 1 ${z} ${e.h-8}H${a}A7 ${e.h/2-8} 0 0 1 ${a} 8Z`,class:'pipe tube'},b);E('ellipse',{cx:a,cy:e.h/2,rx:7,ry:e.h/2-8,class:'pipe tube'},b)};
@@ -2427,7 +2558,7 @@ const TOOLS={
       e.cntT.textContent=(e.cap?`${n} / ${e.cap}`:'无缓冲')+(k>1?` · ${k} 个等着发`:'')+(x.closed?' · 已关闭':'');
       const rows=Math.min(x.recvq.length,Math.floor((e.h+3)/(PLH+3))),R=column(x.recvq,'recv',e.inW+e.pipeW+10,(e.h+3-rows*(PLH+3))/2,46,e.h);e.m2.textContent=R.more?'+'+R.more:'';e.m2.setAttribute('y',R.my);
       renderPlates(e,[...x.sendq.slice(0,1).map(q=>{const p={who:q.who,role:'send',max:e.inW-12};return {...p,x:e.inW-12-plateW(p),y:4}}),...R.plates],animate,jobs)}},
-  timer:{init:()=>({armed:false,left:0,for:'',fired:0}),
+  timer:{
     build(e,g){tint(e,g);const r=e.tr=Math.min(27,(e.h-52)/2),cx=e.w/2,cy=e.h-r-9;E('text',{x:14,y:17,class:'kind'},g,'timer'+(e.kind==='every'?' · 周期':''));fitTitle(e,g,14,e.w-24);
       e.tG=E('g',{},g);E('rect',{x:cx-4,y:cy-r-9,width:8,height:6,rx:1.5,class:'tmk'},e.tG);E('rect',{x:cx-3,y:-r-8,width:6,height:5,rx:1.5,class:'tmk',transform:`translate(0,${cy})rotate(38 ${cx} 0)`},e.tG);
       E('circle',{cx,cy,r,class:'tmt'},e.tG);e.arc=E('circle',{cx,cy,r,class:'tma',transform:`rotate(-90 ${cx} ${cy})`},e.tG);e.tT=E('text',{x:cx,y:cy+4.5,'text-anchor':'middle',class:'tmx'},e.tG,'');e.fT=E('text',{x:cx+r+8,y:cy+4,class:'cnt'},g,'')},
@@ -2452,7 +2583,7 @@ function msgGeom(e,m){const at=([lane,p],up)=>{const [a,b]=tlParts(e,p),i=e.lane
   const a=at(m.from,!down),b=at(m.to,down);if(!m.lost)return [...a,...b];
   const k=(e.lh-e.bh-4)/2/Math.abs(b[1]-a[1]);return [...a,lerp(a[0],b[0],k),lerp(a[1],b[1],k)]}   // lost: it ends in the gap under / over its own lane
 Object.assign(TOOLS,{
-  timeline:{init:()=>({now:0,blocks:{},msgs:{}}),
+  timeline:{
     build(e,g){E('text',{x:0,y:-22,class:'kind'},g,e.kind||'timeline');E('text',{x:0,y:-6,class:'et'},g,e.title);E('rect',{width:e.w,height:e.h,rx:8,class:'pipe'},g);
       e.lx=Math.max(...e.lanes.map(l=>tw(l.label)))*12+18;e.cw=(e.w-e.lx)/e.cols;e.pw=e.cw/(e.split||1);e.lh=(e.h-TLTOP)/e.lanes.length;e.bh=clamp(e.lh*.45,20,30);
       e.nowG=E('g',{class:'now'},g);E('rect',{width:e.cw,height:e.h},e.nowG);E('path',{d:`M0 0V${e.h}`},e.nowG);
@@ -2472,7 +2603,7 @@ Object.assign(TOOLS,{
         // the label sits beside the line, on its right; on its left when the right edge is too near
         const s=m.label||'',mx=(to[0]+to[2])/2,nx=Math.abs(dy)/L,ny=-dx*Math.sign(dy)/L,gap=m.lost?13:4+5*nx,flip=mx+nx*gap+tw(s)*11>e.w?-1:1,Y=(to[1]+to[3])/2+flip*ny*gap;
         P.t.textContent=s;P.t.setAttribute('text-anchor',flip>0?'start':'end');P.t.setAttribute('x',mx+flip*nx*gap);P.t.setAttribute('y',Y+4+4*flip*ny)})}},
-  gate:{init:()=>({res:{},votes:[],verdict:'wait'}),
+  gate:{
     build(e,g){tint(e,g);e.kd=E('text',{x:14,y:17,class:'kind'},g,'');fitTitle(e,g,14,e.w-28);e.armL=Math.min(56,e.h-52);e.armX=e.w-20;const y=e.armY=e.h-20;
       E('path',{d:`M${e.armX} ${y-7}V${e.h-6}M${e.armX-9} ${e.h-6}h18`,class:'post'},g);e.arm=E('path',{d:`M0 0H${-e.armL}`},g);const wide=e.armX-e.armL-14;
       if(e.votes){const n=e.votes.of,r=Math.min(9,(wide-14)/n/2.5);e.dots=Array.from({length:n},(_,i)=>{const cx=14+r+i*r*2.5,cy=62;return {cx,cy,r,el:E('circle',{cx,cy,r},g)}});e.vt=E('text',{x:14,y:62+r+18,class:'rowk'},g,'')}
@@ -2486,7 +2617,7 @@ Object.assign(TOOLS,{
       if(e.votes){e.dots.forEach((d,i)=>d.el.setAttribute('class','lamp'+(x.votes[i]?x.votes[i].yes?' ok':' no':'')));e.vt.textContent=`赞成 ${yes} · 需要 ${e.votes.need}`}
       else e.rows.forEach((w,i)=>{const r=R[i];w.a.v.textContent=r?r.a:'?';w.b.v.textContent=r?r.b:'?';w.lamp.setAttribute('class','lamp'+(r?r.ok?' ok':' no':''));w.mark.setAttribute('d',!r?'':r.ok?'M-3.6 .2L-1 3L3.8 -2.8':'M-3 -3L3 3M-3 3L3 -3')});
       const to={open:78,wait:32,shut:0}[v],from=e.ang,at=a=>{e.ang=a;e.arm.setAttribute('transform',`translate(${e.armX},${e.armY-7})rotate(${a})`)};if(animate&&from!==to)jobs.push(tween(650,t=>at(t===1?to:lerp(from,to,ease(t)))));else at(to)}},
-  version:{init:e=>({vs:e.versions.map(v=>({...v,s:v.id===e.current?'cur':'old'})),pins:[]}),
+  version:{
     build(e,g){tint(e,g);E('text',{x:14,y:17,class:'kind'},g,e.kind||'version');fitTitle(e,g,14,e.w-28);
       e.vw=clamp(Math.max(...[...e.versions,...allOps().filter(o=>o.ent===e.id&&(o.op==='fork'||o.op==='edit'))].map(v=>Math.max(tw(v.label||'')*13,tw(v.note||'')*10.5)))+16,76,150);
       e.rest=E('text',{x:14,y:VY+VH/2+4,class:'more'},g,'');e.vG=E('g',{},g);e.vc={};e.cp=E('g',{class:'curp'},g);E('rect',{x:-19,y:-22,width:38,height:16,rx:8},e.cp);E('path',{d:'M-6 -7H6L0 0Z'},e.cp);E('text',{y:-10,'text-anchor':'middle'},e.cp,'当前');e.plG=E('g',{},g);e.pl={}},
@@ -2506,7 +2637,7 @@ function casNote(e,c){ring(0,0,0,c.ok?'c6':'c5',e);if(c.ok)return;const s=`看�
   E('rect',{x:-w/2,y:-11,width:w,height:22,rx:7},g);E('text',{y:4,'text-anchor':'middle'},g,s);tween(2600,t=>g.setAttribute('opacity',t<.8?1:5-5*t),()=>g.remove())}
 
 /* ---------------- linked structures and the heap ---------------- */
-// The rules are in each tool's apply(); build_zoom.py (class Structs) plays the same ones: change both together. box = where one of its elements stands
+// box = where one of its elements stands
 const headOf=(e,g,kind,room)=>{tint(e,g);e.kd=E('text',{x:14,y:17,class:'kind'},g,kind);fitTitle(e,g,14,e.w-28-room);if(e.sub)E('text',{x:14,y:52,class:'es'},g,e.sub);e.top=e.sub?66:50;e.ft=E('text',{x:e.w-12,y:36,'text-anchor':'end'},g,'')};
 const tipR=(x,y)=>`M${x-6} ${y-4}L${x} ${y}L${x-6} ${y+4}`,tipL=(x,y)=>`M${x+6} ${y-4}L${x} ${y}L${x+6} ${y+4}`;
 // a search is played once, hop by hop, and then stays on the picture until the next operation. draw(v): show the first v places of its path
@@ -2528,10 +2659,7 @@ function hashGeom(e,x){const rh=Math.min(34,(e.h-e.top-10)/x.buckets),at=i=>e.to
     return {x:x.slots?HASHX:HASHX+HASHB+HASHG+i*(w+HASHG),y:at(row)+(rh-eh)/2,w,h:eh,row,home:b,run:x.slots?[HASHX+w+76,gap]:i<L.length-1?[HASHX+HASHB+L.length*(w+HASHG),gap]:null}};
   return {rh,at,eh,w,chain,of}}
 Object.assign(TOOLS,{
-  list:{init:e=>({nodes:e.nodes.map(n=>({...n}))}),
-    apply(x,o){const L=x.nodes,i=L.findIndex(n=>n.id===o.id);
-      if(o.op==='insert')L.splice(o.at==='head'?0:o.at==='tail'?L.length:L.findIndex(n=>n.id===o.after)+1,0,{id:o.id,label:o.label,note:o.note,color:o.color});
-      if(o.op==='remove')L.splice(i,1);if(o.op==='tofront')L.unshift(...L.splice(i,1));if(o.op==='node')Object.assign(L[i],o.set)},
+  list:{
     box:(e,x,id)=>listBox(e,x.nodes)[id],
     build(e,g){headOf(e,g,e.kind||(e.double?'linked list · 双向':'linked list'),0);
       e.nw=clamp(Math.max(...[{label:'',note:''},...e.nodes,...allOps().filter(o=>o.ent===e.id&&(o.op==='insert'||o.op==='node')).map(o=>o.set||o)].map(n=>Math.max(tw(n.label||'')*13,tw(n.note||'')*10.5)))+16,48,Math.min(130,e.w-56));
@@ -2548,13 +2676,7 @@ Object.assign(TOOLS,{
         e.lk.setAttribute('d',d);
         for(const [T,id,dx] of [[e.hd,ord[0],-14],[e.tl,ord[ord.length-1],w+14]]){const p=id?e.ln[id].p:[0,0];T.setAttribute('opacity',id?1:0);T.setAttribute('x',p[0]+dx);T.setAttribute('y',p[1]+LISTH+13)}};   // under the corners: an arrow from below lands in the middle
       e.none.textContent=ord.length?'':'空的';links();if(animate)jobs.push(tween(650,links))}},
-  skiplist:{init:e=>({nodes:e.nodes.map(n=>({...n})),found:null}),
-    apply(x,o,e){const L=x.nodes;x.found=null;
-      if(o.op==='insert'){const i=L.findIndex(n=>n.key>o.key);L.splice(i<0?L.length:i,0,{id:o.id,key:o.key,h:o.h,label:o.label})}
-      if(o.op==='remove')L.splice(L.findIndex(n=>n.id===o.id),1);
-      if(o.op==='find'&&!o.off){let at=-1,lv=e.levels;const path=[[null,lv]];   // null = the head tower. Right while the next key is not past it, else down
-        while(true){const nx=L.findIndex((n,i)=>i>at&&n.h>=lv);if(nx>=0&&L[nx].key<=o.key)at=nx;else if(lv>1)lv--;else break;path.push([at<0?null:L[at].id,lv])}
-        x.found={key:o.key,path,hit:at>=0&&L[at].key===o.key}}},
+  skiplist:{
     box(e,x,id){const G=skipGeom(e,x.nodes),i=x.nodes.findIndex(n=>n.id===id),h=x.nodes[i].h*G.lh;return {x:G.cx(i+1)-G.w/2,y:G.base-h,w:G.w,h:h+KEYH}},
     build(e,g){headOf(e,g,e.kind||'skip list',84);e.lk=E('path',{class:'lnk2'},g);e.lv=Array.from({length:e.levels},(_,i)=>E('text',{x:12,class:'ridx'},g,'L'+(i+1)));e.nG=E('g',{},g);e.ln={};e.fp=E('path',{},g);e.fd=E('circle',{r:5.5},g)},
     render(e,x,animate,jobs){const L=x.nodes,G=skipGeom(e,L),V={};e.lv.forEach((t,i)=>t.setAttribute('y',G.y(i+1)+4));
@@ -2566,12 +2688,7 @@ Object.assign(TOOLS,{
       playFound(e,x,animate,jobs,v=>{const k=Math.floor(v),P=pts.slice(0,k),a=pts[k-1],b=pts[k];if(b&&v>k)P.push([lerp(a[0],b[0],v-k),lerp(a[1],b[1],v-k)]);const z=P[P.length-1];e.fp.setAttribute('d',f?'M'+P.join('L'):'');e.fp.setAttribute('class','fpath'+ok);
         e.fd.setAttribute('class','fdot'+ok);e.fd.setAttribute('opacity',f?1:0);e.fd.setAttribute('cx',z?z[0]:0);e.fd.setAttribute('cy',z?z[1]:0);
         for(const n of T)e.ln[n.id].b.setAttribute('class','tnr'+(v===pts.length&&f&&f.hit&&n.id===f.path[f.path.length-1][0]?' hit':''))})}},
-  heap:{init:e=>({items:e.items.map(i=>({...i})),swaps:[]}),
-    apply(x,o,e){const H=x.items,before=(a,b)=>e.kind==='max'?H[a].key>H[b].key:H[a].key<H[b].key,i=H.findIndex(q=>q.id===o.id);x.swaps=[];   // swaps: what the last operation exchanged, in order
-      const swap=(a,b)=>{[H[a],H[b]]=[H[b],H[a]];x.swaps.push([a,b]);return b},up=a=>{while(a>0&&before(a,(a-1)>>1))a=swap(a,(a-1)>>1)};
-      const down=a=>{for(;;){let c=2*a+1;if(c+1<H.length&&before(c+1,c))c++;if(c>=H.length||!before(c,a))return;a=swap(a,c)}};   // of two equal children the left one
-      const fix=a=>{up(a);if(!x.swaps.length)down(a)},take=a=>{const last=H.pop();if(a<H.length){H[a]=last;fix(a)}};
-      if(o.op==='push'){H.push({id:o.id,key:o.key,label:o.label});up(H.length-1)}if(o.op==='pop')take(0);if(o.op==='remove')take(i);if(o.op==='rekey'){H[i].key=o.key;fix(i)}},
+  heap:{
     box(e,x,id){const [cx,cy]=heapSlot(e,x.items.findIndex(q=>q.id===id));return {x:cx-e.hw/2,y:cy-e.hh/2,w:e.hw,h:e.hh}},
     build(e,g){headOf(e,g,'',0);const push=allOps().filter(o=>o.op==='push'&&o.ent===e.id),cap=clamp(e.items.length+push.length,1,15),rows=Math.floor(Math.log2(cap))+1,room=e.h-18-HEAPA-e.top-8;
       e.hp=Math.min(56,room/rows);e.hh=Math.min(34,e.hp-8);e.hw=clamp((e.w-20)/2**(rows-1)-6,24,58);e.hc=Math.min(46,(e.w-28)/cap);
@@ -2592,16 +2709,7 @@ Object.assign(TOOLS,{
           const from=f.map(id=>all[id].p),hot=k?x.swaps[k-1].map(i=>f[i]):[];if(k)await wait(RM?0:180);if(my!==token)return;for(const id of f)all[id].g.classList.toggle('hot',hot.includes(id));
           await tween(k?520:480,t=>f.forEach((id,i)=>{const to=heapSlot(e,i);at(all[id],t===1?to:from[i].map((v,j)=>lerp(v,to[j],ease(t))))}));if(my!==token)return}
         for(const id of order)all[id].g.classList.remove('hot')})())}},
-  hashtable:{init(e){const x={buckets:e.buckets,entries:[],slots:e.scheme==='probe'?Array(e.buckets).fill(null):null,found:null};for(const q of e.entries||[])this.apply(x,{op:'insert',...q});return x},
-    // entries in the order they came in: a chain is the ones of its bucket. slots (probing only): null = never used, {key:null} = a tombstone
-    apply(x,o){const place=q=>{let i=q.hash%x.buckets;while(x.slots[i]&&x.slots[i].key!==null)i=(i+1)%x.buckets;x.slots[i]={key:q.key}},had=x.entries.find(q=>q.key===o.key);x.found=null;
-      if(o.op==='insert'){if(had)had.value=o.value;else{const q={key:o.key,value:o.value,hash:o.hash};x.entries.push(q);if(x.slots)place(q)}}
-      if(o.op==='remove'){x.entries=x.entries.filter(q=>q!==had);if(x.slots)x.slots[x.slots.findIndex(s=>s&&s.key===o.key)]={key:null}}
-      if(o.op==='rehash'){x.buckets=o.buckets;if(x.slots){x.slots=Array(o.buckets).fill(null);x.entries.forEach(place)}}
-      if(o.op==='find'&&!o.off){const b=o.hash%x.buckets,path=[];   // path: the bucket and then the keys compared in its chain; when probing, the slots looked at
-        if(x.slots)for(let k=0;k<x.buckets;k++){const i=(b+k)%x.buckets;path.push(i);if(!x.slots[i]||x.slots[i].key===o.key)break}
-        else{path.push(b);for(const q of x.entries.filter(q=>q.hash%x.buckets===b)){path.push(q.key);if(q.key===o.key)break}}
-        x.found={key:o.key,path,hit:!!had}}},
+  hashtable:{
     box:(e,x,key)=>hashGeom(e,x).of(x.entries.find(q=>q.key===key)),
     build(e,g){headOf(e,g,'hash table · '+(e.scheme==='probe'?'开放寻址':'拉链'),92);e.cntT=E('text',{x:e.w-12,y:17,'text-anchor':'end',class:'cnt'},g,'');
       e.ew=clamp(Math.max(0,...[...(e.entries||[]),...allOps().filter(o=>o.ent===e.id&&o.op==='insert')].map(q=>tw(q.key+' '+q.value)*12))+14,56,Math.min(150,e.w-HASHX-100));
@@ -2622,7 +2730,6 @@ Object.assign(TOOLS,{
         e.lf.setAttribute('d',f&&!probe&&k>1?line(k):'');e.lf.setAttribute('class','lnk2'+(f?f.hit?' hit':' miss':''))})}}});
 
 /* ---------------- a ring, the records of a log, the fields of a record, a call stack ---------------- */
-// The rules are in each tool's apply(); build_zoom.py (class Bytes) plays the same ones: change both together
 const opsOn=(e,...ops)=>allOps().filter(o=>o.ent===e.id&&ops.includes(o.op));
 const RINGT=30,RINGMIN=62,TAGH=18;                          // how thick the cells are, the smallest radius that can be read, how high a tag is
 const ringA=(e,v)=>(v/e.slots-.25)*2*Math.PI,ringP=(e,v,r)=>[e.mx+r*Math.cos(ringA(e,v)),e.my+r*Math.sin(ringA(e,v))];   // position 0 is at the top
@@ -2668,12 +2775,7 @@ function frameText(e,P,f,animate,jobs){const W=e.w-44,s=varText(f),fs=clamp(W/(t
 function sayAt(x,y,s,c,ms){const w=tw(s)*11.5+18,g=E('g',{class:'casn',transform:`translate(${x},${y})`},LFX);E('rect',{x:-w/2,y:-11,width:w,height:22,rx:7,style:`stroke:${col(c)}`},g);E('text',{y:4,'text-anchor':'middle',style:`fill:${col(c)}`},g,s);tween(ms,t=>g.setAttribute('opacity',t<.8?1:5-5*t),()=>g.remove());return g}
 
 Object.assign(TOOLS,{
-  ring:{init:e=>({slots:Array(e.slots).fill(null),r:0,w:0,len:0,places:[],found:null}),
-    apply(x,o,e){const n=e.slots;x.found=null;
-      if(o.op==='enq'){x.slots[x.w]={v:o.v,who:o.who};x.w=(x.w+1)%n;if(x.len===n)x.r=(x.r+1)%n;else x.len++}   // full (and overwriting): the oldest one is gone, so reading goes on one further
-      if(o.op==='deq'){x.slots[x.r]=null;x.r=(x.r+1)%n;x.len--}
-      if(o.op==='place')x.places.push({id:o.id,at:o.at,label:o.label,kind:o.kind||'key'});if(o.op==='unplace')x.places=x.places.filter(p=>p.id!==o.id);
-      if(o.op==='find'&&!o.off)for(let k=0;k<n&&!x.found;k++){const at=(o.from+k)%n,p=x.places.find(p=>p.kind==='node'&&p.at===at);if(p)x.found={from:o.from,at,id:p.id}}},
+  ring:{
     build(e,g){headOf(e,g,e.kind||'ring',90);const n=e.slots;e.buffer=!!e.full||opsOn(e,'enq','deq').length>0;e.rim=e.buffer?32:9;e.fine=n>=24;e.mx=e.w/2;e.my=e.top+(e.h-e.top)/2;
       e.tagW=clamp(Math.max(0,...opsOn(e,'place').map(o=>tw(o.label)*11))+12,30,84);let R=1e9;const places=[];for(const o of [{},...opsOn(e,'place','unplace')]){if(o.op==='place')places.push(o);if(o.op==='unplace')places.splice(places.findIndex(p=>p.id===o.id),1);R=Math.min(R,ringFit(e,places))}
       e.R=R;const r=R-RINGT,arc=(q,v,w)=>`${ringP(e,v,q)}A${q} ${q} 0 0 ${w} `;e.sec=[];if(e.fine)for(const q of [R,r])E('circle',{cx:e.mx,cy:e.my,r:q,class:'rtick'},g);
@@ -2699,12 +2801,7 @@ Object.assign(TOOLS,{
       const k=JSON.stringify(f),D=f?(f.at-f.from+n)%n:0,name=f&&x.places.find(p=>p.id===f.id).label,fresh=animate&&f&&e.fk!==k;e.fk=k;   // the way of a search: played once, then it stays until the next operation
       const way=v=>{const end=f&&v===D,z=f&&f.from+v;e.arc.setAttribute('d',f?`M${ringP(e,f.from,R)}A${R} ${R} 0 ${v>n/2?1:0} 1 ${ringP(e,v?z:f.from+.001,R)}`:'');e.ft.textContent=!f?'':end?`${f.from} → ${cut(name,6)}`:`从 ${f.from} 找 …`;e.ft.setAttribute('class','fnd'+(end?' hit':''));for(const id in e.tg)e.tg[id].g.setAttribute('class','tag2 '+T[id].p.kind+(end&&id===f.id?' got':''))};
       if(fresh)jobs.push(tween(clamp(D*220,300,1600),t=>way(t===1?D:Math.min(D*t,D-.01))));else way(D)}},
-  log:{init:e=>({recs:[],pads:[],start:e.range[0],end:e.range[0]}),
-    apply(x,o,e){const B=e.blockSize,room=()=>B?B-x.end%B:Infinity;
-      if(o.op==='truncate'){x.recs=x.recs.filter(r=>r.segs[0][0]>=o.to);x.pads=x.pads.filter(p=>p[0]>=o.to);x.start=o.to;return}
-      if(e.onFull==='pad'&&o.size>room()){const b=x.end+room();x.pads.push([x.end,b]);x.end=b}   // does not fit in what is left of the block: fill that up, start in the next one
-      const segs=[];for(let left=o.size;left>0;){const n=Math.min(room(),left);segs.push([x.end,x.end+n]);x.end+=n;left-=n}
-      x.recs.push({id:o.id,size:o.size,label:o.label,who:o.who,segs})},
+  log:{
     box(e,x,id){const S=x.recs.find(r=>r.id===id).segs,a=byteX(e,S[0][0]),b=byteX(e,S[S.length-1][1]);return {x:a,y:e.by,w:b-a,h:e.bh}},
     build(e,g){const w=e.w,h=e.h,app=opsOn(e,'append');E('rect',{width:w,height:h,rx:14,class:'box'},g);E('text',{x:14,y:17,class:'kind'},g,e.kind||'log');E('text',{x:14,y:36,class:'et'},g,e.title);if(e.sub)E('text',{x:14,y:52,class:'es'},g,e.sub);
       if(!app.length&&!e.blockSize){e.ty=h/2+22;E('path',{d:`M22 ${e.ty}H${w-22}`,class:'track'},g);e.spG=E('g',{},g);e.sp={};buildCursors(e,g);return}   // only an axis with cursors on it
@@ -2723,8 +2820,7 @@ Object.assign(TOOLS,{
       const R=x.recs,cuts=[...R.map(r=>r.segs[0][0]),x.end,...R.flatMap(r=>r.segs.slice(1).map(q=>q[0])),...x.pads.map(p=>p[0]),e.range[1]];e.offG.innerHTML='';offsets(e,e.offG,e.by+bh+11,cuts.map(v=>[byteX(e,v),v]));
       e.ft.textContent=x.end>a0?`${R.length} 条 · 末尾 ${x.end}`:'空的';
       const to=byteX(e,x.start)-22,at=v=>{e.gw=v;e.goneR.setAttribute('width',v);e.goneR.setAttribute('opacity',v?1:0);const s=tw('已丢掉')*11<v-6?'已丢掉':'';e.goneT.textContent=s;e.goneT.setAttribute('x',22+v/2);e.goneT.setAttribute('y',e.by+bh/2+4)},from=e.gw;if(animate&&from!==to)jobs.push(tween(650,t=>at(t===1?to:lerp(from,to,ease(t)))));else at(to)}},
-  record:{init:()=>({vals:{},open:null}),
-    apply(x,o){if(o.op==='zoom')x.open=o.off?null:o.field;else if(String(o.v)==='')delete x.vals[o.field];else x.vals[o.field]=o.v},
+  record:{
     box(e,x,path){const top=e.lay.L.find(q=>q.path===path),q=top||e.sub2[x.open].L.find(q=>q.path===path);return {x:q.x,y:top?e.by:e.zy,w:q.w,h:FIELDH}},
     build(e,g){headOf(e,g,e.kind||'record',110);e.lay=fieldLay(e,e.fields,'',0);e.sub2={};for(const q of e.lay.L)if(q.f.fields)e.sub2[q.path]=fieldLay(e,q.f.fields,q.path+'.',q.at);
       e.zy=bandGeom(e,e.top-4,FIELDH)+20;e.ft.setAttribute('class','cnt');e.ft.textContent=`共 ${e.lay.end} ${e.unit||'字节'}`;e.outT=drawFields(e,E('g',{},g),e.lay,e.by,0);e.zmG=E('g',{},g);e.zm={};e.spG=E('g',{},g);e.sp={};buildCursors(e,g)},
@@ -2732,11 +2828,7 @@ Object.assign(TOOLS,{
       keyed(e.zm,e.zmG,Z,animate,jobs,g=>{const p=E('path',{class:'unf'},g),b=E('g',{},g),id=g.dataset.id;return {g,o:p,b,T:drawFields(e,b,e.sub2[id],e.zy,e.lay.L.find(q=>q.path===id).i+1)}},(P,p,{q})=>{const k=p[0],l=lerp(q.x,14,k),r=lerp(q.x+q.w,e.w-14,k),z=(r-l)/(e.w-28);P.g.setAttribute('class','inner');
         P.g.setAttribute('opacity',Math.min(1,2*k));P.b.setAttribute('transform',`translate(${l-14*z},0)scale(${z},1)`);P.o.setAttribute('d',`M${q.x} ${e.by+e.bh+OFFH}L${l} ${e.zy-2}M${q.x+q.w} ${e.by+e.bh+OFFH}L${r} ${e.zy-2}`)});
       for(const id in e.zm)fieldVals(e,x,e.zm[id].T,animate)}},
-  callstack:{init:e=>({frames:(e.frames||[]).map(f=>({id:f.id,fn:f.fn,vars:{...f.vars}})),last:null}),
-    apply(x,o){const F=x.frames;x.last=null;
-      if(o.op==='call')F.push({id:o.id,fn:o.fn,vars:{...o.vars}});if(o.op==='local')F[F.length-1].vars[o.k]=o.v;
-      if(o.op==='return'){const f=F.pop();if(o.into!=null)F[F.length-1].vars[o.into]=o.v;x.last={op:'return',v:o.v,gone:[f.id]}}
-      if(o.op==='throw'){const gone=[];while(F.length&&F[F.length-1].id!==o.catch)gone.push(F.pop().id);x.last={op:'throw',v:o.v,catch:o.catch,gone}}},   // from the running one down, until somebody catches it
+  callstack:{
     box(e,x,id){const n=x.frames.length;return {x:12,y:frameY(e,n,x.frames.findIndex(f=>f.id===id)).y,w:e.w-24,h:FRMH}},
     build(e,g){headOf(e,g,e.kind||'call stack',60);e.ft.setAttribute('class','cnt');e.floor=E('path',{d:`M10 ${e.h-7}H${e.w-10}`,class:'rowl'},g);e.lostR=E('rect',{x:12,y:e.h-10-FRMH,width:e.w-24,height:FRMH,rx:6,class:'lostb'},g);e.lostT=E('text',{x:e.w/2,y:e.h-10-FRMH/2+4.5,'text-anchor':'middle',class:'uncaught'},g,'');
       e.deep=E('text',{x:e.w/2,y:e.h-10-FRMH/2+4,'text-anchor':'middle',class:'none'},g,'');e.fG=E('g',{},g);e.fr={}},
@@ -2755,13 +2847,9 @@ Object.assign(TOOLS,{
         await settle()})())}}});
 
 /* ---------------- a tensor, a distribution, a ruler with marks, a graph ---------------- */
-// The rules are in each tool's apply(); build_zoom.py (class Maths) plays the same ones: change both together
-const NEAR=1e-9;                                           // sums of probabilities this close count as equal: exp() may differ in the last digit from machine to machine
 const num3=v=>Math.abs(v)<1e-9?'0':String(+v.toPrecision(3)),pct=v=>num3(v*100)+'%';
 // tensor. A long side shows its first cells, a gap and the last one; of three dimensions the first one is the layers, drawn one behind the other
 const TOFF=12,TFOOT=14,seenOf=(n,max)=>n<=max?[...Array(n).keys()]:[...Array(max-2).keys(),null,n-1],spot=(L,i)=>L.includes(i)?L.indexOf(i):L.indexOf(null);
-const tFlat=(v,at=[])=>Array.isArray(v)?Object.assign({},...v.map((q,i)=>tFlat(q,[...at,i]))):{[at]:v},cellsOf=s=>s.reduce((a,b)=>a*b,1);
-const tMap=(vals,f)=>Object.fromEntries(Object.entries(vals).map(([k,v])=>[f(k.split(',').map(Number)),v]).filter(([k])=>k));   // f(index): where the number goes, null when it does not come along
 function tGeom(e,s){const n=s.length,L=n>2?seenOf(s[0],3):[0],R=n>1?seenOf(s[n-2],8):[0],C=seenOf(s[n-1],8),far=TOFF*(L.length-1),x0=n>1?28+6*String(s[n-2]-1).length:14,y=e.top+14+far;
   const cw=Math.min(64,(e.w-x0-12-far)/C.length),ch=Math.min(34,(e.h-y-TFOOT-(e.cap?16:0))/R.length),x=x0+Math.max(0,(e.w-x0-12-far-cw*C.length)/2);return {n,L,R,C,far,x,y,cw,ch,w:cw*C.length,h:ch*R.length}}
 // the part of dimension d from a to b, or everything (d null), as a box in the entity. The layers behind stand further up and to the right
@@ -2775,10 +2863,6 @@ const FLIGHTS={take:o=>[[[o.ent,o.dim,o.index,o.index],[o.into]]],split:(o,st)=>
 function flight(a,b,ms){const r=E('rect',{rx:4,class:'ghost'},LFX),lift=Math.min(34,Math.hypot(b.x-a.x,b.y-a.y)*.14);
   return tween(ms*1.1,t=>{const k=ease(t);for(const [n,q] of [['x','x'],['y','y'],['width','w'],['height','h']])r.setAttribute(n,lerp(a[q],b[q],k)-(q==='y'?lift*Math.sin(Math.PI*k):0));r.setAttribute('opacity',t<.8?1:5-5*t)},()=>r.remove())}
 
-// graph: depth first, from every node and along every edge as declared. back: the edges to a node still being walked; cycle: the first one met
-function graphWalk(ids,edges){const seen={},path=[],back=[];let cycle=null;const go=a=>{seen[a]=1;path.push(a);
-    for(const q of edges)if(q.from===a){if(seen[q.to]===1){back.push(q);cycle??=path.slice(path.indexOf(q.to))}else if(!seen[q.to])go(q.to)}path.pop();seen[a]=2};for(const i of ids)if(!seen[i])go(i);return {back,cycle}}
-function graphLayers(ids,edges){const {back}=graphWalk(ids,edges),fwd=edges.filter(q=>!back.includes(q)),L=Object.fromEntries(ids.map(i=>[i,0]));for(let moved=true;moved;){moved=false;for(const q of fwd)if(L[q.to]<=L[q.from]){L[q.to]=L[q.from]+1;moved=true}}return L}
 // layers side by side along u, the nodes of a layer along v in the order declared, below them a lane for every edge that passes this layer. u is x for LR and y for TB
 const GH=34,GLANE=14;
 function gGeom(e,x){const lr=(e.dir||'LR')==='LR',ids=x.nodes.map(n=>n.id),N=Math.max(0,...Object.values(x.layer))+1,backs=x.edges.filter(q=>x.layer[q.to]<=x.layer[q.from]),room=backs.length?18:0,B={},E2={};if(!ids.length)return {B,E:E2};
@@ -2797,18 +2881,7 @@ function edgePath(p,back,lr){const Q=[];for(let i=0;i<p.length;i+=2)Q.push([p[i]
   const [x,y]=Q[Q.length-1];return d+(lr?`M${x-7} ${y-4.5}L${x} ${y}L${x-7} ${y+4.5}`:`M${x-4.5} ${y-7}L${x} ${y}L${x+4.5} ${y-7}`)}
 
 Object.assign(TOOLS,{
-  tensor:{init:e=>({shape:[...e.shape],vals:tFlat(e.values||[]),slices:{}}),
-    apply(x,o,e,st){const d=o.dim,T=id=>st.ent[id],full=y=>Object.keys(y.vals).length===cellsOf(y.shape);
-      if(o.op==='put')x.vals[o.at]=o.v;if(o.op==='clear')delete x.vals[o.at];
-      if(o.op==='slice'){if(o.off)delete x.slices[o.id];else{const {op,ent,id,...q}=o;x.slices[id]={...x.slices[id],...q}}}
-      if(o.op==='take')T(o.into).vals=tMap(x.vals,k=>k[d]===o.index&&k.filter((_,i)=>i!==d));
-      if(o.op==='split'){let at=0;for(const y of o.into.map(T)){const n=y.shape[d],a=at;y.vals=tMap(x.vals,k=>k[d]>=a&&k[d]<a+n&&k.map((v,i)=>i===d?v-a:v));at+=n}}
-      if(o.op==='concat'){let at=0;const all={};for(const y of o.from.map(T)){const a=at;Object.assign(all,tMap(y.vals,k=>k.map((v,i)=>i===d?v+a:v)));at+=y.shape[d]}x.vals=all}
-      if(o.op==='add'||o.op==='matmul'){const [A,B]=o.from.map(T),out={};
-        if(full(A)&&full(B)){if(o.op==='add'){const wide=String(A.shape)!==String(B.shape);for(const k in A.vals)out[k]=A.vals[k]+B.vals[wide?k.split(',').pop():k]}   // one row, added to every row
-          else for(let i=0;i<A.shape[0];i++)for(let j=0;j<B.shape[1];j++){let s=0;for(let k=0;k<A.shape[1];k++)s+=A.vals[[i,k]]*B.vals[[k,j]];out[[i,j]]=s}}
-        x.vals=out}
-      if(o.op==='reshape'){const was=x.shape;x.vals=tMap(x.vals,k=>{let n=k.reduce((a,v,i)=>a*was[i]+v,0);return [...o.shape].reverse().map(m=>{const i=n%m;n=(n-i)/m;return i}).reverse()});x.shape=[...o.shape];x.slices={}}},
+  tensor:{
     box(e,x,at){const G=tGeom(e,x.shape),n=at.length,k=n>2?spot(G.L,at[0]):0,c=G.x+spot(G.C,at[n-1])*G.cw,y=G.y+(n>1?spot(G.R,at[n-2]):0)*G.ch;return k?{x:G.x+G.w+TOFF*(k-1),y:y-TOFF*k,w:TOFF,h:G.ch}:{x:c,y,w:G.cw,h:G.ch}},
     build(e,g){tint(e,g);E('text',{x:14,y:17,class:'kind'},g,e.kind||'tensor');fitTitle(e,g,14,e.w-26);if(e.sub)E('text',{x:14,y:52,class:'es'},g,e.sub);e.top=e.sub?66:50;e.shT=E('text',{x:e.w-12,y:18,'text-anchor':'end',class:'tshape'},g,'');
       e.cap=opsOn(e,'slice').some(o=>o.label);e.cG=E('g',{},g);e.tc={};e.slG=E('g',{},g);e.sl={};e.capT=E('text',{x:e.w/2,y:e.h-7,'text-anchor':'middle',class:'tcap'},g,'')},
@@ -2827,14 +2900,7 @@ Object.assign(TOOLS,{
       keyed(e.sl,e.slG,S,animate,jobs,g=>({g,l:E('path',{},g)}),(P,[X,Y,w,h],{q,lay})=>{P.g.setAttribute('class','tsl');P.g.dataset.slice=[q.dim,q.from,q.to];P.l.style.stroke=col(q.color);   // of a layer further back only what sticks out can be framed
         P.l.setAttribute('d',lay?lay.map(k=>{const a=G.x+k*TOFF,b=G.y-k*TOFF,z=k?TOFF:0;return k?`M${a} ${b}H${a+G.w}V${b+G.h}H${a+G.w-z}V${b+z}H${a}Z`:`M${a} ${b}H${a+G.w}V${b+G.h}H${a}Z`}).join(''):`M${X} ${Y}H${X+w}V${Y+h}H${X}Z`)});
       e.capT.innerHTML='';const L=Object.values(x.slices).filter(q=>q.label);e.capT.style.fontSize=clamp((e.w-20)/Math.max(1,tw(L.map(q=>q.label).join('　'))),8,11)+'px';L.forEach((q,i)=>E('tspan',{style:`fill:${col(q.color)}`},e.capT,(i?'　':'')+q.label))}},
-  dist:{init:e=>({bars:e.items.map(q=>({id:q.id,label:q.label,v:q.v,cut:false})),prob:false,pick:null}),
-    apply(x,o){const live=x.bars.filter(q=>!q.cut),norm=L=>{let s=0;for(const q of L)s+=q.v;for(const q of L)q.v/=s};x.pick=null;
-      if(o.op==='score')x.bars.find(q=>q.id===o.id).v=o.v;if(o.op==='scale')for(const q of x.bars)q.v/=o.div;
-      if(o.op==='softmax'){const m=Math.max(...live.map(q=>q.v));for(const q of x.bars)q.v=q.cut?0:Math.exp(q.v-m);norm(live);x.prob=true}
-      if(o.op==='cut'){const order=[...live].sort((a,b)=>b.v-a.v);let keep=[];   // of equals the one declared first comes first (sort is stable)
-        if(o.top!==undefined)keep=order.slice(0,o.top);else{let s=0;for(const q of order){keep.push(q);s+=q.v;if(s>=o.p-NEAR)break}}
-        for(const q of live)q.cut=!keep.includes(q);if(x.prob)norm(live.filter(q=>!q.cut))}
-      if(o.op==='pick'){let hit=live[live.length-1];if(o.how)hit=live.reduce((a,q)=>q.v>a.v?q:a);else{let s=0;for(const q of live){s+=q.v;if(s>o.u+NEAR){hit=q;break}}}x.pick={id:hit.id,u:o.u??null}}},
+  dist:{
     build(e,g){headOf(e,g,e.kind||'distribution',100);e.ft.setAttribute('class','cnt');const n=e.items.length,all=SNAP.map(s=>s.ent[e.id]),ext=(p,f)=>f(0,...all.filter(x=>x.prob===p).flatMap(x=>x.bars.map(q=>q.v)));
       e.span={false:[ext(false,Math.min),Math.max(ext(false,Math.max),1e-6)],true:[0,Math.max(ext(true,Math.max),1e-6)]};   // one scale for the whole walk, or dividing everything by a number would change nothing in the picture
       e.lying=n>8;e.bnd=opsOn(e,'pick').some(o=>o.u!==undefined);const low=e.h-(e.bnd?46:0);e.hue={};e.items.forEach((q,i)=>e.hue[q.id]=HEAPC[i%6]);
@@ -2850,9 +2916,7 @@ Object.assign(TOOLS,{
       const u=pick&&pick.u!=null?pick.u:null,mark=(v,end)=>{e.um.setAttribute('opacity',u===null?0:1);e.um.setAttribute('transform',`translate(${14+W*v},${y-4})`);e.umT.textContent=u===null?'':'u = '+(end?u:num3(v));const right=14+W*v+70>e.w;e.umT.setAttribute('x',right?-9:9);e.umT.setAttribute('text-anchor',right?'end':'start');
         for(const id in e.bs){const got=end&&pick&&id===pick.id?' got':'';e.bs[id].g.setAttribute('class','dbar'+(B[id].q.cut?' cut':'')+got);if(e.us[id])e.us[id].g.setAttribute('class','useg'+got)}};
       if(fresh&&u!==null)jobs.push(tween(1100,t=>mark(t===1?u:u*ease(t),t===1)));else mark(u??0,true);if(fresh){const b=B[pick.id].to;jobs.push(tween(u===null?1:1100,()=>{},()=>glow({x:e.x+b[0],y:e.y+b[1],w:b[2],h:b[3]},'c6')))}}},
-  buckets:{init:()=>({drops:[]}),
-    apply(x,o,e){if(o.op==='remove'){x.drops=x.drops.filter(q=>q.id!==o.id);return}
-      const m=(e.mode==='down'?e.marks.filter(m=>m<=o.v).pop():e.marks.find(m=>m>=o.v))??null;x.drops.push({id:o.id,v:o.v,label:o.label,mark:m,ok:m!==null&&!(e.maxRatio!==undefined&&m/o.v>e.maxRatio)})},
+  buckets:{
     build(e,g){headOf(e,g,(e.kind||'buckets')+(e.mode==='down'?' · 往下落':' · 往上凑'),0);if(e.maxRatio!==undefined)E('text',{x:e.w-12,y:17,'text-anchor':'end',class:'cnt'},g,`最多 ${e.maxRatio} 倍`);let n=0,most=1;for(const o of opsOn(e,'land','remove')){n+=o.op==='land'?1:-1;most=Math.max(most,n)}
       const st=(e.w-40)/e.marks.length;e.at=v=>{const M=e.marks,i=M.findIndex(m=>m>=v);if(i===0&&v<M[0])return 20;if(i<0)return e.w-20;return 20+st*(i+.5-(i?(M[i]-v)/(M[i]-M[i-1]):0))};   // the marks stand evenly; between two of them a value stands in proportion
       e.ry=e.top+24*most+Math.min(20,(e.h-e.top-42*most-34)/2);E('path',{d:`M14 ${e.ry}H${e.w-14}`,class:'bruler'},g);e.dG=E('g',{},g);e.ds={};e.tk=e.marks.map(m=>{const k=E('g',{class:'btick','data-mark':m},g);E('path',{d:`M${e.at(m)} ${e.ry-7}V${e.ry+7}`},k);E('text',{x:e.at(m),y:e.ry+22,'text-anchor':'middle'},k,m);return {m,k}});
@@ -2864,18 +2928,7 @@ Object.assign(TOOLS,{
         const put=(t,s,x0,y)=>{const w=tw(s)*11.5;t.textContent=s;t.style.fontSize=Math.min(11.5,(e.w-16)/tw(s))+'px';t.setAttribute('x',clamp(x0,Math.min(e.w/2,w/2+8),Math.max(e.w/2,e.w-8-w/2)));t.setAttribute('y',y)};
         put(P.t,q.label??`${q.v}${unit}`,a,L);const verdict=q.mark===null?'没有合适的档':pad===0?'正好':up?`补 ${pad}${unit}`:`多出 ${pad}${unit}`;put(P.n,q.mark!==null&&!q.ok?`要${verdict}，补得太多，不用这一档`:verdict,(to[0]+to[1])/2,e.ry-10-H)});
       const got=x.drops.filter(q=>q.ok).map(q=>q.mark),tick=on=>{for(const {m,k} of e.tk)k.setAttribute('class','btick'+(on&&got.includes(m)?' got':''))};if(animate)jobs.push(tween(650,t=>t===1&&tick(true)));else tick(true)}},
-  graph:{init(e){const x={nodes:e.nodes.map(n=>({...n})),edges:e.edges.map(([from,to])=>({from,to})),order:null,visited:[],marks:{},found:null};this.relay(x);return x},
-    relay(x){x.layer=graphLayers(x.nodes.map(n=>n.id),x.edges)},
-    apply(x,o,e){const ids=x.nodes.map(n=>n.id),L=x.visited;
-      if(o.op==='sort'){x.order=[];while(x.order.length<ids.length)x.order.push(ids.find(i=>!x.order.includes(i)&&x.edges.every(q=>q.to!==i||x.order.includes(q.from))));return}   // again and again the first declared one whose predecessors are all in
-      if(o.op==='visit'){L.push({id:o.id,n:L.length?L[L.length-1].n+1:1});return}
-      if(o.op==='mark'){if(o.off){x.marks={};x.visited=[]}else for(const i of o.ids)x.marks[i]={color:o.color,label:o.label};return}
-      if(o.op==='find'){x.found=o.off?null:{cycle:graphWalk(ids,x.edges).cycle};return}
-      if(o.op==='node'&&ids.includes(o.id)){Object.assign(x.nodes.find(n=>n.id===o.id),o.set);return}
-      if(o.op==='node')x.nodes.push({id:o.id,label:o.label,note:o.note,tag:o.tag,color:o.color});
-      if(o.op==='unnode'){x.nodes=x.nodes.filter(n=>n.id!==o.id);x.visited=L.filter(q=>q.id!==o.id);delete x.marks[o.id]}
-      if(o.op==='edge'){if(o.off)x.edges=x.edges.filter(q=>q.from!==o.from||q.to!==o.to);else x.edges.push({from:o.from,to:o.to,label:o.label})}
-      x.order=x.found=null;this.relay(x)},                   // another graph now: its order and its cycle are no longer known
+  graph:{
     box:(e,x,id)=>gGeom(e,x).B[id],
     build(e,g){headOf(e,g,e.kind||'graph',opsOn(e,'find').length?120:0);e.want=Math.max(48,...[...e.nodes,...opsOn(e,'node').map(o=>o.set||o)].map(n=>Math.max(tw(n.label||'')*13,tw(n.note||'')*10.5)))+22;
       if(opsOn(e,'mark').some(o=>o.label)){e.leg=E('text',{x:14,y:e.top+6,class:'gleg'},g,'');e.top+=16}e.eG=E('g',{},g);e.ge={};e.nG=E('g',{},g);e.gn={}},
@@ -2895,8 +2948,7 @@ Object.assign(TOOLS,{
       e.ft.textContent=!x.found?'':C.length?`有环 · ${C.length} 个节点`:'没有环';e.ft.setAttribute('class','fnd'+(!x.found?'':C.length?' miss':' hit'))}}});
 
 /* ---------------- where the work is right now: a loop, a pipeline, a dispatch, a state machine ---------------- */
-// Which station, stage, branch or state comes next is worked out in each tool's apply(); build_zoom.py (class Flows) plays the same rules and
-// knows the same sizes (loop_room, cell_width, machine_room): change both together
+// build_zoom.py (class Flows) knows the same sizes (loop_room, cell_width, machine_room): change both together
 const tipD=(x,y)=>`M${x-4} ${y-6}L${x} ${y}L${x+4} ${y-6}`,tipU=(x,y)=>`M${x-4} ${y+6}L${x} ${y}L${x+4} ${y+6}`;
 const LOOPH=42;
 function loopGeom(e){const n=e.stations.length,H=LOOPH,w=Math.max(56,Math.min((e.w-114)/2,clamp(Math.max(...e.stations.map(s=>tw(s.label)*12.5),tw(e.by?nameOf(e.by):'当前')*11)+18,64,120))),rx=(e.w-24-w)/2,ry=(e.h-e.top-10-H)/2,cx=e.w/2,cy=e.top+H/2+ry;
@@ -2926,10 +2978,7 @@ function smGeom(e){const S=e.states,n=S.length,W=e.w-24,want=clamp(Math.max(...S
 // one transition: a dot runs along its arc, and only then is the state another one
 function ride(e,last,ms){const P=e.arcs.find(q=>q.t.from===last.from&&q.t.on===last.on).l,L=P.getTotalLength(),dot=E('circle',{r:6,style:'fill:var(--hot)'},LFX);return tween(ms*.8,t=>{const q=P.getPointAtLength(L*ease(t));dot.setAttribute('cx',e.x+q.x);dot.setAttribute('cy',e.y+q.y)},()=>dot.remove())}
 Object.assign(TOOLS,{
-  loop:{init:()=>({at:null,round:0,skipped:[],stopped:false}),
-    apply(x,o,e){if(o.op==='break'){x.at=null;x.stopped=true;return}
-      const S=e.stations.map(s=>s.id),i=S.indexOf(x.at),k=o.to===undefined?(i+1)%S.length:S.indexOf(o.to),again=i<0||k<=i;   // a new round; what lies before its first stop is skipped as well
-      x.at=S[k];x.round+=again?1:0;x.skipped=again?S.slice(0,k):[...x.skipped,...S.slice(i+1,k)]},
+  loop:{
     build(e,g){headOf(e,g,e.kind||'loop',0);const G=e.G=loopGeom(e);for(let k=0;k<G.n;k++)E('path',{d:G.arrow(k),class:'fway'},g);
       e.st=e.stations.map((s,k)=>{const [x,y]=G.at(k),q=E('g',{class:'lst','data-id':s.id},g);E('rect',{x:x-G.w/2,y:y-G.H/2,width:G.w,height:G.H,rx:9,class:'lbx'},q);E('rect',{x:x-G.w/2+5,y:y+1,width:G.w-10,height:16,rx:8,class:'slot'},q);fitText(E('text',{'text-anchor':'middle',class:'flab'},q),s.label,x,y-10,G.w-8,12.5);return q});
       e.r1=E('text',{x:G.cx,'text-anchor':'middle',class:'rnd'},g,'');e.r2=E('text',{x:G.cx,y:G.cy+17,'text-anchor':'middle',class:'fsay'},g,'');
@@ -2942,11 +2991,7 @@ Object.assign(TOOLS,{
       if(from===null){paint(-1,x.skipped);jobs.push(tween(500,t=>{if(t===1)return end();place(to,t)}));return}
       const turn=(x.round-1)*G.n,rest=[...was.skipped,...S.slice(was.i+1)];   // on the way to a new round, what this one still had is dropped in front of the reader's eyes
       jobs.push(tween(x.round>was.round&&was.i<G.n-1?1200:750,t=>{if(t===1)return end();const v=lerp(from,to,ease(t)),old=v<turn-.01;place(v,1);paint(-1,old?rest:x.skipped);say(old?was.round:x.round,old?rest:x.skipped)}))}},
-  pipeline:{init:()=>({mark:null}),
-    where(st,e,id){const k=Object.keys(st.loc).find(k=>k.startsWith(e.id+'/')&&st.loc[k].includes(id));if(!k)return null;const s=k.slice(e.id.length+1),i=s.indexOf('.');return {dir:s.slice(0,i),stage:s.slice(i+1)}},
-    apply(x,o,e,st){const S=e.stages.map(s=>s.id),p=o.item?this.where(st,e,o.item):x.mark,k=p?S.indexOf(p.stage):-1;
-      const to=o.op==='turn'?{stage:p.stage,dir:'out'}:p&&(p.dir==='out'||k===S.length-1)?{stage:S[k-1],dir:'out'}:{stage:S[k+1],dir:'in'};
-      if(o.item){unplace(st,o.item);locOf(st,e.id,to.dir+'.'+to.stage).push(o.item)}else x.mark=to},
+  pipeline:{
     place(e,p){const G=pipeGeom(e),i=e.stages.findIndex(s=>s.id===p.stage),[y,h]=G.lane(i,p.dir);return [G.X(i)+G.w/2,y+h/2]},
     seat(e,x,slot,i,L){const d=slot.indexOf('.'),p={dir:slot.slice(0,d),stage:slot.slice(d+1)},[X,y]=this.place(e,p);return {x:e.x+seatRow(L,i,x.mark?.stage===p.stage&&x.mark.dir===p.dir,X),y:e.y+y,o:1}},
     build(e,g){headOf(e,g,(e.kind||'pipeline')+(e.exclusive?' · 一段一个':''),0);const G=pipeGeom(e),last=G.n-1,mid=(i,d)=>{const [y,h]=G.lane(i,d);return y+h/2},yi=e.onion?mid(0,'in'):G.y+G.h/2,yo=e.onion?mid(0,'out'):0;e.ln={};
@@ -2960,10 +3005,7 @@ Object.assign(TOOLS,{
     render(e,x,animate,jobs,st){for(const k in e.ln)e.ln[k].setAttribute('class','plane slot'+((st.loc[e.id+'/'+k]||[]).length||x.mark&&k===x.mark.dir+'.'+x.mark.stage?' on':''));
       const m=x.mark,from=e.mp,L=m&&st.loc[e.id+'/'+m.dir+'.'+m.stage]||[],to=m?(([X,y])=>[seatRow(L,L.length,true,X),y])(this.place(e,m)):null,at=(p,o)=>{e.mp=p;e.mk1.setAttribute('opacity',o);if(p)e.mk1.setAttribute('transform',`translate(${p})`)};
       e.mkP.setAttribute('d',m?.dir==='out'?'M4 -5L-5 0L4 5Z':'M-4 -5L5 0L-4 5Z');if(!animate||!to||String(from)===String(to))at(to,to?1:0);else if(!from)jobs.push(tween(450,t=>at(to,t)));else jobs.push(tween(650,t=>at(t===1?to:from.map((v,i)=>lerp(v,to[i],ease(t))),1)))}},
-  dispatch:{init:e=>({last:null,counts:Object.fromEntries(e.branches.map(b=>[b.id,0])),next:0}),
-    apply(x,o,e,st){const B=e.branches,fits=v=>Array.isArray(v)?v.includes(o.key):!!v&&typeof o.key==='number'&&v.lo<=o.key&&o.key<v.hi;
-      const b=e.by==='hash'?B[o.hash%B.length]:e.by==='round'?B[x.next]:B.find(b=>fits(b.when))||B.find(b=>b.default);if(e.by==='round')x.next=(x.next+1)%B.length;
-      x.counts[b.id]++;x.last={key:o.key,hash:o.hash,branch:b.id};if(o.item){unplace(st,o.item);locOf(st,e.id,b.id).push(o.item)}},
+  dispatch:{
     seat(e,x,slot,i,L){const G=dispGeom(e);return {x:e.x+seatRow(L,i,false,G.X(e.branches.findIndex(b=>b.id===slot))+G.w/2),y:e.y+G.y+41,o:1}},
     build(e,g){headOf(e,g,(e.kind||'dispatch')+{match:' · 对上哪条走哪条',hash:' · 按哈希',round:' · 轮流'}[e.by],0);e.parks=opsOn(e,'choose').some(o=>o.item);const G=dispGeom(e),cx=e.w/2,pw=Math.min(230,e.w-28),y=e.top;
       e.br=e.branches.map((b,i)=>{const X=G.X(i)+G.w/2,m=G.y-27,l=E('path',{d:`M${cx} ${G.py}C${cx} ${lerp(G.py,m,.7)} ${X} ${lerp(G.py,m,.15)} ${X} ${m}V${G.y-3}`,class:'fway'},g),tip=E('path',{d:tipD(X,G.y-3),class:'fway'},g);return {b,i,l,tip}});
@@ -2975,8 +3017,7 @@ Object.assign(TOOLS,{
       const paint=on=>{for(const q of e.br){const hit=on&&f?.branch===q.b.id;q.g.setAttribute('class','dbr'+(hit?' on':''));q.l.setAttribute('class','fway'+(hit?' on':''));q.tip.setAttribute('class','fway'+(hit?' on':''));q.t.setAttribute('class','fon'+(hit?' on':''));q.n.textContent=`分到 ${x.counts[q.b.id]-(!on&&f?.branch===q.b.id?1:0)} 个`}};
       if(!fresh){paint(true);return}paint(false);const l=e.br.find(q=>q.b.id===f.branch).l,L=l.getTotalLength(),dot=E('circle',{r:6,style:'fill:var(--hot)'},LFX);
       jobs.push(tween(650,t=>{const q=l.getPointAtLength(L*ease(t));dot.setAttribute('cx',e.x+q.x);dot.setAttribute('cy',e.y+q.y);if(t===1)paint(true)},()=>dot.remove()))}},
-  statemachine:{init:e=>({cur:e.start,last:null}),
-    apply(x,o,e){const t=e.transitions.find(t=>t.from===x.cur&&(o.on===undefined||t.on===o.on)&&(o.to===undefined||t.to===o.to));x.cur=t.to;x.last={from:t.from,to:t.to,on:t.on}},
+  statemachine:{
     build(e,g){headOf(e,g,e.kind||'statemachine',0);const G=smGeom(e);e.arcs=G.T.map(q=>({...q,l:E('path',{d:q.d,class:'fway'},g),h:E('path',{d:q.tip,class:'fway'},g)}));
       e.sts=e.states.map((s,i)=>{const n=E('g',{class:'sst','data-id':s.id},g),x=G.X(i)-G.w/2,y=G.y(i),fin=(e.final||[]).includes(s.id);E('rect',{x,y,width:G.w,height:SMH,rx:SMH/2,class:'sbx'},n);if(fin)E('rect',{x:x+4,y:y+4,width:G.w-8,height:SMH-8,rx:SMH/2-4,class:'sfin'},n);fitText(E('text',{'text-anchor':'middle',class:'flab'},n),s.label,G.X(i),y+SMH/2,G.w-(fin?20:14),13);return n});
       for(const q of e.arcs){if(q.on)E('rect',{x:q.lx-q.lw/2-2,y:q.ly-7,width:q.lw+4,height:14,class:'fmask'},g);q.s=E('text',{'text-anchor':'middle',class:'fon','data-edge':q.t.from+'>'+q.t.to},g);fitText(q.s,q.t.on,q.lx,q.ly,q.lw+1,11)}},
@@ -3015,7 +3056,7 @@ function renderAwaits(st,animate,jobs){if(!animate){LA.innerHTML='';for(const k 
   drawAwaits()}
 
 /* ---------------- steps ---------------- */
-const STEPS=S.steps;const SNAP=[];{let st=init();SNAP.push(JSON.parse(JSON.stringify(st)));for(const s of STEPS){for(const b of s.beats||[])for(const o of [].concat(b))apply(st,o);SNAP.push(JSON.parse(JSON.stringify(st)))}}
+const STEPS=S.steps,SNAP=core.replay();
 let si=-1,busy=false,token=0,playing=false,timer=null;
 function focusNow(){const s=STEPS[si];const f=si<0?null:s.focus;for(const e of S.entities)if(e.type!=='group')e.g.classList.toggle('dim',!!f&&!f.includes(e.id));
   for(const w of WIRES){const d=!!f&&!(f.includes(w.a[0])&&f.includes(w.b[0]));w.el.classList.toggle('dim',d);if(w.lab)w.lab.classList.toggle('dim',d)}
@@ -3302,7 +3343,7 @@ if(STORIES.length)setStory(0);else $('story').hidden=true;
 cur=build({type:'sys'});after();
 try{if(!localStorage.getItem('cc-zoom3-hint')){$('hint').classList.remove('hide');setTimeout(hideHint,4500);localStorage.setItem('cc-zoom3-hint','1')}}catch(e){}
 requestAnimationFrame(tick);
-window.__zoom={goto,enter,leave,cur:()=>cur,MOD,CARD:CARDS,MODCARDS,goStep,steps:()=>STEPS,replay:sc=>makeScene(sc,E('svg',{}),area,null).snaps,busy:()=>busy||!!TR||!!(cur&&cur.scene&&cur.scene.busy())};
+window.__zoom={goto,enter,leave,cur:()=>cur,MOD,CARD:CARDS,MODCARDS,goStep,steps:()=>STEPS,replay:sc=>sceneCore(sc).replay(),busy:()=>busy||!!TR||!!(cur&&cur.scene&&cur.scene.busy())};
 })();
 </script>
 </body>

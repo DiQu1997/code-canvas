@@ -1,13 +1,11 @@
-// The rules of the scene tools are written twice: replay_scene in build_zoom.py (what the validator believes) and init / apply in
-// template/zoom.html (what the reader sees). This plays the same random scenes through both and compares the state after every single step.
+// The rules of the scene tools are written twice: replay_scene in build_zoom.py (what the validator believes) and sceneCore in
+// template/zoom.html (what the reader sees, run here in Node by scene_core.mjs). This plays the same random scenes through both and compares the state after every single step.
 // The scenes are made in Python: random ops, of which only those the validator accepts are kept. Fixed seeds, so every run is the same.
 // Usage: node tests/toolbox_parity.mjs
-import { dirname, join } from 'path';
+import { dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { execFileSync } from 'child_process';
-import { mkdtempSync, writeFileSync, readFileSync } from 'fs';
-import { tmpdir } from 'os';
-const { chromium } = await import(process.env.CANVAS_TEST_PW || 'playwright');
+import { replay } from '../scene_core.mjs';
 const root = dirname(dirname(fileURLToPath(import.meta.url))), RUNS = 40;
 
 const PY = String.raw`
@@ -281,21 +279,17 @@ const fromJs = (sc, s) => { const hand = {}; for (const k in s.loc) for (const i
   return shape(sc, s.ent, hand, id => s.loc[id + '/hand'] || [], id => s.ent[id].vs.map(ver), id => s.ent[id].n, Object.fromEntries(Object.entries(s.item).filter(([, v]) => v.fut).map(([k, v]) => [k, v.fut])),
     e => Object.fromEntries(Object.entries(s.loc).filter(([k]) => k.startsWith(e.id + '/')).flatMap(([k, L]) => L.map(i => [i, k.slice(e.id.length + 1)])))); };
 
-const d = JSON.parse(readFileSync(join(root, 'tests/fixtures/zoom-toolbox-links.json'), 'utf8')), f = join(mkdtempSync(join(tmpdir(), 'canvas-toolbox-parity-')), 'page.html');
-writeFileSync(f, readFileSync(join(root, 'template/zoom.html'), 'utf8').replace('/*ZOOM_DATA*/null', () => JSON.stringify(d).replace(/<\//g, '<\\/')));
-const b = await chromium.launch(process.env.CANVAS_TEST_CHROMIUM ? {executablePath: process.env.CANVAS_TEST_CHROMIUM} : {});
-const p = await b.newPage(); await p.goto('file://' + f); await p.waitForTimeout(500);
 let pass = 0, fails = 0; const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok || got === undefined ? '' : '  → ' + got)); ok ? pass++ : fails++; };
 
 const stats = {}, see = (k, n = 1) => stats[k] = (stats[k] || 0) + n;
 for (const tool of [...new Set(runs.map(r => r.tool))]) {
   const mine = runs.filter(r => r.tool === tool); let bad = 0, steps = 0, first = '';
   for (const {run, scene, states} of mine) {
-    let snaps; try { snaps = await p.evaluate(sc => __zoom.replay(sc), scene); } catch (e) { bad++; first ||= `run ${run}: the page failed: ${e.message}`; continue; }
+    let snaps; try { snaps = replay(scene); } catch (e) { bad++; first ||= `run ${run}: the core failed: ${e.message}`; continue; }
     for (let n = 0; n < states.length; n++) { steps++;
       const A = fromPy(scene, states[n]), C = fromJs(scene, snaps[n]), a = JSON.stringify(A), c = JSON.stringify(C);
       if (a !== c && same(A, C)) see('numbers that differ in the last digits only');
-      if (a !== c && !same(A, C)) { bad++; first ||= `run ${run}, after step ${n}\n  entities ${JSON.stringify(scene.entities)}\n  ops ${scene.steps.slice(0, n).map(s => JSON.stringify(s.beats[0][0])).join('\n      ')}\n  python ${a}\n  page   ${c}`; break; }
+      if (a !== c && !same(A, C)) { bad++; first ||= `run ${run}, after step ${n}\n  entities ${JSON.stringify(scene.entities)}\n  ops ${scene.steps.slice(0, n).map(s => JSON.stringify(s.beats[0][0])).join('\n      ')}\n  python ${a}\n  core   ${c}`; break; }
       // which corners the random scenes really got into
       const op = n && scene.steps[n - 1].beats[0][0], x = op && states[n].ent[op.ent], was = op && states[n - 1].ent[op.ent]; if (!op) continue;
       if (x?.waitq?.length > 1) see(tool + ': two in the queue'); if (x?.sendq?.length) see('channel: a sender waits'); if (x?.recvq?.length) see('channel: a receiver waits'); if (op.op === 'close') see('channel: closed');
@@ -348,7 +342,6 @@ const CORNERS = ['lock: two in the queue', 'bell: two in the queue', 'channel: a
   ...['plain', 'onion', 'exclusive', 'exclusive onion'].flatMap(k => ['in', 'one further', 'one further without an item', 'out at the end', 'gone half way'].map(q => `pipeline · ${k}: ${q}`)), ...['onion', 'exclusive onion'].flatMap(k => ['round at the innermost', 'turned', 'turned without an item'].map(q => `pipeline · ${k}: ${q}`)), 'pipeline · plain: three side by side',
   ...['match', 'hash', 'round'].flatMap(k => ['with an item', 'without an item', 'two on a branch', 'chosen again', 'moved on'].map(q => `dispatch · ${k}: ${q}`)), ...['a value', 'a range', 'the default'].map(k => 'dispatch · match: ' + k), 'dispatch · round: round again', ...['by on', 'by to', 'by both', 'to itself'].map(k => 'statemachine: ' + k)];
 const missed = CORNERS.filter(k => !(stats[k] >= 5)); check(`the scenes get into every one of ${CORNERS.length} corner cases, at least 5 times each`, !missed.length, JSON.stringify(missed.map(k => [k, stats[k] || 0])));
-await b.close();
 console.log(`states whose numbers differ in the last digits only (within 1e-9): ${stats['numbers that differ in the last digits only'] || 0}`);
 console.log(`${pass} PASS, ${fails} FAIL`);
 process.exit(fails ? 1 : 0);

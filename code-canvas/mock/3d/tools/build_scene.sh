@@ -1,6 +1,6 @@
 #!/bin/bash
 # 把一份场景脚本构建成自包含的 3D 页面：tools/build_scene.sh <场景.json> <输出.html>
-# 构建时会用 Chromium 打开一次 2D 模板（取每一拍的状态）。
+# 每一拍的状态由 node scene_core.mjs 算（2D 渲染器用的同一份规矩），不开浏览器。
 set -e
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 source "$HERE/tools/env.sh"

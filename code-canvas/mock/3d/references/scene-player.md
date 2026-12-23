@@ -2,13 +2,13 @@
 
 **一套词汇、两个渲染器。** 同一份 `scenes/*.json`（格式见 `scene-spec.md`，词汇见 `toolbox.md`），2D 由 `template/zoom.html` 画，3D 由这里画。做 3D 页面不用再为每个场景手写代码。
 
-**3D 不实现规矩。** 栈只能动顶上那个、哪几格被分走、锁给谁——这些 2D 已经写了两份（`build_zoom.py` 的 `replay_scene`，`template/zoom.html` 的 `init` / `apply`），有对拍测试管着。构建时用它们把每一拍之后的状态算好、嵌进页面；3D 只把状态摆出来。改规矩只改 2D 那边，3D 重新构建就行。
+**3D 不实现规矩。** 栈只能动顶上那个、哪几格被分走、锁给谁——这些 2D 已经写了两份（`build_zoom.py` 的 `replay_scene`，`template/zoom.html` 里用 `SCENE_CORE_BEGIN` / `SCENE_CORE_END` 圈出来的 `sceneCore`），有对拍测试管着。构建时用它们把每一拍之后的状态算好、嵌进页面；3D 只把状态摆出来。改规矩只改 2D 那边，3D 重新构建就行。
 
 ## 构建和检查
 
 ```bash
 cd mock/3d
-tools/build_scene.sh ../../scenes/toolbox.json ../3d-toolbox.html   # 构建时会打开一次 Chromium
+tools/build_scene.sh ../../scenes/toolbox.json ../3d-toolbox.html   # 不开浏览器，不到一秒
 source tools/env.sh
 node tools/walk_scene.cjs ../3d-toolbox.html <截图目录>              # 每步一张 step-NN.png，逐张看
 ```
@@ -21,7 +21,7 @@ node tools/walk_scene.cjs ../3d-toolbox.html <截图目录>              # 每�
 | `scene_page.html` | 页面模板 |
 | `tools/walk_scene.cjs` | 测试：播放到达 = 直接跳到 = 构建时的状态；打断不留残影 |
 
-**状态从哪来。** `replay_scene` 判断合不合规矩（有 ERROR 就构建失败），但它只返回线程状态、计数、栈、Item 在哪个实体。格子里的值、归属、游标、区间、指针、连线、行、节点、队列里的先后，它内部有一部分，没有返回。所以完整的状态取自 2D 页面的 `__zoom.replay`（`tests/toolbox_parity.mjs` 用的同一个入口）；两份都有的那几样逐拍核对，对不上就构建失败。`states[0]` 是开场，之后每一拍一个。
+**状态从哪来。** `replay_scene` 判断合不合规矩（有 ERROR 就构建失败），但它只返回线程状态、计数、栈、Item 在哪个实体。格子里的值、归属、游标、区间、指针、连线、行、节点、队列里的先后，它内部有一部分，没有返回。所以完整的状态取自 `sceneCore`——2D 页面用的那一份，Node 里用 `scene_core.mjs` 按标记从模板里取出来执行（`tests/toolbox_parity.mjs` 用的同一个入口），不开浏览器；两份都有的那几样逐拍核对，对不上就构建失败。`states[0]` 是开场，之后每一拍一个。
 
 ## 视图的接口
 

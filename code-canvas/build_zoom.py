@@ -339,7 +339,7 @@ def check_waiting_tool(e, E, R):
 
 class Waits:
     """Who holds, who waits and who is woken. The scene only says "W2 goes for the lock"; whether it gets it follows
-    from the state here. The page plays the same rules in apply() of template/zoom.html: change both together."""
+    from the state here. The page plays the same rules in sceneCore of template/zoom.html: change both together."""
 
     def __init__(self, E, items, alive):
         self.E, self.items, self.alive = E, items, alive
@@ -683,7 +683,7 @@ def check_record_tool(e, R):
 
 class Records:
     """What happened when (timeline), what may pass (gate), what is current and who still looks at the old one (version).
-    The scene gives the numbers; whether they pass follows here. Same rules as in apply() of template/zoom.html: change both together."""
+    The scene gives the numbers; whether they pass follows here. Same rules as in sceneCore of template/zoom.html: change both together."""
 
     def __init__(self, waits):
         self.w, self.E = waits, waits.E
@@ -943,7 +943,7 @@ def text_units(s):
 
 class Structs:
     """Where a key lands, which way a search goes and who sifts up or down. The scene only says "put in a key of 2".
-    Same rules as in apply() of these four tools in template/zoom.html: change both together."""
+    Same rules as in sceneCore of template/zoom.html (these four tools): change both together."""
 
     def __init__(self, waits, ops):
         self.E, self.ent, self.hashes = waits.E, waits.ent, {}   # hashes: (table, key) -> the hash it was given
@@ -1301,7 +1301,7 @@ def check_byte_tool(e, ops, R):
 
 class Bytes:
     """Which slot comes next, at which offset a record lands and where it is cut, which frame is running. The scene only says "append 35 bytes".
-    Same rules as in apply() of these four tools in template/zoom.html: change both together."""
+    Same rules as in sceneCore of template/zoom.html (these four tools): change both together."""
 
     def __init__(self, waits, ops):
         self.w, self.E, self.ent, self.ops = waits, waits.E, waits.ent, ops
@@ -1658,7 +1658,7 @@ def check_math_tool(e, ops, R):
 
 class Maths:
     """Whether shapes fit, which mark a value goes to, which bar is picked, what comes after what. The scene only says "multiply these two".
-    Same rules as in apply() of these four tools in template/zoom.html: change both together. Sums run in a plain loop, in the declared order,
+    Same rules as in sceneCore of template/zoom.html (these four tools): change both together. Sums run in a plain loop, in the declared order,
     because sum() rounds differently from the page."""
 
     def __init__(self, waits, ops):
@@ -2199,7 +2199,7 @@ def is_key(v):
 
 class Flows:
     """Which station, stage, branch or state comes next. The scene only says "one further"; where that is, and whether it is allowed at all, follows here.
-    Same rules as in apply() of these four tools in template/zoom.html: change both together."""
+    Same rules as in sceneCore of template/zoom.html (these four tools): change both together."""
 
     def __init__(self, waits, ops):
         self.w, self.E, self.ent, self.ops, self.hashes = waits, waits.E, waits.ent, ops, {}   # hashes: (dispatch, key) -> the hash it was given
