@@ -51,6 +51,9 @@ python3 tests/toolbox_wait_test.py                      # 91 PASS（等待和同
 node tests/toolbox_wait.mjs                             # 39 PASS（等待和同步在页面上：持有者和排队者、自动阻塞的线程、Future 的三种样子、通道缓冲、定时器；往回跳画面回到那一步；手机）
 python3 tests/toolbox_time_test.py                      # 104 PASS（时间线 / 关卡 / 版本 / cas 的校验契约：关卡过不过按比较符算、数票的三种结局；改当前的或旧的版本报错、还被看着的不能丢；时间线上重叠、时间倒流报错）
 node tests/toolbox_time.mjs                             # 40 PASS（时间线 / 关卡 / 版本在页面上：块和箭头的位置、“现在”线、灯和栏杆、当前 / 在建 / 旧的版本；往回跳画面回到那一步；手机）
+python3 tests/toolbox_links_test.py                     # 159 PASS（链表 / 跳表 / 堆 / 哈希表的校验契约：堆的上浮下沉和相等挑左、跳表查找的路径、哈希落桶 / 拉链 / 探测绕回 / 墓碑 / 扩容后的位置、链表的三种插法）
+node tests/toolbox_links.mjs                            # 52 PASS（链表 / 跳表 / 堆 / 哈希表在页面上：节点顺序、塔高和查找路径、树和数组两处一致、各桶里的键、指到链表节点的指针；往回跳；手机）
+node tests/toolbox_parity.mjs                           # 15 PASS（对拍：所有带规矩的工具，固定种子的随机操作串，渲染器的重放和校验器的重放逐步比状态，一处不同就失败）
 ```
 
 ## 工具链（code-canvas/）

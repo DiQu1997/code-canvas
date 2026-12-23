@@ -291,6 +291,13 @@ body.withInfo .story{left:calc(50% - 180px);width:min(700px,calc(100% - 400px))}
 .scn .vl{font-family:var(--mono);font-weight:700}.scn .vn2{fill:var(--muted)}.scn .vs{font-size:11px;fill:var(--muted)}
 .scn .curp rect,.scn .curp path{fill:var(--hot)}.scn .curp text{font-size:11px;font-weight:700;fill:var(--bg)}
 .scn .casn rect{fill:var(--panel);stroke:var(--c5);stroke-width:1.8}.scn .casn text{font-size:11.5px;font-family:var(--mono);font-weight:600;fill:var(--c5)}
+.scn .lnk2{fill:none;stroke:var(--muted);stroke-width:1.6}.scn .ends{font-size:10px;font-family:var(--mono);font-weight:700;fill:var(--hot);letter-spacing:.05em}
+.scn .tower.end .tnr{fill:var(--panel2);stroke:var(--muted)}.scn .fpath{fill:none;stroke-width:4;stroke-linejoin:round;stroke-linecap:round;opacity:.8}.scn .fnd{font-size:12px;font-family:var(--mono);font-weight:700;fill:var(--muted)}
+.scn .fpath.hit,.scn .lnk2.hit{stroke:var(--c6)}.scn .fpath.miss,.scn .lnk2.miss{stroke:var(--c5)}.scn .lnk2.hit,.scn .lnk2.miss{stroke-width:3}.scn .fnd.hit,.scn .fdot.hit{fill:var(--c6)}.scn .fnd.miss,.scn .fdot.miss{fill:var(--c5)}
+.scn .hnode rect{stroke-width:1.6}.scn .hnode.hot rect{stroke-width:3.4}
+.scn .bkt{fill:var(--panel);stroke:var(--faint);stroke-width:1.4}.scn .grave{stroke-dasharray:4 3;fill:var(--panel2)}.scn .hent{fill:var(--panel);stroke:var(--h,var(--ink));stroke-width:1.8}.scn .hv{fill:var(--muted);font-weight:500}
+.scn .home{font-size:10.5px;fill:var(--muted)}.scn .home.off{fill:var(--c1);font-weight:700}
+.scn .seen{stroke:var(--hot);stroke-width:2.8}.scn rect.hit,.scn .tnr.hit{stroke:var(--c6);stroke-width:3.4;fill:color-mix(in srgb,var(--c6) 22%,var(--panel))}.scn rect.miss{stroke:var(--c5);stroke-width:3.4;fill:color-mix(in srgb,var(--c5) 16%,var(--panel))}
 .scn .hash{fill:none;stroke:var(--ink);stroke-width:1.2;opacity:0;pointer-events:none;transition:opacity .4s}
 .scn .wire{fill:none;stroke-width:1.8;transition:opacity .5s,stroke-width .3s}
 .scn .wire.dim{opacity:.18}.scn .wire.hot{stroke-width:3.2}
@@ -2217,6 +2224,7 @@ function buildEnt(e){const g=e.g=E('g',{class:'ent st-'+(e.state||'idle'),'data-
   e.varG=E('g',{},g);e.varEl={}}
 function slotPos(loc,i,n,id,st){const [eid,slot]=loc;const e=ENT[eid];const s=itemSize(id);
   if(e.type==='tree'){const L=treeLayout(e,st.ent[eid].nodes),p=L[slot]||Object.values(L)[0]||{x:e.w/2,y:e.h/2,w:0,h:0};return {x:e.x+p.x+p.w/2-s.w/2+8-i*(s.w+4),y:e.y+p.y-p.h/2-3,o:1}}
+  if(e.type==='list'){const b=TOOLS.list.box(e,st.ent[eid],slot);return {x:e.x+b.x+b.w-s.w/2+8-i*(s.w+4),y:e.y+b.y-9,o:1}}
   if(e.type==='queue'){if(e.dir==='v')return {x:e.x+e.w/2,y:e.y+10+s.h/2+i*(s.h+7),o:(10+(i+1)*(s.h+7)>e.h+4)?0:1};
     const x=e.x+e.w-14-s.w/2-i*(s.w+7);return {x,y:e.y+e.h/2,o:x-s.w/2<e.x+4?0:1}}
   if(e.type==='stack'){const fit=Math.max(1,Math.floor((e.h-4)/(s.h+7))),up=i-Math.max(0,n.length-fit);   // a pile standing on the floor; too tall, and the bottom goes out of sight, never the top
@@ -2240,8 +2248,9 @@ const wpt=(w,t)=>{const p=w.el.getPointAtLength(w.L*t);return [p.x,p.y]};
 /* ---------------- state ---------------- */
 // state = {loc:{'ent/slot':[itemIds]}, item:{id:{done,total,tag}}, ent:{id:{state,on,vars:{},cur:{k:at},spans:{id:{from,to,row,color,label}},cells:[],hash:[],vals:[],n,segs:[]}}, ptr:{id:{from,to,color,label}}, wires:{id:shown}}
 // waiting tools: lock {held:[{who,mode}],waitq:[{who,mode}]}, bell {waitq:[{who}],rung,left}, channel {sendq:[{who,item}],recvq:[{who}],closed} (buffer = loc 'ch/hand', items stopped at the entrance = loc 'ch/in'),
-// timer {armed,left,for,fired}, timeline {now,blocks:{id:{lane,col,to,label,who,color}},msgs:{id:{from,to,label,lost}}}, gate {res:{rule:{a,b,ok}},votes:[{who,yes}]},
-// version {vs:[{id,label,note,from,s:'new'|'cur'|'old'}],pins:[{id,who}]}, a counter's last cas {ok,expect,was}; a future is item.fut {s:'wait'|'ok'|'err',v,waiters:[who],then:[label]}
+// timer {armed,left,for,fired}, timeline {now,blocks:{id:{lane,col,to,label,who,color}},msgs:{id:{from,to,label,lost}}}, gate {res:{rule:{a,b,ok}},votes:[{who,yes}],verdict:'open'|'shut'|'wait'},
+// version {vs:[{id,label,note,from,s:'new'|'cur'|'old'}],pins:[{id,who}]}, a counter's last cas {ok,expect,was},
+// list {nodes:[{id,label,note,color}]}, skiplist {nodes:[{id,key,h,label}] by key,found}, heap {items:[{id,key,label}],swaps:[[i,j]]}, hashtable {buckets,entries:[{key,value,hash}] as they came,slots:null|[null|{key}],found}; found = the last search {key,path,hit}; a future is item.fut {s:'wait'|'ok'|'err',v,waiters:[who],then:[label]}
 function init(){const st={loc:{},item:{},ent:{},ptr:{},wires:{}};for(const e of S.entities){const x=st.ent[e.id]={state:e.state||'idle',on:e.on||'',vars:{...(e.vars||{})},cur:{},spans:{},segs:[]};
     for(const m of e.cursors||[])x.cur[m.id]=m.at;if(e.type==='array'){const n=e.cols*e.rowsN;x.cells=Array(n).fill(null);x.hash=Array(n).fill(false);x.vals=Array(n).fill(null)}
     if(e.type==='counter')x.n=e.value||0;
@@ -2256,6 +2265,8 @@ const block=(st,who,on)=>{if(ENT[who]?.type==='thread')Object.assign(st.ent[who]
 const wake=(st,who)=>{if(ENT[who]?.type==='thread')Object.assign(st.ent[who],{state:'run',on:''})};
 const CMP={'<':(a,b)=>a<b,'<=':(a,b)=>a<=b,'==':(a,b)=>a===b,'!=':(a,b)=>a!==b,'>=':(a,b)=>a>=b,'>':(a,b)=>a>b};
 const ruleOf=o=>{const R=ENT[o.ent].rules;return o.rule===undefined?R[0]:R.find(r=>r.id===o.rule)};
+function verdictOf(e,x){if(e.votes){const yes=x.votes.filter(v=>v.yes).length;return yes>=e.votes.need?'open':yes+e.votes.of-x.votes.length<e.votes.need?'shut':'wait'}
+  const R=e.rules.map(r=>x.res[r.id]);return R.some(r=>r&&!r.ok)?'shut':R.every(r=>r)?'open':'wait'}
 const lockOpen=(e,x,mode)=>e.kind!=='rw'?x.held.length<(e.permits||1):mode==='w'?!x.held.length:!x.held.some(q=>q.mode==='w');
 function apply(st,o){const x=o.ent&&st.ent[o.ent];
   switch(o.op){
@@ -2280,7 +2291,8 @@ function apply(st,o){const x=o.ent&&st.ent[o.ent];
       else{for(let i=0;i<x.cells.length&&n;i++)if(x.cells[i]===null&&!x.hash[i]){x.cells[i]=o.who;if(o.hash)x.hash[i]=true;n--}for(let i=x.cells.length-1;i>=0&&n;i--)if(x.cells[i]===null){x.cells[i]=o.who;x.hash[i]=!!o.hash;n--}}}break;
     case 'free':for(let i=0;i<x.cells.length;i++)if(x.cells[i]===o.who){x.cells[i]=null;if(o.dropHash)x.hash[i]=false}break;
     case 'hash':for(let i=0;i<x.cells.length;i++)if(x.cells[i]===o.who)x.hash[i]=true;break;
-    case 'node':{const n=x.nodes.find(q=>q.id===o.id);if(n)Object.assign(n,o.set||{});else x.nodes.push({id:o.id,parent:o.parent??null,label:o.label,note:o.note,tag:o.tag,color:o.color})}break;
+    case 'node':if(ENT[o.ent].type==='list'){TOOLS.list.apply(x,o);break}{const n=x.nodes.find(q=>q.id===o.id);if(n)Object.assign(n,o.set||{});else x.nodes.push({id:o.id,parent:o.parent??null,label:o.label,note:o.note,tag:o.tag,color:o.color})}break;
+    case 'insert':case 'remove':case 'find':case 'tofront':case 'push':case 'pop':case 'rekey':case 'rehash':TOOLS[ENT[o.ent].type].apply(x,o,ENT[o.ent]);break;
     case 'unnode':x.nodes=x.nodes.filter(q=>q.id!==o.id);break;
     // who gets it, who waits and who is woken follow from the state, never from the scene's author (same rules in build_zoom.py)
     case 'acquire':{const q={who:o.who,mode:o.mode};if(!x.waitq.length&&lockOpen(ENT[o.ent],x,o.mode)){x.held.push(q);wake(st,o.who)}else{x.waitq.push(q);block(st,o.who,o.ent)}}break;
@@ -2288,7 +2300,7 @@ function apply(st,o){const x=o.ent&&st.ent[o.ent];
     case 'wait':if(x.rung||x.left===0)wake(st,o.who);else{x.waitq.push({who:o.who});block(st,o.who,o.ent)}break;
     case 'ring':{const k=ENT[o.ent].kind||'cond';if(k==='event')x.rung=true;if(k==='latch')x.left--;
       for(const q of x.waitq.splice(0,k==='cond'?(o.all?Infinity:1):k==='latch'&&x.left>0?0:Infinity))wake(st,q.who)}break;
-    case 'reset':if(ENT[o.ent].type==='gate')Object.assign(x,{res:{},votes:[]});else x.rung=false;break;
+    case 'reset':if(ENT[o.ent].type==='gate')Object.assign(x,{res:{},votes:[],verdict:'wait'});else x.rung=false;break;
     case 'await':{const f=st.item[o.item].fut;if(f.s==='wait'){f.waiters.push(o.who);block(st,o.who,o.item)}else wake(st,o.who)}break;
     case 'then':{const f=st.item[o.item].fut;if(f.s==='wait')f.then.push(o.label)}break;
     case 'resolve':case 'reject':{const f=st.item[o.item].fut;f.waiters.forEach(w=>wake(st,w));Object.assign(f,{s:o.op==='resolve'?'ok':'err',v:o.v,waiters:[],then:[]})}break;
@@ -2310,8 +2322,8 @@ function apply(st,o){const x=o.ent&&st.ent[o.ent];
     case 'unfill':delete x.blocks[o.id];break;
     case 'now':x.now=o.col;break;
     case 'msg':if(o.off)delete x.msgs[o.id];else{const {op,ent,id,...q}=o;x.msgs[id]={...x.msgs[id],...q}}break;
-    case 'check':{const r=ruleOf(o);x.res[r.id]={a:o.a,b:o.b,ok:CMP[r.cmp](o.a,o.b)}}break;
-    case 'vote':x.votes.push({who:o.who,yes:o.yes});break;
+    case 'check':{const r=ruleOf(o);x.res[r.id]={a:o.a,b:o.b,ok:CMP[r.cmp](o.a,o.b)};x.verdict=verdictOf(ENT[o.ent],x)}break;
+    case 'vote':x.votes.push({who:o.who,yes:o.yes});x.verdict=verdictOf(ENT[o.ent],x);break;
     case 'fork':x.vs.push({id:o.id,label:o.label,note:o.note,from:o.from,s:'new'});break;
     case 'edit':{const v=x.vs.find(v=>v.id===o.id);v.label=o.label??v.label;v.note=o.note??v.note}break;
     case 'swap':for(const v of x.vs)if(v.id===o.to)v.s='cur';else if(v.s==='cur')v.s='old';break;
@@ -2370,31 +2382,32 @@ function renderSpans(e,x,animate,jobs){if(!animate){e.spG.innerHTML='';e.sp={}}
 function renderVal(e,i,val,animate){let t=e.vals[i];if(!t&&!val)return;const b=e.cellBox(i),v=val?String(val.v):'';if(!t)t=e.vals[i]=E('text',{x:b.x+b.w/2,'text-anchor':'middle',class:'cv','data-i':i},e.vG,'');
   if(t.textContent===v)return;const fs=Math.min(15,(b.h-2)*.66,(b.w-5)/Math.max(.6,tw(v)));t.textContent=v;t.style.fontSize=fs+'px';t.setAttribute('y',b.y+b.h/2+fs*.36);
   if(animate)glow({...b,x:b.x+e.x,y:b.y+e.y})}
-/* pointers: an arrow between two places. A place (REF) is [array, cell], [map, row], [tree, node] or [entity] */
+/* pointers: an arrow between two places. A place (REF) is [array, cell], [map, row], [tree / list / skiplist / heap / hashtable, one of its elements] or [entity] */
 const PTR={};
 const refKey=([id,at])=>id+'/'+(at===undefined?'':ENT[id].type==='array'?cellAt(ENT[id],at):at);
 function refBox([id,at],st){const e=ENT[id];let b;
   if(at===undefined)b={x:-e.pad.l,y:-e.pad.t,w:e.w+e.pad.l+e.pad.r,h:e.h+e.pad.t+e.pad.b};
   else if(e.type==='array')b=e.cellBox(cellAt(e,at));
   else if(e.type==='map'){const r=e.rowY[at];b={x:8,y:r.y-r.h/2,w:e.w-16,h:r.h}}
+  else if(TOOLS[e.type])b=TOOLS[e.type].box(e,st.ent[id],at);
   else{const n=treeLayout(e,st.ent[id].nodes)[at];b={x:n.x-n.w/2,y:n.y-n.h/2,w:n.w,h:n.h}}
-  return {...b,x:e.x+b.x,y:e.y+b.y,top:e.y+(b.top??b.y),left:e.x+(b.left??b.x)}}
+  return {...b,x:e.x+b.x,y:e.y+b.y,top:e.y+(b.top??b.y),left:e.x+(b.left??b.x),run:b.run&&[e.x+b.run[0],e.y+b.run[1]]}}
 const mid=b=>[b.x+b.w/2,b.y+b.h/2];
 function ptrGeom(p,st){const A=refBox(p.from,st),B=refBox(p.to,st),a=mid(A),b=mid(B);
-  // cells are left through the top or bottom (their neighbours sit left and right), map rows through the sides; anything else by where the other end is
+  // cells and list nodes are left through the top or bottom (their neighbours sit left and right), rows of a map or a hash table through the sides; anything else by where the other end is
   const end=([id,at],R,from,to)=>{const e=ENT[id],dx=to[0]-from[0],dy=to[1]-from[1];
-    const side=at!==undefined&&e.type==='map'?true:at!==undefined&&e.type==='array'?e.cols===1:Math.abs(dx)*(A.h+B.h)>Math.abs(dy)*(A.w+B.w);
+    const side=at!==undefined&&(e.type==='map'||e.type==='hashtable')?true:at!==undefined&&e.type==='list'?false:at!==undefined&&e.type==='array'?e.cols===1:Math.abs(dx)*(A.h+B.h)>Math.abs(dy)*(A.w+B.w);
     return side?(dx<0?[R.left,from[1],-1,0]:[R.x+R.w,from[1],1,0]):(dy<0?[from[0],R.top,0,-1]:[from[0],R.y+R.h,0,1])};
-  const s=end(p.from,A,a,b),t=end(p.to,B,b,a),d=clamp(Math.hypot(t[0]-s[0],t[1]-s[1])*.4,24,120);
-  return [s[0],s[1],s[0]+s[2]*d,s[1]+s[3]*d,t[0]+t[2]*d,t[1]+t[3]*d,t[0],t[1]]}
+  const s=A.run?[...A.run,1,0]:end(p.from,A,a,b),t=end(p.to,B,b,a),d=clamp(Math.hypot(t[0]-s[0],t[1]-s[1])*.4,24,120);
+  return [s[0],s[1],s[0]+s[2]*d,s[1]+s[3]*d,t[0]+t[2]*d,t[1]+t[3]*d,t[0],t[1],...(A.run?[A.x+A.w-10,A.y+A.h]:s.slice(0,2))]}   // the last two: where it starts, when it first runs along under what stands on the right (box.run)
 function ptrHead(color){const id='ph-'+(color||'c6');if(!svg.querySelector('#'+id)){const m=E('marker',{id,viewBox:'0 0 10 10',refX:9,refY:5,markerWidth:5.5,markerHeight:5.5,orient:'auto'},svg.querySelector('defs')||E('defs',{},svg));E('path',{d:'M0 0L10 5L0 10z',fill:col(color)},m)}return `url(#${id})`}
 function renderPtrs(st,animate,jobs){if(!animate){LP.innerHTML='';for(const id in PTR)delete PTR[id]}
   const f=si<0?null:STEPS[si].focus;
   for(const id in PTR)if(!(id in st.ptr)){const g=PTR[id].g;delete PTR[id];jobs.push(tween(400,t=>g.setAttribute('opacity',1-t),()=>g.remove()))}
   for(const id in st.ptr){const p=st.ptr[id],to=ptrGeom(p,st);let P=PTR[id];
-    if(!P){const g=E('g',{'data-id':id},LP);P=PTR[id]={g,el:E('path',{},g),t:E('text',{'text-anchor':'middle'},g,''),p:animate?[0,1,2,3].flatMap(()=>to.slice(0,2)):null}}   // a new pointer grows out of where it starts
+    if(!P){const g=E('g',{'data-id':id},LP);P=PTR[id]={g,el:E('path',{},g),t:E('text',{'text-anchor':'middle'},g,''),p:animate?[0,1,2,3,4].flatMap(()=>to.slice(8)):null}}   // a new pointer grows out of where it starts
     P.g.setAttribute('class','ptr'+(f&&!(f.includes(p.from[0])&&f.includes(p.to[0]))?' dim':''));P.el.style.stroke=col(p.color);P.el.setAttribute('marker-end',ptrHead(p.color));P.t.textContent=p.label||'';
-    const draw=q=>{P.p=q;P.el.setAttribute('d',`M${q[0]} ${q[1]}C${q.slice(2)}`);P.t.setAttribute('x',(q[0]+3*q[2]+3*q[4]+q[6])/8);P.t.setAttribute('y',(q[1]+3*q[3]+3*q[5]+q[7])/8+4)};
+    const draw=q=>{P.p=q;P.el.setAttribute('d',(q[8]===q[0]&&q[9]===q[1]?`M${q[0]} ${q[1]}`:`M${q[8]} ${q[9]}V${q[1]}H${q[0]}`)+`C${q.slice(2,8)}`);P.t.setAttribute('x',(q[0]+3*q[2]+3*q[4]+q[6])/8);P.t.setAttribute('y',(q[1]+3*q[3]+3*q[5]+q[7])/8+4)};
     const from=P.p;if(!from)draw(to);else if(String(from)!==String(to))jobs.push(tween(650,t=>draw(from.map((v,i)=>lerp(v,to[i],ease(t))))))}}
 function glow(b,c){const r=E('rect',{x:b.x+1,y:b.y+1,width:b.w-2,height:b.h-2,rx:3,style:`fill:${c?col(c):'var(--hot)'}`,'pointer-events':'none'},LFX);tween(900,t=>r.setAttribute('opacity',.6*(1-t)),()=>r.remove())}
 // one lookup: a dot visits the places in turn, along the pointer between two of them when there is one
@@ -2439,6 +2452,7 @@ async function animateTo(st,ops,ms){const my=token,tg=targets(st);const jobs=[];
       jobs.push(tween(ms*1.25,t=>{const k=ease(t);g.setAttribute('transform',`translate(${lerp(x0,x1,k)},${lerp(y0,y1,k)})`)},()=>g.remove()))}
     if(o.op==='check'){const e=ENT[o.ent],r=ruleOf(o);glow({x:e.x+8,y:e.y+e.ry(e.rules.indexOf(r))-12,w:e.armX-e.armL-12,h:24},st.ent[o.ent].res[r.id].ok?'c6':'c5')}
     if(o.op==='vote'){const e=ENT[o.ent],i=st.ent[o.ent].votes.findIndex(v=>v.who===o.who);ring(e.x+e.dots[i].cx,e.y+e.dots[i].cy,e.dots[i].r+2,o.yes?'c6':'c5')}
+    if(o.op==='tofront'||o.op==='insert')glow(refBox([o.ent,o.id??o.key],st));
     if(o.op==='cas')casNote(ENT[o.ent],st.ent[o.ent].cas);
     if(o.op==='flash'){const e=ENT[o.ent];ring(e.x+e.w/2,e.y+e.h/2,Math.max(e.w,e.h)/2+8,o.color,e)}
     if(o.op==='wire'&&o.show!==false){const w=WIRE[o.id];w.el.style.strokeDasharray=w.L;w.el.style.strokeDashoffset=w.L;w.el.classList.remove('hid');if(w.lab)w.lab.classList.remove('hid');jobs.push(tween(ms,t=>{w.el.style.strokeDashoffset=w.L*(1-ease(t))},()=>{w.el.style.strokeDasharray='';w.el.style.strokeDashoffset=''}))}
@@ -2579,7 +2593,7 @@ Object.assign(TOOLS,{
         // the label sits beside the line, on its right; on its left when the right edge is too near
         const s=m.label||'',mx=(to[0]+to[2])/2,nx=Math.abs(dy)/L,ny=-dx*Math.sign(dy)/L,gap=m.lost?13:4+5*nx,flip=mx+nx*gap+tw(s)*11>e.w?-1:1,Y=(to[1]+to[3])/2+flip*ny*gap;
         P.t.textContent=s;P.t.setAttribute('text-anchor',flip>0?'start':'end');P.t.setAttribute('x',mx+flip*nx*gap);P.t.setAttribute('y',Y+4+4*flip*ny)})}},
-  gate:{init:()=>({res:{},votes:[]}),
+  gate:{init:()=>({res:{},votes:[],verdict:'wait'}),
     build(e,g){tint(e,g);e.kd=E('text',{x:14,y:17,class:'kind'},g,'');fitTitle(e,g,14,e.w-28);e.armL=Math.min(56,e.h-52);e.armX=e.w-20;const y=e.armY=e.h-20;
       E('path',{d:`M${e.armX} ${y-7}V${e.h-6}M${e.armX-9} ${e.h-6}h18`,class:'post'},g);e.arm=E('path',{d:`M0 0H${-e.armL}`},g);const wide=e.armX-e.armL-14;
       if(e.votes){const n=e.votes.of,r=Math.min(9,(wide-14)/n/2.5);e.dots=Array.from({length:n},(_,i)=>{const cx=14+r+i*r*2.5,cy=62;return {cx,cy,r,el:E('circle',{cx,cy,r},g)}});e.vt=E('text',{x:14,y:62+r+18,class:'rowk'},g,'')}
@@ -2588,8 +2602,7 @@ Object.assign(TOOLS,{
         e.rows=e.rules.map((r,i)=>{const y=e.ry(i),q=E('g',{class:'rule',style:`font-size:${fs}px`,'data-id':r.id},g),T=(x,anchor)=>{const t=E('text',{x,y:y+fs*.36,'text-anchor':anchor},q),n=E('tspan',{class:'gn'},t),v=E('tspan',{class:'gv'},t);return {n,v}};
           const a=T(cx-1.1*fs,'end'),b=T(cx+1.1*fs,'start');a.n.textContent=r.a+' ';b.n.textContent=r.b+' ';E('text',{x:cx,y:y+fs*.36,'text-anchor':'middle',class:'gv'},q,{'<=':'≤','>=':'≥','!=':'≠','==':'='}[r.cmp]||r.cmp);
           return {r,a,b,lamp:E('circle',{cx:20,cy:y,r:8},q),mark:E('path',{transform:`translate(20,${y})`,class:'tick'},q)}})}},
-    render(e,x,animate,jobs){const yes=x.votes.filter(v=>v.yes).length,R=e.votes?null:e.rules.map(r=>x.res[r.id]);
-      const v=e.votes?(yes>=e.votes.need?'open':yes+e.votes.of-x.votes.length<e.votes.need?'shut':'wait'):R.some(r=>r&&!r.ok)?'shut':R.every(r=>r)?'open':'wait';
+    render(e,x,animate,jobs){const yes=x.votes.filter(v=>v.yes).length,R=e.votes?null:e.rules.map(r=>x.res[r.id]),v=x.verdict;
       e.kd.textContent=(e.kind||'gate')+' · '+{open:'通过',shut:'不通过',wait:e.votes?'还在数':'还没查完'}[v];e.arm.setAttribute('class','arm '+v);
       if(e.votes){e.dots.forEach((d,i)=>d.el.setAttribute('class','lamp'+(x.votes[i]?x.votes[i].yes?' ok':' no':'')));e.vt.textContent=`赞成 ${yes} · 需要 ${e.votes.need}`}
       else e.rows.forEach((w,i)=>{const r=R[i];w.a.v.textContent=r?r.a:'?';w.b.v.textContent=r?r.b:'?';w.lamp.setAttribute('class','lamp'+(r?r.ok?' ok':' no':''));w.mark.setAttribute('d',!r?'':r.ok?'M-3.6 .2L-1 3L3.8 -2.8':'M-3 -3L3 3M-3 3L3 -3')});
@@ -2612,6 +2625,122 @@ const VY=68,VH=36;                                         // where the version 
 // compare-and-set: green when it went in; red, and what it met instead, when it did not
 function casNote(e,c){ring(0,0,0,c.ok?'c6':'c5',e);if(c.ok)return;const s=`看到的是 ${c.expect}，其实是 ${c.was}`,w=tw(s)*11.5+18,g=E('g',{class:'casn',transform:`translate(${e.x+e.w/2},${e.y+e.h+14})`},LFX);
   E('rect',{x:-w/2,y:-11,width:w,height:22,rx:7},g);E('text',{y:4,'text-anchor':'middle'},g,s);tween(2600,t=>g.setAttribute('opacity',t<.8?1:5-5*t),()=>g.remove())}
+
+/* ---------------- linked structures and the heap ---------------- */
+// The rules are in each tool's apply(); build_zoom.py (class Structs) plays the same ones: change both together. box = where one of its elements stands
+const headOf=(e,g,kind,room)=>{tint(e,g);e.kd=E('text',{x:14,y:17,class:'kind'},g,kind);fitTitle(e,g,14,e.w-28-room);if(e.sub)E('text',{x:14,y:52,class:'es'},g,e.sub);e.top=e.sub?66:50;e.ft=E('text',{x:e.w-12,y:36,'text-anchor':'end'},g,'')};
+const tipR=(x,y)=>`M${x-6} ${y-4}L${x} ${y}L${x-6} ${y+4}`,tipL=(x,y)=>`M${x+6} ${y-4}L${x} ${y}L${x+6} ${y+4}`;
+// a search is played once, hop by hop, and then stays on the picture until the next operation. draw(v): show the first v places of its path
+function playFound(e,x,animate,jobs,draw){const f=x.found,k=JSON.stringify(f),n=f?f.path.length:0,fresh=animate&&f&&e.fk!==k;e.fk=k;
+  const at=v=>{const end=f&&v===n;draw(v);e.ft.textContent=!f?'':end?`${f.key} ${f.hit?'✓ 找到':'✕ 没有'}`:`找 ${f.key} …`;e.ft.setAttribute('class','fnd'+(end?f.hit?' hit':' miss':''))};
+  if(fresh)jobs.push(tween(300*n,t=>at(t===1?n:Math.min(n-.01,1+(n-1)*t))));else at(n)}
+const LISTH=36,LISTGAP=34;
+function listBox(e,nodes){const per=Math.max(1,Math.floor((e.w-56+LISTGAP)/(e.nw+LISTGAP))),pitch=LISTH+38;
+  return Object.fromEntries(nodes.map((n,i)=>[n.id,{x:28+i%per*(e.nw+LISTGAP),y:e.top+6+Math.floor(i/per)*pitch,w:e.nw,h:LISTH}]))}
+const KEYH=24;
+function skipGeom(e,nodes){const x0=36,step=(e.w-x0-8)/(nodes.length+2),base=e.h-12-KEYH,lh=Math.min(30,(base-e.top-4)/e.levels);   // columns: the head, the nodes, NIL; level 1 is the bottom one
+  return {w:Math.min(42,step-10),lh,base,cx:i=>x0+step*(i+.5),y:l=>base-(l-.5)*lh}}
+const HEAPC=['c2','c1','c3','c4','c6','c5'],HEAPA=30;
+const heapSlot=(e,i)=>{const d=Math.floor(Math.log2(i+1)),k=i+1-2**d;return [10+(e.w-20)*(k+.5)/2**d,e.top+4+e.hp*d+e.hh/2,14+e.hc*(i+.5),e.h-18-HEAPA/2,1]};
+const HASHX=36,HASHB=24,HASHG=20;
+function hashGeom(e,x){const rh=Math.min(34,(e.h-e.top-10)/x.buckets),at=i=>e.top+2+rh*i,eh=Math.min(26,rh-3),chain=i=>x.entries.filter(q=>q.hash%x.buckets===i),long=Math.max(1,...Array.from({length:x.buckets},(_,i)=>chain(i).length));
+  const w=x.slots?e.ew:Math.min(e.ew,(e.w-HASHX-HASHB-12)/long-HASHG),of=q=>{const b=q.hash%x.buckets,row=x.slots?x.slots.findIndex(s=>s&&s.key===q.key):b;
+    const L=chain(b),i=L.indexOf(q),gap=at(row)+rh;
+    return {x:x.slots?HASHX:HASHX+HASHB+HASHG+i*(w+HASHG),y:at(row)+(rh-eh)/2,w,h:eh,row,home:b,run:x.slots?[HASHX+w+76,gap]:i<L.length-1?[HASHX+HASHB+L.length*(w+HASHG),gap]:null}};
+  return {rh,at,eh,w,chain,of}}
+Object.assign(TOOLS,{
+  list:{init:e=>({nodes:e.nodes.map(n=>({...n}))}),
+    apply(x,o){const L=x.nodes,i=L.findIndex(n=>n.id===o.id);
+      if(o.op==='insert')L.splice(o.at==='head'?0:o.at==='tail'?L.length:L.findIndex(n=>n.id===o.after)+1,0,{id:o.id,label:o.label,note:o.note,color:o.color});
+      if(o.op==='remove')L.splice(i,1);if(o.op==='tofront')L.unshift(...L.splice(i,1));if(o.op==='node')Object.assign(L[i],o.set)},
+    box:(e,x,id)=>listBox(e,x.nodes)[id],
+    build(e,g){headOf(e,g,e.kind||(e.double?'linked list · 双向':'linked list'),0);
+      e.nw=clamp(Math.max(...[{label:'',note:''},...e.nodes,...allOps().filter(o=>o.ent===e.id&&(o.op==='insert'||o.op==='node')).map(o=>o.set||o)].map(n=>Math.max(tw(n.label||'')*13,tw(n.note||'')*10.5)))+16,48,Math.min(130,e.w-56));
+      e.lk=E('path',{class:'lnk2'},g);e.nG=E('g',{},g);e.ln={};e.hd=E('text',{class:'ends'},g,'HEAD');e.tl=E('text',{'text-anchor':'end',class:'ends'},g,'TAIL');e.none=E('text',{x:28,y:e.top+28,class:'none'},g,'空的')},
+    render(e,x,animate,jobs){const B=listBox(e,x.nodes),V={},ord=x.nodes.map(n=>n.id),was=e.ord||[];e.ord=ord;const up=ord[0]!==was[0]&&was.includes(ord[0])&&ord.includes(was[0]);   // moved to the front: it is lifted over the others
+      for(const n of x.nodes){const b=B[n.id];V[n.id]={n,to:[b.x,b.y,1],from:[b.x,b.y-26,0],x0:up&&n.id===ord[0]?e.ln[n.id].p[0]:null}}
+      keyed(e.ln,e.nG,V,animate,jobs,g=>({g,r:E('rect',{width:e.nw,height:LISTH,rx:7,class:'tnr'},g),t:E('text',{'text-anchor':'middle',class:'vl'},g,''),nt:E('text',{'text-anchor':'middle',class:'vn2'},g,'')}),(P,p,{n,to,x0})=>{
+        const f=x0==null||x0===to[0]?1:(p[0]-x0)/(to[0]-x0),c=n.color?col(n.color):null;P.y=p[1]-(f<1?42*Math.sin(Math.PI*f):0);P.g.setAttribute('class','lnode');P.g.setAttribute('transform',`translate(${p[0]},${P.y})`);P.g.setAttribute('opacity',p[2]);
+        P.r.style.fill=c?`color-mix(in srgb,${c} 24%,var(--panel))`:'';P.r.style.stroke=c||'';fitText(P.t,n.label,e.nw/2,n.note?12:LISTH/2,e.nw-10,13);fitText(P.nt,n.note||'',e.nw/2,27,e.nw-10,10.5)});
+      const links=()=>{let d='';const at=id=>[e.ln[id].p[0],e.ln[id].y+LISTH/2],w=e.nw,o=e.double?5:0;
+        ord.slice(1).forEach((id,i)=>{const [ax,ay]=at(ord[i]),[bx,by]=at(id),r=ax+w;
+          if(B[ord[i]].y===B[id].y){d+=`M${r} ${ay-o}L${bx-2} ${by-o}`+tipR(bx-2,by-o);if(o)d+=`M${bx} ${by+o}L${r+2} ${ay+o}`+tipL(r+2,ay+o)}
+          else{const g=ay+LISTH/2+24;d+=`M${r} ${ay-o}H${r+14}V${g}H${bx-10}V${by-o}H${bx-2}`+tipR(bx-2,by-o);if(o)d+=`M${bx} ${by+o}H${bx-18}V${g-6}H${r+8}V${ay+o}H${r+2}`+tipL(r+2,ay+o)}});   // on to the next row: out on the right, back in on the left
+        e.lk.setAttribute('d',d);
+        for(const [T,id,dx] of [[e.hd,ord[0],-14],[e.tl,ord[ord.length-1],w+14]]){const p=id?e.ln[id].p:[0,0];T.setAttribute('opacity',id?1:0);T.setAttribute('x',p[0]+dx);T.setAttribute('y',p[1]+LISTH+13)}};   // under the corners: an arrow from below lands in the middle
+      e.none.textContent=ord.length?'':'空的';links();if(animate)jobs.push(tween(650,links))}},
+  skiplist:{init:e=>({nodes:e.nodes.map(n=>({...n})),found:null}),
+    apply(x,o,e){const L=x.nodes;x.found=null;
+      if(o.op==='insert'){const i=L.findIndex(n=>n.key>o.key);L.splice(i<0?L.length:i,0,{id:o.id,key:o.key,h:o.h,label:o.label})}
+      if(o.op==='remove')L.splice(L.findIndex(n=>n.id===o.id),1);
+      if(o.op==='find'&&!o.off){let at=-1,lv=e.levels;const path=[[null,lv]];   // null = the head tower. Right while the next key is not past it, else down
+        while(true){const nx=L.findIndex((n,i)=>i>at&&n.h>=lv);if(nx>=0&&L[nx].key<=o.key)at=nx;else if(lv>1)lv--;else break;path.push([at<0?null:L[at].id,lv])}
+        x.found={key:o.key,path,hit:at>=0&&L[at].key===o.key}}},
+    box(e,x,id){const G=skipGeom(e,x.nodes),i=x.nodes.findIndex(n=>n.id===id),h=x.nodes[i].h*G.lh;return {x:G.cx(i+1)-G.w/2,y:G.base-h,w:G.w,h:h+KEYH}},
+    build(e,g){headOf(e,g,e.kind||'skip list',84);e.lk=E('path',{class:'lnk2'},g);e.lv=Array.from({length:e.levels},(_,i)=>E('text',{x:12,class:'ridx'},g,'L'+(i+1)));e.nG=E('g',{},g);e.ln={};e.fp=E('path',{},g);e.fd=E('circle',{r:5.5},g)},
+    render(e,x,animate,jobs){const L=x.nodes,G=skipGeom(e,L),V={};e.lv.forEach((t,i)=>t.setAttribute('y',G.y(i+1)+4));
+      const T=[{id:'',h:e.levels,label:'头'},...L,{id:'/nil',h:e.levels,label:'NIL'}];T.forEach((n,i)=>V[n.id]={n,to:[G.cx(i),G.w,1],from:[G.cx(i),G.w,0]});
+      keyed(e.ln,e.nG,V,animate,jobs,g=>({g,b:E('path',{class:'tnr'},g),t:E('text',{'text-anchor':'middle',class:'vl'},g,'')}),(P,p,{n})=>{const w=p[1],h=n.h*G.lh*p[2];P.g.setAttribute('class','tower'+(n.id&&n.id!=='/nil'?'':' end'));P.g.setAttribute('opacity',p[2]);P.g.setAttribute('transform',`translate(${p[0]},${G.base})`);
+        let d=`M${-w/2} ${-h}H${w/2}V${KEYH}H${-w/2}Z`;for(let l=0;l<n.h;l++)d+=`M${-w/2} ${-l*G.lh*p[2]}H${w/2}`;P.b.setAttribute('d',d);P.b.dataset.h=n.h;fitText(P.t,n.label??n.key,0,KEYH/2,w-5,13)});
+      const links=()=>{let d='';for(let l=1;l<=e.levels;l++){const R=T.filter(n=>n.h>=l).map(n=>e.ln[n.id].p),y=G.y(l);R.slice(1).forEach((b,i)=>d+=`M${R[i][0]+R[i][1]/2} ${y}H${b[0]-b[1]/2-1}`+tipR(b[0]-b[1]/2-1,y))}e.lk.setAttribute('d',d)};links();if(animate)jobs.push(tween(650,links));
+      const f=x.found,pts=f?f.path.map(([id,l])=>[G.cx(id===null?0:L.findIndex(n=>n.id===id)+1),G.y(l)]):[],ok=f&&f.hit?' hit':' miss';
+      playFound(e,x,animate,jobs,v=>{const k=Math.floor(v),P=pts.slice(0,k),a=pts[k-1],b=pts[k];if(b&&v>k)P.push([lerp(a[0],b[0],v-k),lerp(a[1],b[1],v-k)]);const z=P[P.length-1];e.fp.setAttribute('d',f?'M'+P.join('L'):'');e.fp.setAttribute('class','fpath'+ok);
+        e.fd.setAttribute('class','fdot'+ok);e.fd.setAttribute('opacity',f?1:0);e.fd.setAttribute('cx',z?z[0]:0);e.fd.setAttribute('cy',z?z[1]:0);
+        for(const n of T)e.ln[n.id].b.setAttribute('class','tnr'+(v===pts.length&&f&&f.hit&&n.id===f.path[f.path.length-1][0]?' hit':''))})}},
+  heap:{init:e=>({items:e.items.map(i=>({...i})),swaps:[]}),
+    apply(x,o,e){const H=x.items,before=(a,b)=>e.kind==='max'?H[a].key>H[b].key:H[a].key<H[b].key,i=H.findIndex(q=>q.id===o.id);x.swaps=[];   // swaps: what the last operation exchanged, in order
+      const swap=(a,b)=>{[H[a],H[b]]=[H[b],H[a]];x.swaps.push([a,b]);return b},up=a=>{while(a>0&&before(a,(a-1)>>1))a=swap(a,(a-1)>>1)};
+      const down=a=>{for(;;){let c=2*a+1;if(c+1<H.length&&before(c+1,c))c++;if(c>=H.length||!before(c,a))return;a=swap(a,c)}};   // of two equal children the left one
+      const fix=a=>{up(a);if(!x.swaps.length)down(a)},take=a=>{const last=H.pop();if(a<H.length){H[a]=last;fix(a)}};
+      if(o.op==='push'){H.push({id:o.id,key:o.key,label:o.label});up(H.length-1)}if(o.op==='pop')take(0);if(o.op==='remove')take(i);if(o.op==='rekey'){H[i].key=o.key;fix(i)}},
+    box(e,x,id){const [cx,cy]=heapSlot(e,x.items.findIndex(q=>q.id===id));return {x:cx-e.hw/2,y:cy-e.hh/2,w:e.hw,h:e.hh}},
+    build(e,g){headOf(e,g,'',0);const push=allOps().filter(o=>o.op==='push'&&o.ent===e.id),cap=clamp(e.items.length+push.length,1,15),rows=Math.floor(Math.log2(cap))+1,room=e.h-18-HEAPA-e.top-8;
+      e.hp=Math.min(56,room/rows);e.hh=Math.min(34,e.hp-8);e.hw=clamp((e.w-20)/2**(rows-1)-6,24,58);e.hc=Math.min(46,(e.w-28)/cap);
+      e.hue={};[...e.items,...push].forEach(q=>e.hue[q.id]??=HEAPC[Object.keys(e.hue).length%6]);e.he=E('path',{class:'tne'},g);e.ix=Array.from({length:cap},(_,i)=>E('text',{x:heapSlot(e,i)[2],y:e.h-6,'text-anchor':'middle',class:'cidx'},g,i));e.nG=E('g',{},g);e.hn={};e.none=E('text',{x:14,y:e.top+18,class:'none'},g,'')},
+    render(e,x,animate,jobs){const order=x.items.map(q=>q.id),n=order.length;if(!animate){e.nG.innerHTML='';e.hn={}}
+      e.kd.textContent=(e.kind==='max'?'heap · 大顶':'heap · 小顶')+` · ${n} 个`;e.none.textContent=n?'':'空的';e.ix.forEach((t,i)=>t.setAttribute('opacity',i<n?1:0));
+      let d='';for(let i=1;i<n;i++){const a=heapSlot(e,(i-1)>>1),b=heapSlot(e,i);d+=`M${a[0]} ${a[1]}L${b[0]} ${b[1]}`}e.he.setAttribute('d',d);
+      const at=(P,p)=>{P.p=p;P.T.setAttribute('transform',`translate(${p[0]},${p[1]})`);P.A.setAttribute('transform',`translate(${p[2]},${p[3]})`);P.g.setAttribute('opacity',p[4])};
+      const frames=[order];for(const [a,b] of [...x.swaps].reverse()){const f=[...frames[0]];[f[a],f[b]]=[f[b],f[a]];frames.unshift(f)}
+      for(const id in e.hn)if(!order.includes(id)){const P=e.hn[id],p=P.p;delete e.hn[id];jobs.push(tween(500,t=>at(P,[p[0],p[1]-22*t,p[2],p[3]+14*t,1-t]),()=>P.g.remove()))}
+      for(const q of x.items){let P=e.hn[q.id];const c=col(e.hue[q.id]),s=[q.key,q.label].join('|');
+        if(!P){const g=E('g',{'data-id':q.id,class:'hnode'},e.nG),part=(cls,w,h)=>{const G=E('g',{class:cls},g);E('rect',{x:-w/2,y:-h/2,width:w,height:h,rx:cls==='ht'?9:2,style:`fill:color-mix(in srgb,${c} 26%,var(--panel));stroke:${c}`},G);return G};
+          P=e.hn[q.id]={g,T:part('ht',e.hw,e.hh),A:part('ha',e.hc-2,HEAPA)};for(const [G,w,h] of [[P.T,e.hw,e.hh],[P.A,e.hc,HEAPA]]){const two=q.label!=null&&w>=30&&h>=26;const k=E('text',{'text-anchor':'middle',class:'vl'},G,''),l=E('text',{'text-anchor':'middle',class:'vn2'},G,'');(P.f??=[]).push(q=>{fitText(k,q.key,0,two?-5:0,w-6,13);fitText(l,two?q.label:'',0,8,w-5,10.5)})}
+          const i=frames[0].indexOf(q.id);at(P,[...heapSlot(e,i).slice(0,4),0])}
+        P.f.forEach(f=>f(q));if(animate&&P.s&&P.s!==s)glow({x:e.x+P.p[0]-e.hw/2,y:e.y+P.p[1]-e.hh/2,w:e.hw,h:e.hh});P.s=s}
+      if(!animate||String(order)===String(e.order)){order.forEach((id,i)=>at(e.hn[id],heapSlot(e,i)));e.order=order;return}
+      e.order=order;const all={...e.hn};jobs.push((async()=>{const my=token;for(const [k,f] of frames.entries()){   // one exchange after the other
+          const from=f.map(id=>all[id].p),hot=k?x.swaps[k-1].map(i=>f[i]):[];if(k)await wait(RM?0:180);if(my!==token)return;for(const id of f)all[id].g.classList.toggle('hot',hot.includes(id));
+          await tween(k?520:480,t=>f.forEach((id,i)=>{const to=heapSlot(e,i);at(all[id],t===1?to:from[i].map((v,j)=>lerp(v,to[j],ease(t))))}));if(my!==token)return}
+        for(const id of order)all[id].g.classList.remove('hot')})())}},
+  hashtable:{init(e){const x={buckets:e.buckets,entries:[],slots:e.scheme==='probe'?Array(e.buckets).fill(null):null,found:null};for(const q of e.entries||[])this.apply(x,{op:'insert',...q});return x},
+    // entries in the order they came in: a chain is the ones of its bucket. slots (probing only): null = never used, {key:null} = a tombstone
+    apply(x,o){const place=q=>{let i=q.hash%x.buckets;while(x.slots[i]&&x.slots[i].key!==null)i=(i+1)%x.buckets;x.slots[i]={key:q.key}},had=x.entries.find(q=>q.key===o.key);x.found=null;
+      if(o.op==='insert'){if(had)had.value=o.value;else{const q={key:o.key,value:o.value,hash:o.hash};x.entries.push(q);if(x.slots)place(q)}}
+      if(o.op==='remove'){x.entries=x.entries.filter(q=>q!==had);if(x.slots)x.slots[x.slots.findIndex(s=>s&&s.key===o.key)]={key:null}}
+      if(o.op==='rehash'){x.buckets=o.buckets;if(x.slots){x.slots=Array(o.buckets).fill(null);x.entries.forEach(place)}}
+      if(o.op==='find'&&!o.off){const b=o.hash%x.buckets,path=[];   // path: the bucket and then the keys compared in its chain; when probing, the slots looked at
+        if(x.slots)for(let k=0;k<x.buckets;k++){const i=(b+k)%x.buckets;path.push(i);if(!x.slots[i]||x.slots[i].key===o.key)break}
+        else{path.push(b);for(const q of x.entries.filter(q=>q.hash%x.buckets===b)){path.push(q.key);if(q.key===o.key)break}}
+        x.found={key:o.key,path,hit:!!had}}},
+    box:(e,x,key)=>hashGeom(e,x).of(x.entries.find(q=>q.key===key)),
+    build(e,g){headOf(e,g,'hash table · '+(e.scheme==='probe'?'开放寻址':'拉链'),92);e.cntT=E('text',{x:e.w-12,y:17,'text-anchor':'end',class:'cnt'},g,'');
+      e.ew=clamp(Math.max(0,...[...(e.entries||[]),...allOps().filter(o=>o.ent===e.id&&o.op==='insert')].map(q=>tw(q.key+' '+q.value)*12))+14,56,Math.min(150,e.w-HASHX-100));
+      e.rG=E('g',{},g);e.rw={};e.lk=E('path',{class:'lnk2'},g);e.lf=E('path',{},g);e.nG=E('g',{},g);e.ln={}},
+    render(e,x,animate,jobs){const G=hashGeom(e,x),R={},V={},probe=!!x.slots,f=x.found;e.cntT.textContent=`${x.entries.length} 项 / ${x.buckets} 个桶`;
+      for(let i=0;i<x.buckets;i++)R['b'+i]={i,to:[G.at(i),G.eh,1],from:[G.at(i),G.eh,0]};
+      keyed(e.rw,e.rG,R,animate,jobs,g=>({g,t:E('text',{x:HASHX-8,'text-anchor':'end',class:'ridx'},g,''),r:E('rect',{x:HASHX,rx:3},g),m:E('text',{class:'none'},g,''),o:E('text',{x:e.w-14,'text-anchor':'end',class:'none'},g,'')}),(P,p,{i})=>{const s=probe&&x.slots[i],dead=s&&s.key===null,y=G.rh/2;
+        P.g.setAttribute('transform',`translate(0,${p[0]})`);P.g.setAttribute('opacity',p[2]);P.t.textContent=i;P.t.setAttribute('y',y+4);P.r.setAttribute('y',(G.rh-p[1])/2);P.r.setAttribute('height',p[1]);P.r.setAttribute('width',probe?G.w:HASHB);P.dead=dead;P.m.textContent=dead?'✕ 墓碑':'';P.m.setAttribute('x',HASHX+8);P.m.setAttribute('y',y+4);P.o.setAttribute('y',y+4)});
+      for(const q of x.entries){const b=G.of(q);V[q.key]={q,b,to:[b.x,b.y,b.w,b.h,1],from:probe?[b.x,G.at(b.home)+(G.rh-G.eh)/2,b.w,b.h,0]:[b.x+26,b.y,b.w,b.h,0]}}
+      keyed(e.ln,e.nG,V,animate,jobs,g=>({g,r:E('rect',{rx:5},g),t:E('text',{'text-anchor':'middle',class:'vl'},g),h:E('text',{},g,'')}),(P,p,{q,b})=>{P.g.setAttribute('opacity',p[4]);P.g.setAttribute('transform',`translate(${p[0]},${p[1]})`);P.r.setAttribute('width',p[2]);P.r.setAttribute('height',p[3]);
+        const s=q.key+' '+q.value,fs=clamp((p[2]-8)/tw(s),9,12);P.t.innerHTML='';E('tspan',{},P.t,q.key);E('tspan',{class:'hv'},P.t,' '+cut(q.value,Math.max(1.6,(p[2]-8)/fs-tw(q.key+' ')+.01)));P.t.style.fontSize=fs+'px';P.t.setAttribute('x',p[2]/2);P.t.setAttribute('y',p[3]/2+fs*.36);
+        P.h.textContent=!probe?'':b.home===b.row?`本位 ${b.home}`:`本该在 ${b.home}`;P.h.setAttribute('x',p[2]+8);P.h.setAttribute('y',p[3]/2+4);P.h.setAttribute('class','home'+(b.home===b.row?'':' off'))});
+      const line=n=>{let d='';for(let i=0;i<x.buckets;i++){let a=HASHX+HASHB;const y=G.at(i)+G.rh/2;for(const q of G.chain(i).slice(0,n?Math.max(0,n-1):Infinity)){if(n&&i!==f.path[0])break;const p=e.ln[q.key].p,m=p[1]+p[3]/2;d+=`M${a} ${y}L${p[0]-2} ${m}`+tipR(p[0]-2,m);a=p[0]+p[2]}}return d};
+      const links=()=>e.lk.setAttribute('d',probe?'':line());links();if(animate)jobs.push(tween(650,links));
+      playFound(e,x,animate,jobs,v=>{const k=Math.floor(v),end=f&&v===f.path.length,seen=f?f.path.slice(0,k):[],mark=(on,last)=>!on?'':end&&last?f.hit?' hit':' miss':' seen',last=f&&f.path[f.path.length-1];
+        for(let i=0;i<x.buckets;i++){const P=e.rw['b'+i],n=probe?seen.indexOf(i):seen[0]===i?0:-1;P.r.setAttribute('class','bkt'+(P.dead?' grave':'')+mark(n>=0,probe?last===i:f?.path.length===1));P.o.textContent=probe&&n>=0?`看第 ${n+1} 格`:''}
+        for(const q of x.entries){const row=x.slots?.findIndex(s=>s&&s.key===q.key),on=probe?seen.includes(row):seen.slice(1).includes(q.key);e.ln[q.key].r.setAttribute('class','hent'+mark(on,probe?last===row:last===q.key))}
+        e.lf.setAttribute('d',f&&!probe&&k>1?line(k):'');e.lf.setAttribute('class','lnk2'+(f?f.hit?' hit':' miss':''))})}}});
 
 /* a future: an item that starts hollow and gets its value (or its failure) later */
 const futText=(id,s,v)=>{const l=(ITEMD[id]||{}).label||id;return s==='wait'?l+' …':`${l} ${s==='ok'?'=':'✕'} ${cut(v,10)}`};
@@ -2671,7 +2800,7 @@ for(const e of S.entities)buildEnt(e);for(const w of WIRES)buildWire(w);
     const b=E('g',{class:'badge',transform:`translate(${-e.pad.l},${-e.pad.t})`},e.g);E('circle',{r:11},b);E('text',{y:4.5,'text-anchor':'middle'},b,++n)}}
 
 go(-1,false);
-return {go,n:STEPS.length,steps:STEPS,busy:()=>busy,si:()=>si,ents:S.entities,reframe:()=>frame(si<0?null:STEPS[si].focus),
+return {go,snaps:SNAP,n:STEPS.length,steps:STEPS,busy:()=>busy,si:()=>si,ents:S.entities,reframe:()=>frame(si<0?null:STEPS[si].focus),
   rectOf(ids){const b=bbox(ids);return {x:camT.tx+b.x*camT.k,y:camT.ty+b.y*camT.k,w:b.w*camT.k,h:b.h*camT.k}}};
 }
 
@@ -2932,7 +3061,7 @@ if(STORIES.length)setStory(0);else $('story').hidden=true;
 cur=build({type:'sys'});after();
 try{if(!localStorage.getItem('cc-zoom3-hint')){$('hint').classList.remove('hide');setTimeout(hideHint,4500);localStorage.setItem('cc-zoom3-hint','1')}}catch(e){}
 requestAnimationFrame(tick);
-window.__zoom={goto,enter,leave,cur:()=>cur,MOD,CARD:CARDS,MODCARDS,goStep,steps:()=>STEPS,busy:()=>busy||!!TR||!!(cur&&cur.scene&&cur.scene.busy())};
+window.__zoom={goto,enter,leave,cur:()=>cur,MOD,CARD:CARDS,MODCARDS,goStep,steps:()=>STEPS,replay:sc=>makeScene(sc,E('svg',{}),area,null).snaps,busy:()=>busy||!!TR||!!(cur&&cur.scene&&cur.scene.busy())};
 })();
 </script>
 </body>

@@ -1,0 +1,1136 @@
+{
+ "title": "小键值库：有序表，加一个会过期的 LRU 缓存",
+ "subtitle": "缓存 = 哈希表找得快 + 链表记谁最久没用 + 堆记谁先过期",
+ "intro": "上面是内存表：全部的键，按大小排好。下面是缓存，三样东西记着同一批键：索引（在不在）、链表（谁最近用过）、堆（谁先过期）。设定：键的哈希值、塔高和有效期都是为演示给定的。",
+ "items": {
+  "w5": {
+   "label": "写 5",
+   "color": "c1"
+  },
+  "r7": {
+   "label": "读 7",
+   "color": "c1"
+  },
+  "r7b": {
+   "label": "读 7",
+   "color": "c1"
+  },
+  "r12": {
+   "label": "读 12",
+   "color": "c1"
+  },
+  "r3": {
+   "label": "读 3",
+   "color": "c1"
+  },
+  "r7c": {
+   "label": "读 7",
+   "color": "c1"
+  },
+  "r9": {
+   "label": "读 9",
+   "color": "c1"
+  },
+  "r20": {
+   "label": "读 20",
+   "color": "c1"
+  },
+  "r5": {
+   "label": "读 5",
+   "color": "c1"
+  },
+  "r20b": {
+   "label": "读 20",
+   "color": "c1"
+  }
+ },
+ "entities": [
+  {
+   "id": "lib",
+   "type": "thread",
+   "x": 40,
+   "y": 62,
+   "w": 200,
+   "h": 135,
+   "title": "库",
+   "kind": "caller thread",
+   "sub": "put / get / tick",
+   "state": "run",
+   "vars": {
+    "时刻": "0 s"
+   },
+   "module": "table"
+  },
+  {
+   "id": "mem",
+   "type": "skiplist",
+   "x": 330,
+   "y": 40,
+   "w": 600,
+   "h": 214,
+   "title": "内存表",
+   "levels": 4,
+   "nodes": [
+    {
+     "id": "m3",
+     "key": 3,
+     "h": 1
+    },
+    {
+     "id": "m7",
+     "key": 7,
+     "h": 3
+    },
+    {
+     "id": "m9",
+     "key": 9,
+     "h": 1
+    },
+    {
+     "id": "m12",
+     "key": 12,
+     "h": 2
+    },
+    {
+     "id": "m20",
+     "key": 20,
+     "h": 4
+    }
+   ],
+   "module": "table"
+  },
+  {
+   "id": "cap",
+   "type": "counter",
+   "x": 1025,
+   "y": 95,
+   "w": 190,
+   "h": 104,
+   "title": "缓存上限",
+   "value": 3,
+   "unit": "格",
+   "module": "cache"
+  },
+  {
+   "id": "idx",
+   "type": "hashtable",
+   "x": 40,
+   "y": 322,
+   "w": 330,
+   "h": 290,
+   "title": "缓存索引",
+   "buckets": 4,
+   "scheme": "chain",
+   "entries": [],
+   "module": "cache"
+  },
+  {
+   "id": "lru",
+   "type": "list",
+   "x": 430,
+   "y": 300,
+   "w": 490,
+   "h": 130,
+   "title": "最近用过",
+   "double": true,
+   "nodes": [],
+   "module": "cache"
+  },
+  {
+   "id": "exp",
+   "type": "heap",
+   "x": 970,
+   "y": 300,
+   "w": 300,
+   "h": 290,
+   "title": "谁先过期（秒）",
+   "items": [],
+   "module": "cache"
+  }
+ ],
+ "wires": [
+  {
+   "id": "w_mem",
+   "a": [
+    "lib",
+    "r",
+    0.5
+   ],
+   "b": [
+    "mem",
+    "l",
+    0.43
+   ],
+   "kind": "call",
+   "label": "找 / 插"
+  },
+  {
+   "id": "w_idx",
+   "a": [
+    "lib",
+    "b",
+    0.8
+   ],
+   "b": [
+    "idx",
+    "t",
+    0.48
+   ],
+   "kind": "call",
+   "label": "先查这里"
+  }
+ ],
+ "setup": [],
+ "steps": [
+  {
+   "text": "写入键 5。从内存表的头塔最高层找起：下一个键不超过 5 就往右，否则往下一层，停在 3 和 7 之间。新节点插在这里，塔高 2 层（设定：抛硬币抛出来的）。",
+   "value": "3 < 5 < 7",
+   "tick": "写 5",
+   "focus": [
+    "lib",
+    "mem"
+   ],
+   "at": {
+    "card": "put",
+    "line": 4
+   },
+   "beats": [
+    [
+     {
+      "op": "spawn",
+      "item": "w5",
+      "at": [
+       "lib"
+      ]
+     },
+     {
+      "op": "pulse",
+      "wire": "w_mem",
+      "back": true
+     },
+     {
+      "op": "find",
+      "ent": "mem",
+      "key": 5,
+      "expect": false
+     }
+    ],
+    [
+     {
+      "op": "insert",
+      "ent": "mem",
+      "id": "m5",
+      "key": 5,
+      "h": 2
+     }
+    ]
+   ]
+  },
+  {
+   "text": "读键 7。先查缓存索引：k7 的哈希是 5，5 % 4 = 1，去 1 号桶。桶是空的，没有。",
+   "value": "5 % 4 = 1 号桶",
+   "tick": "读 7",
+   "focus": [
+    "lib",
+    "idx"
+   ],
+   "at": {
+    "card": "get",
+    "line": 7
+   },
+   "beats": [
+    [
+     {
+      "op": "gone",
+      "item": "w5"
+     },
+     {
+      "op": "spawn",
+      "item": "r7",
+      "at": [
+       "lib"
+      ]
+     }
+    ],
+    [
+     {
+      "op": "pulse",
+      "wire": "w_idx",
+      "back": true
+     },
+     {
+      "op": "find",
+      "ent": "idx",
+      "key": "k7",
+      "hash": 5,
+      "expect": false
+     }
+    ]
+   ]
+  },
+  {
+   "text": "缓存里没有，去内存表找 7。第 4 层的下一个是 20，超过了，往下；第 3 层往右一步就是 7，再往下走到底，确认找到。",
+   "value": "第 3 层一步到 7",
+   "tick": "读 7",
+   "focus": [
+    "lib",
+    "mem"
+   ],
+   "at": {
+    "card": "get",
+    "line": 11
+   },
+   "beats": [
+    [
+     {
+      "op": "pulse",
+      "wire": "w_mem",
+      "back": true
+     },
+     {
+      "op": "find",
+      "ent": "mem",
+      "key": 7,
+      "expect": true
+     }
+    ]
+   ]
+  },
+  {
+   "text": "把结果放进缓存：链表头上放一个新节点 n7，索引的 1 号桶记一项 k7，它的值就是一根指向 n7 的指针。",
+   "value": "k7 → n7",
+   "tick": "读 7",
+   "focus": [
+    "idx",
+    "lru"
+   ],
+   "at": {
+    "card": "cache",
+    "line": 18,
+    "line2": 20
+   },
+   "beats": [
+    [
+     {
+      "op": "find",
+      "ent": "mem",
+      "off": true
+     },
+     {
+      "op": "insert",
+      "ent": "lru",
+      "id": "n7",
+      "label": "n7",
+      "note": "k7 = v7",
+      "at": "head"
+     }
+    ],
+    [
+     {
+      "op": "insert",
+      "ent": "idx",
+      "key": "k7",
+      "value": "→ n7",
+      "hash": 5
+     }
+    ],
+    [
+     {
+      "op": "point",
+      "id": "p7",
+      "from": [
+       "idx",
+       "k7"
+      ],
+      "to": [
+       "lru",
+       "n7"
+      ],
+      "color": "c3"
+     }
+    ]
+   ]
+  },
+  {
+   "text": "再记下它什么时候过期：第 40 秒（设定：每个键的有效期不同）。堆里只有它一个，它就是堆顶。",
+   "value": "k7 在 40 s 过期",
+   "tick": "读 7",
+   "focus": [
+    "lib",
+    "exp"
+   ],
+   "at": {
+    "card": "cache",
+    "line": 21
+   },
+   "beats": [
+    [
+     {
+      "op": "push",
+      "ent": "exp",
+      "id": "e7",
+      "key": 40,
+      "label": "k7"
+     }
+    ]
+   ]
+  },
+  {
+   "text": "又读一次键 7。1 号桶的链上第一项就是 k7，找到，不用再去内存表。顺手把 n7 挪到链表头：它本来就在头上，位置不变。",
+   "value": "命中",
+   "tick": "再读 7",
+   "focus": [
+    "lib",
+    "idx",
+    "lru"
+   ],
+   "at": {
+    "card": "get",
+    "line": 8,
+    "line2": 10
+   },
+   "beats": [
+    [
+     {
+      "op": "gone",
+      "item": "r7"
+     },
+     {
+      "op": "spawn",
+      "item": "r7b",
+      "at": [
+       "lib"
+      ]
+     }
+    ],
+    [
+     {
+      "op": "pulse",
+      "wire": "w_idx",
+      "back": true
+     },
+     {
+      "op": "find",
+      "ent": "idx",
+      "key": "k7",
+      "hash": 5,
+      "expect": true
+     }
+    ],
+    [
+     {
+      "op": "tofront",
+      "ent": "lru",
+      "id": "n7"
+     }
+    ]
+   ]
+  },
+  {
+   "text": "读键 12。哈希是 9，9 % 4 也是 1：同一个桶。沿着链比一比，k7 不是它，链到头了，没有。去内存表找到 12。",
+   "value": "9 % 4 = 1 号桶",
+   "tick": "读 12",
+   "focus": [
+    "lib",
+    "idx",
+    "mem"
+   ],
+   "at": {
+    "card": "get",
+    "line": 7,
+    "line2": 11
+   },
+   "beats": [
+    [
+     {
+      "op": "gone",
+      "item": "r7b"
+     },
+     {
+      "op": "spawn",
+      "item": "r12",
+      "at": [
+       "lib"
+      ]
+     }
+    ],
+    [
+     {
+      "op": "pulse",
+      "wire": "w_idx",
+      "back": true
+     },
+     {
+      "op": "find",
+      "ent": "idx",
+      "key": "k12",
+      "hash": 9,
+      "expect": false
+     }
+    ],
+    [
+     {
+      "op": "pulse",
+      "wire": "w_mem",
+      "back": true
+     },
+     {
+      "op": "find",
+      "ent": "mem",
+      "key": 12,
+      "expect": true
+     }
+    ]
+   ]
+  },
+  {
+   "text": "k12 也放进缓存：节点 n12 进链表头，索引里接在 1 号桶那条链的末尾，一个桶挂了两项。",
+   "value": "1 号桶：k7, k12",
+   "tick": "读 12",
+   "focus": [
+    "idx",
+    "lru"
+   ],
+   "at": {
+    "card": "cache",
+    "line": 18,
+    "line2": 20
+   },
+   "beats": [
+    [
+     {
+      "op": "find",
+      "ent": "mem",
+      "off": true
+     },
+     {
+      "op": "insert",
+      "ent": "lru",
+      "id": "n12",
+      "label": "n12",
+      "note": "k12 = v12",
+      "at": "head"
+     }
+    ],
+    [
+     {
+      "op": "insert",
+      "ent": "idx",
+      "key": "k12",
+      "value": "→ n12",
+      "hash": 9
+     }
+    ],
+    [
+     {
+      "op": "point",
+      "id": "p12",
+      "from": [
+       "idx",
+       "k12"
+      ],
+      "to": [
+       "lru",
+       "n12"
+      ],
+      "color": "c3"
+     }
+    ]
+   ]
+  },
+  {
+   "text": "k12 在第 25 秒过期。先放在堆的末尾，25 < 40，比父节点小，和它交换，上浮到堆顶。",
+   "value": "25 < 40 → 上浮",
+   "tick": "读 12",
+   "focus": [
+    "lib",
+    "exp"
+   ],
+   "at": {
+    "card": "cache",
+    "line": 21
+   },
+   "beats": [
+    [
+     {
+      "op": "push",
+      "ent": "exp",
+      "id": "e12",
+      "key": 25,
+      "label": "k12"
+     }
+    ]
+   ]
+  },
+  {
+   "text": "读键 3，缓存里没有，照样从内存表取来放进缓存：2 号桶，链表头，第 60 秒过期。60 不比 25 小，留在末尾。缓存里 3 项，到上限了。",
+   "value": "3 项 = 上限 3",
+   "tick": "读 3",
+   "focus": [
+    "idx",
+    "lru",
+    "exp",
+    "cap"
+   ],
+   "at": {
+    "card": "get",
+    "line": 14
+   },
+   "beats": [
+    [
+     {
+      "op": "gone",
+      "item": "r12"
+     },
+     {
+      "op": "spawn",
+      "item": "r3",
+      "at": [
+       "lib"
+      ]
+     },
+     {
+      "op": "find",
+      "ent": "idx",
+      "key": "k3",
+      "hash": 2,
+      "expect": false
+     }
+    ],
+    [
+     {
+      "op": "insert",
+      "ent": "lru",
+      "id": "n3",
+      "label": "n3",
+      "note": "k3 = v3",
+      "at": "head"
+     },
+     {
+      "op": "insert",
+      "ent": "idx",
+      "key": "k3",
+      "value": "→ n3",
+      "hash": 2
+     }
+    ],
+    [
+     {
+      "op": "point",
+      "id": "p3",
+      "from": [
+       "idx",
+       "k3"
+      ],
+      "to": [
+       "lru",
+       "n3"
+      ],
+      "color": "c3"
+     },
+     {
+      "op": "push",
+      "ent": "exp",
+      "id": "e3",
+      "key": 60,
+      "label": "k3"
+     }
+    ]
+   ]
+  },
+  {
+   "text": "再读键 7：命中，n7 从链表尾挪到头。现在最久没用过的是尾巴上的 n12。",
+   "value": "尾巴换成 n12",
+   "tick": "再读 7",
+   "focus": [
+    "lib",
+    "idx",
+    "lru"
+   ],
+   "at": {
+    "card": "get",
+    "line": 9
+   },
+   "beats": [
+    [
+     {
+      "op": "gone",
+      "item": "r3"
+     },
+     {
+      "op": "spawn",
+      "item": "r7c",
+      "at": [
+       "lib"
+      ]
+     }
+    ],
+    [
+     {
+      "op": "pulse",
+      "wire": "w_idx",
+      "back": true
+     },
+     {
+      "op": "find",
+      "ent": "idx",
+      "key": "k7",
+      "hash": 5,
+      "expect": true
+     }
+    ],
+    [
+     {
+      "op": "tofront",
+      "ent": "lru",
+      "id": "n7"
+     }
+    ]
+   ]
+  },
+  {
+   "text": "读键 9。哈希 7，去 3 号桶，没有；内存表里有。可缓存已经 3 项，放进来之前得先腾一个位置。",
+   "value": "满了：3 / 3",
+   "tick": "读 9",
+   "focus": [
+    "lib",
+    "idx",
+    "mem",
+    "cap"
+   ],
+   "at": {
+    "card": "get",
+    "line": 12,
+    "line2": 13
+   },
+   "beats": [
+    [
+     {
+      "op": "gone",
+      "item": "r7c"
+     },
+     {
+      "op": "spawn",
+      "item": "r9",
+      "at": [
+       "lib"
+      ]
+     }
+    ],
+    [
+     {
+      "op": "pulse",
+      "wire": "w_idx",
+      "back": true
+     },
+     {
+      "op": "find",
+      "ent": "idx",
+      "key": "k9",
+      "hash": 7,
+      "expect": false
+     }
+    ],
+    [
+     {
+      "op": "pulse",
+      "wire": "w_mem",
+      "back": true
+     },
+     {
+      "op": "find",
+      "ent": "mem",
+      "key": 9,
+      "expect": true
+     }
+    ]
+   ]
+  },
+  {
+   "text": "淘汰链表尾的 n12，三处一起拿掉：链表摘下它，索引的链上去掉 k12，堆里也删掉。堆的末尾 60 补到堆顶，比孩子 40 大，下沉一层。",
+   "value": "k12 出局",
+   "tick": "读 9",
+   "focus": [
+    "idx",
+    "lru",
+    "exp"
+   ],
+   "at": {
+    "card": "evict",
+    "line": 26,
+    "line2": 28
+   },
+   "beats": [
+    [
+     {
+      "op": "find",
+      "ent": "mem",
+      "off": true
+     },
+     {
+      "op": "point",
+      "id": "p12",
+      "off": true
+     },
+     {
+      "op": "remove",
+      "ent": "lru",
+      "id": "n12"
+     }
+    ],
+    [
+     {
+      "op": "remove",
+      "ent": "idx",
+      "key": "k12"
+     }
+    ],
+    [
+     {
+      "op": "remove",
+      "ent": "exp",
+      "id": "e12"
+     }
+    ]
+   ]
+  },
+  {
+   "text": "位置空出来了，放进 k9：3 号桶，链表头。它在第 30 秒过期，比堆顶的 40 还早，上浮到堆顶。",
+   "value": "30 < 40 → 上浮",
+   "tick": "读 9",
+   "focus": [
+    "idx",
+    "lru",
+    "exp"
+   ],
+   "at": {
+    "card": "cache",
+    "line": 18,
+    "line2": 21
+   },
+   "beats": [
+    [
+     {
+      "op": "insert",
+      "ent": "lru",
+      "id": "n9",
+      "label": "n9",
+      "note": "k9 = v9",
+      "at": "head"
+     },
+     {
+      "op": "insert",
+      "ent": "idx",
+      "key": "k9",
+      "value": "→ n9",
+      "hash": 7
+     }
+    ],
+    [
+     {
+      "op": "point",
+      "id": "p9",
+      "from": [
+       "idx",
+       "k9"
+      ],
+      "to": [
+       "lru",
+       "n9"
+      ],
+      "color": "c3"
+     },
+     {
+      "op": "push",
+      "ent": "exp",
+      "id": "e9",
+      "key": 30,
+      "label": "k9"
+     }
+    ]
+   ]
+  },
+  {
+   "text": "时间走到第 30 秒。只看堆顶就知道谁到点了：k9 弹出，末尾的 40 补上来，不用动。k9 也从索引和链表里拿掉。",
+   "value": "堆顶 30 ≤ 30 s",
+   "tick": "到点",
+   "focus": [
+    "lib",
+    "exp",
+    "idx",
+    "lru"
+   ],
+   "at": {
+    "card": "tick",
+    "line": 31,
+    "line2": 34
+   },
+   "beats": [
+    [
+     {
+      "op": "gone",
+      "item": "r9"
+     },
+     {
+      "op": "var",
+      "ent": "lib",
+      "k": "时刻",
+      "v": "30 s"
+     }
+    ],
+    [
+     {
+      "op": "pop",
+      "ent": "exp",
+      "expect": "e9"
+     }
+    ],
+    [
+     {
+      "op": "point",
+      "id": "p9",
+      "off": true
+     },
+     {
+      "op": "remove",
+      "ent": "idx",
+      "key": "k9"
+     },
+     {
+      "op": "remove",
+      "ent": "lru",
+      "id": "n9"
+     }
+    ]
+   ]
+  },
+  {
+   "text": "把缓存上限调到 6 格，再读键 20：哈希 17，17 % 4 = 1，又接在 1 号桶的链上。第 90 秒过期，留在堆的末尾。",
+   "value": "上限 3 → 6",
+   "tick": "读 20",
+   "focus": [
+    "cap",
+    "idx",
+    "lru",
+    "exp"
+   ],
+   "at": {
+    "card": "cache",
+    "line": 18,
+    "line2": 21
+   },
+   "beats": [
+    [
+     {
+      "op": "count",
+      "ent": "cap",
+      "set": 6
+     },
+     {
+      "op": "spawn",
+      "item": "r20",
+      "at": [
+       "lib"
+      ]
+     },
+     {
+      "op": "find",
+      "ent": "idx",
+      "key": "k20",
+      "hash": 17,
+      "expect": false
+     }
+    ],
+    [
+     {
+      "op": "insert",
+      "ent": "lru",
+      "id": "n20",
+      "label": "n20",
+      "note": "k20 = v20",
+      "at": "head"
+     },
+     {
+      "op": "insert",
+      "ent": "idx",
+      "key": "k20",
+      "value": "→ n20",
+      "hash": 17
+     }
+    ],
+    [
+     {
+      "op": "point",
+      "id": "p20",
+      "from": [
+       "idx",
+       "k20"
+      ],
+      "to": [
+       "lru",
+       "n20"
+      ],
+      "color": "c3"
+     },
+     {
+      "op": "push",
+      "ent": "exp",
+      "id": "e20",
+      "key": 90,
+      "label": "k20"
+     }
+    ]
+   ]
+  },
+  {
+   "text": "读键 5：2 号桶，接在 k3 后面。第 45 秒过期，比父节点 60 小，上浮一层；比堆顶 40 大，停。索引里 4 项，追上了 4 个桶。",
+   "value": "4 项 / 4 个桶",
+   "tick": "读 5",
+   "focus": [
+    "idx",
+    "lru",
+    "exp"
+   ],
+   "at": {
+    "card": "cache",
+    "line": 18,
+    "line2": 22
+   },
+   "beats": [
+    [
+     {
+      "op": "gone",
+      "item": "r20"
+     },
+     {
+      "op": "spawn",
+      "item": "r5",
+      "at": [
+       "lib"
+      ]
+     },
+     {
+      "op": "find",
+      "ent": "idx",
+      "key": "k5",
+      "hash": 6,
+      "expect": false
+     }
+    ],
+    [
+     {
+      "op": "insert",
+      "ent": "lru",
+      "id": "n5",
+      "label": "n5",
+      "note": "k5 = v5",
+      "at": "head"
+     },
+     {
+      "op": "insert",
+      "ent": "idx",
+      "key": "k5",
+      "value": "→ n5",
+      "hash": 6
+     }
+    ],
+    [
+     {
+      "op": "point",
+      "id": "p5",
+      "from": [
+       "idx",
+       "k5"
+      ],
+      "to": [
+       "lru",
+       "n5"
+      ],
+      "color": "c3"
+     },
+     {
+      "op": "push",
+      "ent": "exp",
+      "id": "e5",
+      "key": 45,
+      "label": "k5"
+     }
+    ]
+   ]
+  },
+  {
+   "text": "链会越来越长，索引扩到 8 个桶，每一项按哈希 % 8 重新落位：k7 去 5 号，k20 去 1 号，k3 留在 2 号，k5 去 6 号。链表节点没动，指针跟着走。",
+   "value": "17 % 8 = 1，5 % 8 = 5",
+   "tick": "扩容",
+   "focus": [
+    "idx",
+    "lru"
+   ],
+   "at": {
+    "card": "cache",
+    "line": 22,
+    "line2": 23
+   },
+   "beats": [
+    [
+     {
+      "op": "rehash",
+      "ent": "idx",
+      "buckets": 8
+     }
+    ]
+   ]
+  },
+  {
+   "text": "再读键 20：1 号桶第一项就是它；扩容前要先比过 k7。命中，n20 挪到链表头。",
+   "value": "1 次比较就到",
+   "tick": "再读 20",
+   "focus": [
+    "lib",
+    "idx",
+    "lru"
+   ],
+   "at": {
+    "card": "get",
+    "line": 7,
+    "line2": 9
+   },
+   "beats": [
+    [
+     {
+      "op": "gone",
+      "item": "r5"
+     },
+     {
+      "op": "spawn",
+      "item": "r20b",
+      "at": [
+       "lib"
+      ]
+     }
+    ],
+    [
+     {
+      "op": "pulse",
+      "wire": "w_idx",
+      "back": true
+     },
+     {
+      "op": "find",
+      "ent": "idx",
+      "key": "k20",
+      "hash": 17,
+      "expect": true
+     }
+    ],
+    [
+     {
+      "op": "tofront",
+      "ent": "lru",
+      "id": "n20"
+     }
+    ]
+   ]
+  }
+ ]
+}

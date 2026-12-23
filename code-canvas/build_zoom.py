@@ -854,9 +854,342 @@ class Records:
         return bad
 
 
+# linked structures and the heap: op -> the entity types it works on (node, shared with the tree, is handled in replay_scene)
+STRUCT_OPS = {"insert": ("list", "skiplist", "hashtable"), "remove": ("list", "skiplist", "heap", "hashtable"), "find": ("skiplist", "hashtable"),
+              "tofront": ("list",), "push": ("heap",), "pop": ("heap",), "rekey": ("heap",), "rehash": ("hashtable",)}
+STRUCT_MIN = {"list": (200, 110), "skiplist": (200, 140), "heap": (260, 210), "hashtable": (230, 100)}   # smaller, and keys and values can no longer be read
+HEAP_MAX = 15
+
+
+def is_id(v):
+    return isinstance(v, str) and bool(v.strip())
+
+
+def struct_room(e, n):
+    """What is wrong with the size of a skip list with n nodes, or of a hash table with n buckets."""
+    if e["type"] == "skiplist" and is_num(e.get("w")) and e["w"] < 44 + 28 * (n + 2):
+        return [f"{e['id']} is too narrow for {n} nodes: it needs w >= {44 + 28 * (n + 2)}"]
+    if e["type"] == "hashtable" and is_num(e.get("h")) and e["h"] < 76 + 18 * n:
+        return [f"{e['id']} is too low for {n} buckets: it needs h >= {76 + 18 * n}"]
+    return []
+
+
+def check_struct_tool(e, R):
+    """The fields of a list, a skip list, a heap or a hash table. False when it is too broken to replay."""
+    typ, before = e.get("type"), len(R.err)
+    if typ not in STRUCT_MIN:
+        return True
+    name = f"scene entity {e['id']}: {typ}"
+    key, L = {"heap": "items", "hashtable": "entries"}.get(typ, "nodes"), None
+    L = e.get(key, [] if typ == "hashtable" else None)
+    ident = "key" if typ == "hashtable" else "id"
+    if not isinstance(L, list) or not all(isinstance(q, dict) and is_id(q.get(ident)) for q in L):
+        R.e(f"{name} needs {key}: what it starts with, each with its {ident} (a text); [] when empty")
+        return False
+    if len({q[ident] for q in L}) < len(L):
+        R.e(f"{name}: two {key} have the same {ident}")
+    n = 0
+    if typ == "list":
+        if not all(has_text(q.get("label")) for q in L):
+            R.e(f"{name}: every node needs a label")
+        if not isinstance(e.get("double", False), bool):
+            R.e(f"{name}: double is true or false")
+    elif typ == "skiplist":
+        n = len(L)
+        if not is_count(e.get("levels"), 1):
+            R.e(f"{name} needs levels, a whole number >= 1")
+        elif not all(is_num(q.get("key")) and is_count(q.get("h"), 1) and q["h"] <= e["levels"] for q in L):
+            R.e(f"{name}: every node needs a key (a number) and h, from 1 to levels")
+        elif any(p["key"] >= q["key"] for p, q in zip(L, L[1:])):
+            R.e(f"{name}: nodes must be sorted by key, without repeats")
+    elif typ == "heap":
+        if e.get("kind", "min") not in ("min", "max"):
+            R.e(f"{name} kind must be min or max, got {e['kind']}")
+        elif not all(is_num(q.get("key")) for q in L):
+            R.e(f"{name}: every item needs a key, a number")
+        elif len(L) > HEAP_MAX:
+            R.e(f"{name} holds at most {HEAP_MAX} items, got {len(L)}")
+        else:
+            for i in range(1, len(L)):
+                if Structs.before(e, L, i, (i - 1) // 2):
+                    R.e(f"{name}: items are not a heap: {L[i]['id']} ({L[i]['key']}) belongs above its parent {L[(i - 1) // 2]['id']} ({L[(i - 1) // 2]['key']})")
+    else:
+        n = e.get("buckets")
+        if not is_count(n, 1):
+            R.e(f"{name} needs buckets, a whole number >= 1")
+        if e.get("scheme", "chain") not in ("chain", "probe"):
+            R.e(f"{name}: scheme must be chain or probe, got {e['scheme']}")
+        if not all(has_text(q.get("value")) and is_count(q.get("hash"), 0) for q in L):
+            R.e(f"{name}: every entry needs a value and a hash (a whole number >= 0)")
+        if is_count(n, 1) and e.get("scheme") == "probe" and len(L) > n:
+            R.e(f"{name}: {len(L)} entries do not fit in {n} slots")
+    sound = len(R.err) == before
+    if sound:
+        for m in struct_room(e, n):
+            R.e(f"scene entity {m}")
+    w, h = STRUCT_MIN[typ]
+    if is_num(e.get("w")) and is_num(e.get("h")) and (e["w"] < w or e["h"] < h):
+        R.e(f"{name} needs at least {w} x {h}, got {e['w']} x {e['h']}")
+    return sound
+
+
+def text_units(s):
+    return sum(1 if ord(c) > 255 else .6 for c in str(s))
+
+
+class Structs:
+    """Where a key lands, which way a search goes and who sifts up or down. The scene only says "put in a key of 2".
+    Same rules as in apply() of these four tools in template/zoom.html: change both together."""
+
+    def __init__(self, waits, ops):
+        self.E, self.ent, self.hashes = waits.E, waits.ent, {}   # hashes: (table, key) -> the hash it was given
+        self.ops = ops                                           # every op of the scene: a list's nodes are as wide as the longest text any of them ever shows
+        for i, e in self.E.items():
+            typ, x = e.get("type"), self.ent[i]
+            if typ in ("list", "skiplist"):
+                x["nodes"] = [dict(n) for n in e.get("nodes") or []]
+            if typ == "heap":
+                x.update(items=[dict(q) for q in e.get("items") or []], swaps=[])
+            if typ == "hashtable":
+                x.update(buckets=e["buckets"], entries=[], slots=[None] * e["buckets"] if e.get("scheme") == "probe" else None)
+                for q in e.get("entries") or []:
+                    self.hashtable(dict(q, op="insert", ent=i), x, e)
+            if typ in ("skiplist", "hashtable"):
+                x["found"] = None
+
+    def list_room(self, e, n):
+        """What is wrong with the size of a list with n nodes: they stand in rows, and a row that does not fit would cover another (listBox in zoom.html)."""
+        if not is_num(e.get("w")) or not is_num(e.get("h")):
+            return []
+        said = list(e["nodes"]) + [o["set"] if isinstance(o.get("set"), dict) else o for o in self.ops if o.get("ent") == e["id"] and o.get("op") in ("insert", "node")]
+        wide = max([0] + [max(text_units(q.get("label") or "") * 13, text_units(q.get("note") or "") * 10.5) for q in said]) + 16
+        wide = max(48, min(wide, 130, e["w"] - 56))
+        rows = -(-n // max(1, int((e["w"] - 22) // (wide + 34))))
+        need = (66 if e.get("sub") else 50) + 74 * rows - 14
+        return [f"{e['id']} is too low for {n} nodes in {rows} rows: it needs h >= {need} (or more width)"] if e["h"] < need else []
+
+    def names(self, ent):
+        """The elements a pointer can be on right now."""
+        x = self.ent[ent]
+        return [q["key"] for q in x["entries"]] if "entries" in x else [q["id"] for q in x.get("nodes", x.get("items", []))]
+
+    def apply(self, o):
+        """One op. Returns what is wrong with it (and then changes nothing)."""
+        op, ent = o["op"], o.get("ent")
+        e = self.E.get(ent)
+        if e is None:
+            return [] if "ent" in o else [f"{op} needs ent"]       # an unknown entity is reported by the caller
+        typ = e.get("type")
+        if op != "node" and typ not in STRUCT_OPS[op]:
+            return [f"{op} needs ent to be {' or '.join(STRUCT_OPS[op])}, and {ent} is a {typ}"]
+        x = self.ent[ent]
+        ident = "key" if typ == "hashtable" else "id"
+        if op not in ("find", "pop", "rehash"):
+            there = o.get(ident) in self.names(ent)
+            if not is_id(o.get(ident)):
+                return [f"{op} needs {ident}, a text"]
+            if op in ("insert", "push") and there and typ != "hashtable":
+                return [f"{op}: {ent} already has {o['id']}"]
+            if op not in ("insert", "push") and not there:
+                return [f"{op}: {ent} has no {o[ident]}"]
+        bad = getattr(self, typ)(o, x, e)
+        if not bad and "found" in x and op != "find":
+            x["found"] = None
+        return bad or []
+
+    def list(self, o, x, e):
+        op, L = o["op"], x["nodes"]
+        i = next((i for i, n in enumerate(L) if n["id"] == o["id"]), None)
+        if op == "insert":
+            if ("after" in o) == ("at" in o) or o.get("at", "head") not in ("head", "tail"):
+                return ["insert into a list needs either after (a node) or at (head / tail)"]
+            if not has_text(o.get("label")):
+                return ["insert into a list needs a label"]
+            if "after" in o and o["after"] not in [n["id"] for n in L]:
+                return [f"insert: {o['ent']} has no {o['after']} to come after"]
+            at = [n["id"] for n in L].index(o["after"]) + 1 if "after" in o else 0 if o["at"] == "head" else len(L)
+            room = self.list_room(e, len(L) + 1)
+            if room:
+                return room
+            L.insert(at, {k: o[k] for k in ("id", "label", "note", "color") if k in o})
+        elif op == "remove":
+            del L[i]
+        elif op == "tofront":
+            L.insert(0, L.pop(i))
+        else:
+            new = o.get("set")
+            if not isinstance(new, dict) or not new or not set(new) <= {"label", "note", "color"}:
+                return [f"node on a list needs set, with label / note / color only; got {new}"]
+            if not has_text(new.get("label", L[i]["label"])):
+                return ["node: label cannot be empty"]
+            L[i].update(new)
+
+    def skiplist(self, o, x, e):
+        op, L = o["op"], x["nodes"]
+        if op == "find" and o.get("off"):
+            x["found"] = None
+            return
+        if op != "remove" and not is_num(o.get("key")):
+            return [f"{op} on a skip list needs key, a number"]
+        if op == "insert":
+            if o["key"] in [n["key"] for n in L]:
+                return [f"insert: {o['ent']} already has key {o['key']}"]
+            if not is_count(o.get("h"), 1) or o["h"] > e["levels"]:
+                return [f"insert: h must be a whole number from 1 to {e['levels']}, got {o.get('h')}"]
+            room = struct_room(e, len(L) + 1)
+            if room:
+                return room
+            L.insert(sum(n["key"] < o["key"] for n in L), {k: o[k] for k in ("id", "key", "h", "label") if k in o})
+        elif op == "remove":
+            L[:] = [n for n in L if n["id"] != o["id"]]
+        else:
+            at, lv = -1, e["levels"]
+            path = [[None, lv]]                                    # None = the head tower. Right while the next key is not past it, else down
+            while True:
+                nx = next((i for i in range(at + 1, len(L)) if L[i]["h"] >= lv), None)
+                if nx is not None and L[nx]["key"] <= o["key"]:
+                    at = nx
+                elif lv > 1:
+                    lv -= 1
+                else:
+                    break
+                path.append([None if at < 0 else L[at]["id"], lv])
+            return self.found(o, x, path, at >= 0 and L[at]["key"] == o["key"])
+
+    def found(self, o, x, path, hit):
+        if "expect" in o and o["expect"] is not hit:
+            return [f"find {o['key']}: it is {'' if hit else 'not '}in {o['ent']}, and the scene expects {o['expect']}"]
+        x["found"] = {"key": o["key"], "path": path, "hit": hit}
+
+    # heap
+    @staticmethod
+    def before(e, H, a, b):
+        return H[a]["key"] > H[b]["key"] if e.get("kind") == "max" else H[a]["key"] < H[b]["key"]
+
+    def heap(self, o, x, e):
+        op, H, swaps = o["op"], x["items"], []
+
+        def swap(a, b):
+            H[a], H[b] = H[b], H[a]
+            swaps.append([a, b])
+            return b
+
+        def up(a):
+            while a > 0 and self.before(e, H, a, (a - 1) // 2):
+                a = swap(a, (a - 1) // 2)
+
+        def down(a):
+            while True:
+                c = 2 * a + 1
+                if c + 1 < len(H) and self.before(e, H, c + 1, c):   # of two equal children the left one
+                    c += 1
+                if c >= len(H) or not self.before(e, H, c, a):
+                    return
+                a = swap(a, c)
+
+        def fix(a):
+            up(a)
+            if not swaps:
+                down(a)
+
+        def take(a):
+            last = H.pop()
+            if a < len(H):
+                H[a] = last
+                fix(a)
+
+        if op in ("push", "rekey") and not is_num(o.get("key")):
+            return [f"{op} needs key, a number"]
+        i = next((i for i, q in enumerate(H) if q["id"] == o.get("id")), None)
+        if op == "push":
+            if len(H) == HEAP_MAX:
+                return [f"push: {o['ent']} already holds {HEAP_MAX} items, more than that cannot be drawn"]
+            H.append({k: o[k] for k in ("id", "key", "label") if k in o})
+            up(len(H) - 1)
+        elif op == "pop":
+            if not H:
+                return [f"pop: {o['ent']} is empty"]
+            if "expect" in o and o["expect"] != H[0]["id"]:
+                return [f"pop: {H[0]['id']} comes out of {o['ent']}, and the scene expects {o['expect']}"]
+            take(0)
+        elif op == "remove":
+            take(i)
+        else:
+            H[i]["key"] = o["key"]
+            fix(i)
+        x["swaps"] = swaps
+
+    # hash table. entries: in the order they came in (a chain is the ones of its bucket); slots, when probing: None = never used, {"key": None} = a tombstone
+    @staticmethod
+    def place(x, q):
+        i = q["hash"] % x["buckets"]
+        while x["slots"][i] and x["slots"][i]["key"] is not None:
+            i = (i + 1) % x["buckets"]
+        x["slots"][i] = {"key": q["key"]}
+
+    def hashtable(self, o, x, e):
+        op, had = o["op"], next((q for q in x["entries"] if q["key"] == o.get("key")), None)
+        if op == "rehash":
+            if not is_count(o.get("buckets"), 1) or o["buckets"] <= x["buckets"]:
+                return [f"rehash: {o['ent']} has {x['buckets']} buckets and needs more than that, got {o.get('buckets')}"]
+            room = struct_room(e, o["buckets"])
+            if room:
+                return room
+            x["buckets"] = o["buckets"]
+            if x["slots"] is not None:
+                x["slots"] = [None] * o["buckets"]
+                for q in x["entries"]:
+                    self.place(x, q)
+            return
+        if op == "find" and o.get("off"):
+            x["found"] = None
+            return
+        if op == "remove":
+            x["entries"].remove(had)
+            if x["slots"] is not None:
+                x["slots"][x["slots"].index({"key": o["key"]})] = {"key": None}
+            return
+        if not is_id(o.get("key")) or not is_count(o.get("hash"), 0):
+            return [f"{op} on a hash table needs key (a text) and hash (a whole number >= 0)"]
+        if self.hashes.get((o["ent"], o["key"]), o["hash"]) != o["hash"]:
+            return [f"{op}: the hash of {o['key']} was {self.hashes[o['ent'], o['key']]} before, and is {o['hash']} now"]
+        if op == "insert":
+            if not has_text(o.get("value")):
+                return ["insert into a hash table needs a value"]
+            if had is None and x["slots"] is not None and len(x["entries"]) == x["buckets"]:
+                return [f"insert: every slot of {o['ent']} is taken; rehash first"]
+            if had is not None:
+                had["value"] = o["value"]
+            else:
+                x["entries"].append({k: o[k] for k in ("key", "value", "hash")})
+                if x["slots"] is not None:
+                    self.place(x, x["entries"][-1])
+            bad = None
+        else:
+            b, path = o["hash"] % x["buckets"], []                 # the bucket and then the keys compared in its chain; when probing, the slots looked at
+            if x["slots"] is not None:
+                for k in range(x["buckets"]):
+                    i = (b + k) % x["buckets"]
+                    path.append(i)
+                    if x["slots"][i] is None or x["slots"][i]["key"] == o["key"]:
+                        break
+            else:
+                path.append(b)
+                for q in x["entries"]:
+                    if q["hash"] % x["buckets"] == b:
+                        path.append(q["key"])
+                        if q["key"] == o["key"]:
+                            break
+            bad = self.found(o, x, path, had is not None)
+        if not bad:
+            self.hashes[o["ent"], o["key"]] = o["hash"]
+        return bad
+
+
 def replay_scene(sc, R, upto=None):
     """Play every op, reporting the ones that meet a state they cannot. Stops after step `upto` (0: after the setup; None: all).
-    Returns {"ent": {id: state}, "counts": {counter: value}, "fut": {item: state}, "hand": {item: the entity it is in}} as it is at that point."""
+    Returns {"ent": {id: state}, "counts": {counter: value}, "fut": {item: state}, "hand": {item: the entity it is in},
+    "stacks": {stack: its items, the top last}} as it is at that point."""
     E = {e["id"]: e for e in sc.get("entities") or []}
     # a tree's nodes come and go while the scene runs: replay them, so every op meets the tree it expects
     trees = {e["id"]: {n["id"]: n.get("parent") for n in e.get("nodes") or [] if isinstance(n, dict) and "id" in n}
@@ -871,20 +1204,25 @@ def replay_scene(sc, R, upto=None):
     spans, points = {}, {}   # (entity, span id) / pointer id -> what it covers / joins right now
 
     def ref_ok(ref):
-        """[array, cell] / [map, row] / [tree, node] / [entity]"""
+        """[array, cell] / [map, row] / [tree, list, skiplist, heap or hashtable, one of its elements] / [entity]"""
         if not (isinstance(ref, list) and ref and ref[0] in E): return False
         e = E[ref[0]]
         if len(ref) == 1: return True
         if len(ref) != 2: return False
         if e.get("type") == "array": return cell_index(e, ref[1]) is not None
         if e.get("type") == "map": return ref[1] in [r["id"] for r in e.get("rows") or []]
-        return e.get("type") == "tree" and ref[1] in list(trees[e["id"]])
+        return ref[1] in (list(trees[e["id"]]) if e.get("type") == "tree" else structs.names(e["id"]))
 
     items, alive = sc.get("items") or {}, set()
     waits = Waits(E, items, alive)
     records = Records(waits)
+    structs = Structs(waits, [o for b in [sc.get("setup") or []] + [b for st in sc.get("steps") or [] for b in st.get("beats") or []] for o in as_list(b)])
+    for e in E.values():
+        if e.get("type") == "list":
+            for m in structs.list_room(e, len(e["nodes"])): R.e(f"scene entity {m}")
+    on = {}   # item -> [list, node] it sits on
     OPS = {"spawn", "move", "gone", "set", "state", "var", "wire", "segs", "batch", "alloc", "free", "hash", "pulse", "flash", "run", "node", "unnode",
-           "put", "clear", "cursor", "span", "point", "lookup", "count", "transfer", "cas"} | set(WAIT_OPS) | set(RECORD_OPS)
+           "put", "clear", "cursor", "span", "point", "lookup", "count", "transfer", "cas"} | set(WAIT_OPS) | set(RECORD_OPS) | set(STRUCT_OPS)
     NEEDS = {"put": ("array",), "clear": ("array",), "cursor": ("array", "log"), "span": ("array", "log"), "count": ("counter",), "cas": ("counter",)}
     def chk(o, where):
         op = o.get("op")
@@ -897,6 +1235,7 @@ def replay_scene(sc, R, upto=None):
             if op in ("spawn", "move", "gone", "send"):
                 for m in waits.leave(o): R.e(f"{where}: {m}")
             if op == "gone": alive.discard(o["item"])
+            if op in ("spawn", "move", "gone", "send"): on.pop(o["item"], None)
             for sid, pile in stacks.items():   # wherever the item was, it leaves now; a stack only gives up its top
                 if op in ("spawn", "move", "gone", "send") and o["item"] in pile:
                     if pile[-1] != o["item"]: R.e(f"{where}: {o['item']} is not on top of stack {sid} (top is {pile[-1]}); only the top can leave")
@@ -906,7 +1245,10 @@ def replay_scene(sc, R, upto=None):
             if not (isinstance(loc, list) and loc and loc[0] in E): R.e(f"{where}: {k} must be [entity] or [map, row]; got {loc}")
             elif E[loc[0]].get("type") == "map" and (len(loc) < 2 or loc[1] not in {r["id"] for r in E[loc[0]].get("rows") or []}): R.e(f"{where}: map {loc[0]} needs a row id, got {loc}")
             elif E[loc[0]].get("type") == "tree" and (len(loc) < 2 or loc[1] not in trees[loc[0]]): R.e(f"{where}: tree {loc[0]} needs a node that exists at this point, got {loc}")
-            elif E[loc[0]].get("type") in ("group", "log", "array", "capacity", "counter", "lock", "bell", "timer", "timeline", "gate", "version"): R.e(f"{where}: items cannot sit in a {E[loc[0]]['type']} ({loc[0]})")
+            elif E[loc[0]].get("type") == "list":
+                if len(loc) < 2 or loc[1] not in structs.names(loc[0]): R.e(f"{where}: list {loc[0]} needs a node that exists at this point, got {loc}")
+                else: on[o.get("item")] = loc
+            elif E[loc[0]].get("type") in ("group", "log", "array", "capacity", "counter", "lock", "bell", "timer", "timeline", "gate", "version", "skiplist", "heap", "hashtable"): R.e(f"{where}: items cannot sit in a {E[loc[0]]['type']} ({loc[0]})")
             elif loc[0] in stacks:
                 if o.get("front"): R.e(f"{where}: front does not apply to a stack ({loc[0]}); a new item always goes on top")
                 stacks[loc[0]].append(o.get("item"))
@@ -915,9 +1257,17 @@ def replay_scene(sc, R, upto=None):
         for k in ("via", "wire"):
             if k in o and o[k] not in W: R.e(f"{where}: unknown wire {o[k]}")
         if op == "wire" and o.get("id") not in W: R.e(f"{where}: unknown wire {o.get('id')}")
-        if op in ("node", "unnode"):
+        if op in STRUCT_OPS or (op == "node" and E.get(o.get("ent"), {}).get("type") == "list"):
+            before = set(structs.names(o["ent"])) if o.get("ent") in E else set()
+            for m in structs.apply(o): R.e(f"{where}: {m}")
+            for gone in before - set(structs.names(o["ent"]) if before else ()):
+                for pid, p in points.items():
+                    if [o["ent"], gone] in (p.get("from"), p.get("to")): R.e(f"{where}: pointer {pid} still points at {gone} in {o['ent']}; take it off first")
+                for i, loc in on.items():
+                    if loc == [o["ent"], gone]: R.e(f"{where}: {i} still sits on node {gone} of {o['ent']}; move it first")
+        elif op in ("node", "unnode"):
             nodes = trees.get(o.get("ent"))
-            if nodes is None: R.e(f"{where}: {op} needs ent to be a tree")
+            if nodes is None: R.e(f"{where}: {op} needs ent to be a tree{' or a list' if op == 'node' else ''}")
             elif op == "unnode":
                 if o.get("id") not in nodes: R.e(f"{where}: node {o.get('id')} is not in the tree")
                 elif o["id"] in nodes.values(): R.e(f"{where}: node {o['id']} still has children; remove or move them first")
@@ -998,7 +1348,7 @@ def replay_scene(sc, R, upto=None):
         for bi, beat in enumerate(st.get("beats") or []):
             for o in (beat if isinstance(beat, list) else [beat]):
                 chk(o, f"scene step {i + 1} beat {bi + 1}")
-    return {"ent": waits.ent, "counts": counts, "fut": waits.fut, "hand": waits.hand}
+    return {"ent": waits.ent, "counts": counts, "fut": waits.fut, "hand": waits.hand, "stacks": stacks}
 
 
 def validate_scene(spec, R):
@@ -1030,7 +1380,7 @@ def validate_scene(spec, R):
                     R.e(f"scene step {i + 1}: focus on unknown entity {f}")
         # every op must refer to things that exist, in an order that makes sense (replay the scene)
         ET = {"thread", "external", "queue", "map", "log", "array", "capacity", "group", "tree", "stack", "counter",
-              "lock", "bell", "channel", "timer", "timeline", "gate", "version"}
+              "lock", "bell", "channel", "timer", "timeline", "gate", "version", "list", "skiplist", "heap", "hashtable"}
         E = {e["id"]: e for e in sc.get("entities") or []}
         playable = True
         for e in E.values():
@@ -1062,7 +1412,7 @@ def validate_scene(spec, R):
             if e.get("type") == "tree" and not isinstance(e.get("nodes"), list):
                 R.e(f"scene entity {e['id']}: tree needs nodes (the nodes it starts with; [] for an empty tree)")
             check_waiting_tool(e, E, R)
-            playable = check_record_tool(e, R) and playable
+            playable = check_record_tool(e, R) and check_struct_tool(e, R) and playable
         # the lanes for cursors and span labels take their room out of an array's h (arrayGeom in zoom.html): cells must stay readable
         all_ops = list(sc.get("setup") or []) + [o for st in sc.get("steps") or [] for b in st.get("beats") or [] for o in (b if isinstance(b, list) else [b])]
         for e in E.values():
@@ -1085,7 +1435,7 @@ def validate_scene(spec, R):
             for q in boxes[i + 1:]:
                 if p["x"] < q["x"] + q["w"] and q["x"] < p["x"] + p["w"] and p["y"] < q["y"] + q["h"] and q["y"] < p["y"] + p["h"]:
                     R.e(f"scene: entities {p['id']} and {q['id']} overlap")
-        if playable:   # a timeline without lanes or a gate without rules has nothing to replay against
+        if playable:   # a timeline without lanes or a heap that is not one has nothing to replay against
             replay_scene(sc, R)
         steps = sc.get("steps") or []
         if not (8 <= len(steps) <= 24):
