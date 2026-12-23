@@ -57,7 +57,9 @@ python3 tests/toolbox_bytes_test.py                     # 174 PASS（环 / 日�
 node tests/toolbox_bytes.mjs                            # 52 PASS（环 / 日志 / 记录布局 / 调用栈在页面上：各格的值和读写标记、被切开的记录是两段、字段里的值和展开的里层、帧数和局部变量；往回跳；手机）
 python3 tests/toolbox_math_test.py                      # 265 PASS（张量 / 分布 / 分档 / 图的校验契约：每种张量操作的形状规矩和带值时的结果；softmax 之和为 1、两种 cut 的留法和重新归一、按 u 抽到哪一个；落到哪一档、落不进、补太多；图的分层、拓扑序、违反顺序报错、找环）
 node tests/toolbox_math.mjs                             # 77 PASS（张量 / 分布 / 分档 / 图在页面上：格子数和形状标注、slice 的框、柱子和被挑中的那根、标记归的档、节点的序号；往回跳；手机）
-node tests/toolbox_parity.mjs                           # 30 PASS（对拍：所有带规矩的工具，固定种子的随机操作串，渲染器的重放和校验器的重放逐步比状态，一处不同就失败）
+python3 tests/toolbox_flow_test.py                      # 171 PASS（循环 / 流水线 / 分派 / 状态机的校验契约：下一站和轮数、跳站和 continue、退出后不能再走；不能跳阶段、onion 掉头、没走完不能拿出来、exclusive 时下一站被占；match 的先后和范围、hash 取模、轮转；没声明的转换走不了、终点之后不能再走）
+node tests/toolbox_flow.mjs                             # 57 PASS（循环 / 流水线 / 分派 / 状态机在页面上：标记在哪一站、轮数、被跳过的站是淡的；Item 在哪个阶段的哪一道；选中的支路和计数；当前状态和刚走的弧；往回跳；手机）
+node tests/toolbox_parity.mjs                           # 39 PASS（对拍：所有带规矩的工具，固定种子的随机操作串，渲染器的重放和校验器的重放逐步比状态，一处不同就失败）
 ```
 
 ## 工具链（code-canvas/）
