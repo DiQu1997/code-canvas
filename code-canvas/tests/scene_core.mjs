@@ -11,7 +11,7 @@ const { chromium } = await import(process.env.CANVAS_TEST_PW || 'playwright');
 const root = dirname(dirname(fileURLToPath(import.meta.url))), read = f => readFileSync(join(root, f), 'utf8'), json = v => JSON.stringify(v);
 let pass = 0, fails = 0; const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok || got === undefined ? '' : '  → ' + json(got))); ok ? pass++ : fails++; };
 const template = read('template/zoom.html'), fixture = n => JSON.parse(read(`tests/fixtures/zoom-${n}.json`));
-const SCENES = Object.fromEntries(['kafka', 'radix', 'toolbox', 'toolbox-wait', 'toolbox-time', 'toolbox-links', 'toolbox-bytes', 'toolbox-math', 'toolbox-flow'].map(n => [n, fixture(n).scene]));
+const SCENES = Object.fromEntries(['kafka', 'radix', 'toolbox', 'toolbox-wait', 'toolbox-time', 'toolbox-links', 'toolbox-bytes', 'toolbox-math', 'toolbox-flow', 'toolbox-share'].map(n => [n, fixture(n).scene]));
 SCENES.vllm = JSON.parse(read('scenes/vllm.json'));
 
 /* ---- the text ---- */

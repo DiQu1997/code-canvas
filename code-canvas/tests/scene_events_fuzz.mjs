@@ -15,8 +15,10 @@ const KINDS = ['a thread changes state exactly when blocked / woken says so', 'h
   'hashtable: placed and rehashed name the slots the keys are in', 'ring: enqueued / dequeued / overwrote match the slots', 'log: truncated and padded match the records',
   'callstack: unwound names the frames that are gone and the one that caught', 'graph: relayered lists the layers that changed; forgot when a result was dropped',
   'dist: cut names what was cut and what is left', 'tensor: moved ranges have the size of the piece', 'loop: arrived is where the marker is; newRound exactly when the round grew',
-  'pipeline: advanced names the lane the item left and the one it is in', 'future: settled names the waiters, called / dropped the callbacks', 'version: replaced exactly when the current one changed'];
-const [THREAD, HEAP, LOCK, BELL, CHANNEL, GATE, HASH, RING, LOG, STACK, GRAPH, DIST, TENSOR, LOOP, PIPE, FUTURE, VERSION] = KINDS;
+  'pipeline: advanced names the lane the item left and the one it is in', 'future: settled names the waiters, called / dropped the callbacks', 'version: replaced exactly when the current one changed',
+  'fanout: fanned names every new copy, where it is and a shown wire to it, and no item appears without an op or an event', 'copies: like the original at that moment, and from then on a change to one leaves the others alone',
+  'borrow: unborrowed names every borrow that ended, and left is what the state still has; auto exactly when no op gave it back: then the borrower is gone', 'borrow: what is borrowed stays where it is'];
+const [THREAD, HEAP, LOCK, BELL, CHANNEL, GATE, HASH, RING, LOG, STACK, GRAPH, DIST, TENSOR, LOOP, PIPE, FUTURE, VERSION, FANOUT, COPIES, BORROW, STAYS] = KINDS;
 
 for (const {tool, run, scene} of runs) {
   const {states, events} = trace(scene);
@@ -100,6 +102,20 @@ for (const {tool, run, scene} of runs) {
       const f = a.item[o.item].fut;
       if (J(by('settled')[0].woken) !== J(f.waiters) || J((by('called')[0] || by('dropped')[0])?.labels ?? []) !== J(f.then)) no(FUTURE, ...at);
     }
+    const place = (s, id) => Object.keys(s.loc).find(k => s.loc[k].includes(id)), lent = s => Object.entries(s.item).flatMap(([i, v]) => (v.borrows || []).map(q => `${i} to ${q.who}`));
+    { const born = Object.keys(b.item).filter(i => !(i in a.item)), f = by('fanned')[0], home = place(a, o.item)?.split('/')[0];
+      if (!!f !== (o.op === 'fanout')) no(FANOUT, ...at, 'one event per fanout');
+      if (J([...born].sort()) !== J([...(f ? f.copies : o.op === 'copy' ? [o.as] : o.op === 'spawn' ? [o.item] : [])].filter(i => o.op !== 'spawn' || !(i in a.item)).sort())) no(FANOUT, ...at, 'born', born);
+      if (f) { if (f.to.length !== f.copies.length || f.to.length !== f.wires.length || f.copies.some((c, k) => place(b, c) !== f.to[k] + '/hand')) no(FANOUT, ...at, 'where');
+        if (f.wires.some((id, k) => { const q = scene.wires.find(v => v.id === id); return !a.wires[id] || q.a[0] !== home || q.b[0] !== f.to[k]; })) no(FANOUT, ...at, 'wires');
+        const all = scene.wires.filter(q => q.a[0] === home && a.wires[q.id] && (!o.wires || o.wires.includes(q.id))).map(q => q.b[0]); if (J([...new Set(all)].sort()) !== J([...f.to].sort())) no(FANOUT, ...at, 'who'); }
+      const bare = ({copyOf, borrows, label, color, ...q}) => J(Object.entries(q).sort());
+      if (o.op === 'copy' || f) for (const c of f ? f.copies : [o.as]) if (b.item[c].copyOf !== o.item || b.item[c].borrows || bare(b.item[c]) !== bare(a.item[o.item])) no(COPIES, ...at, c);
+      if (o.op === 'set') for (const i in b.item) if (i !== o.item && J(a.item[i]) !== J(b.item[i])) no(COPIES, ...at, 'set reaches ' + i);
+      const E2 = by('unborrowed'), over = lent(a).filter(q => !lent(b).includes(q));
+      if (J(over.sort()) !== J(E2.map(e => `${e.item} to ${e.who}`).sort())) no(BORROW, ...at, over);
+      for (const e of E2) if (e.left !== b.item[e.item].borrows.length || e.auto !== (o.op !== 'unborrow') || (e.auto && e.who in b.item)) no(BORROW, ...at, e);
+      for (const i in a.item) if (a.item[i].borrows?.length && place(a, i) !== place(b, i)) no(STAYS, ...at, i); }
     if (t === 'version' && o.op === 'swap' && by('replaced').length !== (w.vs.find(v => v.s === 'cur').id !== o.to ? 1 : 0)) no(VERSION, ...at);
   });
 }

@@ -101,9 +101,9 @@
 |---|---|---|---|
 | `spawn` / `gone` | 出现 / 消失 | 有 | 有 |
 | `move` | 搬过去，原处不留；可以沿一条线走 | 有 | 有 |
-| `copy` | 拷一份过去，原件留着 | 无 | 无 |
-| `fanout` | 一份变成给每个订阅者各一份（广播、发布） | 无 | 无 |
-| `borrow` | 原件不动，连一根线，计数加一 | 无 | 无 |
+| `copy` | 拷一份过去，原件留着；之后两份各走各的 | 有 | 无 |
+| `fanout` | 一份变成给每个订阅者各一份（广播、发布）。订阅者由工具算：从它所在的实体出去、当前显示着的连线；没人订阅消息就丢 | 有 | 无 |
+| `borrow` / `unborrow` | 原件不动，连一根线，计数加一；借着的时候原件不能动，`mut` 是独占 | 有 | 无 |
 | `split` / `merge` | 一个劈成几个 / 几个并成一个（分片、拼批、归并） | 凑 | 凑 |
 | `set` | 改牌子、改进度、改标签 | 有 | 有 |
 | `call` | 过去再回来 = 一次同步调用 | 有 | 无 |
@@ -371,7 +371,7 @@ Log 上的 `markers` / `mark` 也已并进 `cursors` / `cursor` ✓（第一批�
 3. **第二批（等待和时间）——2D 已做完（2026-12-22）：上半 Lock、Bell、Future、Channel、Timer，示范页 `demo/toolbox-wait.html`；下半 Timeline、Gate、Version，示范页 `demo/toolbox-time.html`。3D 已跟进（2026-12-23，`mock/3d-toolbox-wait.html`、`mock/3d-toolbox-time.html`）**：Lock、Bell、Future、Channel、Timer、Timeline、Gate、Version。并发、分布式、异步这三大类靠它们。
 4. **第三批（形状特殊的容器）——2D 已全部做完（2026-12-22）：第一段 Linked list、Skip list、Heap、Hash table（`demo/toolbox-links.html`）；第二段 Ring、Log、Record、Call stack（`demo/toolbox-bytes.html`）；第三段 Tensor、Distribution、Buckets、Graph（`demo/toolbox-math.html`）。3D 已跟进（2026-12-23，`mock/3d-toolbox-links.html`、`-bytes.html`、`-math.html`）**：Ring、Heap、Linked list、Hash table、Skip list、Graph、Call stack、Record、Log、Tensor、Distribution、Buckets。
 5. **第四批——上半 2D 已做完（2026-12-23），示范页 `demo/toolbox-flow.html`；3D 已跟进（`mock/3d-toolbox-flow.html`）**：把 Loop / Pipeline / Dispatch / State machine 从静态图变成能在动画场景里走的。
-   **下半还没做**：动词 `copy` `fanout` `borrow` `rpc` `compare`。
+   **下半**：动词 `copy` `fanout` `borrow` 的 2D 已做完（2026-12-24），示范页 `demo/toolbox-share.html`，3D 还没跟进；`rpc` `compare` 还没做。
 6. 每一批都是 2D 先做，3D 跟进；每做完一批，把机制目录里已经"拼得出来"的配方各做一个最小的示范，确认配方是对的。
 
 ## 7. 没验证的

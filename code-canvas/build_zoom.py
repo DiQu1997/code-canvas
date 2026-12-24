@@ -345,6 +345,7 @@ class Waits:
         self.E, self.items, self.alive = E, items, alive
         self.ent, self.fut, self.hand = {}, {}, {}   # hand: item -> the entity it is in
         self.asleep = {}                             # thread -> what it waits for
+        self.borrows = {}                            # item -> [{"who", "mut"}] in the order they came: it cannot go anywhere until all are given back
         for i, e in E.items():
             x = self.ent[i] = {"state": e.get("state") or "idle", "on": e.get("on") or ""}
             x.update({"lock": {"held": [], "waitq": []},
@@ -365,6 +366,11 @@ class Waits:
         if not (who in self.alive or self.E.get(who, {}).get("type") in ("thread", "external")):
             return [f"{op} needs who: a thread, an external or an item that exists at this point, got {who}"]
         return []
+
+    def stuck(self, i, op):
+        """Why an item cannot be taken from where it is: somebody still borrows it."""
+        L = self.borrows.get(i)
+        return [f"{i} is still borrowed by {', '.join(q['who'] for q in L)}; it cannot {op} until they give it back"] if L else []
 
     def block(self, who, on):
         if self.is_thread(who):
@@ -393,6 +399,9 @@ class Waits:
                 if i in f["waiters"]:
                     out.append(f"{i} is gone while it still awaits {fid}")
             self.hand.pop(i, None)
+            self.borrows.pop(i, None)
+            for k in self.borrows:                                 # what it had borrowed is given back
+                self.borrows[k] = [q for q in self.borrows[k] if q["who"] != i]
         return out
 
     def arrive(self, o, loc):
@@ -407,7 +416,7 @@ class Waits:
         if "buf" not in x:
             return []
         if o["op"] != "spawn":
-            return [f"an item enters channel {loc[0]} through send, not move"]
+            return [f"an item enters channel {loc[0]} through send, not {o['op']}"]
         if x["closed"] or x["recvq"] or len(x["buf"]) >= (self.E[loc[0]].get("cap") or 0):
             return [f"channel {loc[0]} has no free place to spawn {i} in (or somebody waits to receive: use send)"]
         x["buf"].append(i)
@@ -560,6 +569,9 @@ class Waits:
     def do_recv(self, o, x, ent, who):
         if x["closed"] and not x["buf"]:
             return [f"channel {ent} is closed and empty; nothing will ever arrive"]
+        for i in x["buf"][:1] + [q["item"] for q in x["sendq"][:1]]:   # the one taken out, and the one that moves up from the entrance
+            if self.stuck(i, "move"):
+                return self.stuck(i, "move")
         if x["sendq"]:                                             # the freed place goes to the sender who has waited longest
             q = x["sendq"].pop(0)
             x["buf"].append(q["item"])
@@ -2032,6 +2044,8 @@ def item_width(items, ops, i):
     """How wide an item is drawn (itemSize and futWidth in zoom.html)."""
     d = items.get(i) or {}
     kind, label = d.get("kind"), d.get("label") or i
+    while items.get(i, {}).get("copyOf"):                          # a copy of a future shows the value the original got
+        i = items[i]["copyOf"]
     if kind == "future":
         said = [text_units(label) + 1.6] + [text_units(label) + 2.2 + min(text_units(o.get("v", "")), 10) for o in ops if o.get("item") == i and o.get("op") in ("resolve", "reject")]
         return max([46] + [u * 12.5 + 18 for u in said])
@@ -2211,7 +2225,7 @@ class Flows:
 
     def leaves(self, o):
         """Whether this op takes its item away from where it is (one stage further is still the same pipeline)."""
-        return o["op"] in ("spawn", "move", "gone", "send", "choose") or (o["op"] == "advance" and o["item"] not in self.ent.get(o.get("ent"), {}).get("inside", {}))
+        return o["op"] in ("spawn", "move", "gone", "send", "choose") or (o["op"] == "fanout" and not o.get("keep")) or (o["op"] == "advance" and o["item"] not in self.ent.get(o.get("ent"), {}).get("inside", {}))
 
     def leave(self, o):
         i, out = o["item"], []
@@ -2354,10 +2368,120 @@ class Flows:
         x.update(cur=hits[0]["to"], last={k: hits[0][k] for k in ("from", "to", "on")})
 
 
+# one thing in several hands: an item copied, handed to every subscriber, or lent out where it is
+SHARE_OPS = ("copy", "fanout", "borrow", "unborrow")
+HOLDERS = ("thread", "external", "queue", "stack")                 # they take an item without being told a row or a node
+
+
+class Shares:
+    """Who gets a copy, and who still borrows. The scene only says "send it to everyone who listens"; who that is follows from the wires shown right now.
+    Same rules as in sceneCore of template/zoom.html (twin, fansOut, giveBack): change both together."""
+
+    def __init__(self, waits, wires):
+        self.w, self.wires = waits, wires
+        self.shown = {w["id"]: not w.get("hidden") for w in wires}
+        self.source = {}                                           # item -> what it was copied from, None when it was spawned. Also of those that are gone: an id names one thing in the whole scene
+
+    def named(self, op, i, src=None):
+        """An id stands for one thing, drawn in one way: either spawned, or a copy of one certain item."""
+        if self.source.setdefault(i, src) == src:
+            return []
+        was = self.source[i]
+        return [f"{op}: {i} already names {'a copy of ' + was if was else 'a thing of its own'} in this scene; take another id"]
+
+    def apply(self, o):
+        """One op. Returns what is wrong with it (and then changes nothing), and the copies it makes: [(id, where it goes)]."""
+        op, i = o["op"], o.get("item")
+        if "item" not in o:
+            return [f"{op} needs an item"], []
+        if i not in self.w.alive:
+            return [], []                                          # not there: reported by the caller
+        return getattr(self, "do_" + op)(o, i)
+
+    def twin(self, op, i, new):
+        """What is wrong with a copy of i called new."""
+        if new in self.w.alive:
+            return [f"{op}: {new} is already in the scene; it has to go before there can be another one"]
+        f, own = self.w.fut.get(i), self.w.items.get(new, {})
+        if f and f["s"] == "wait":
+            return [f"{op}: future {i} has no result yet, so there is nothing to copy; whoever needs the result can await {i} itself"]
+        if (own.get("kind", self.w.items[i].get("kind")) == "future") != bool(f):
+            return [f"{op}: {new} is declared as {own['kind']}, and what it is copied from is {'a' if f else 'no'} future"]
+        return self.named(op, new, i)
+
+    def make(self, i, new, result):
+        """result: what the future i has come to, None when it is not one (i itself may be gone by now)."""
+        self.w.items[new] = {**self.w.items[i], **self.w.items.get(new, {}), "copyOf": i}
+        self.w.alive.add(new)
+        if result:
+            self.w.fut[new] = dict(result)
+
+    def do_copy(self, o, i):
+        if not is_id(o.get("as")):
+            return ["copy needs as: the id of the new item"], []
+        bad = self.twin("copy", i, o["as"])
+        return bad, [] if bad else [(o["as"], o.get("to"))]
+
+    def do_fanout(self, o, i):
+        at = self.w.hand.get(i)
+        out = [w for w in self.wires if w["a"][0] == at]
+        if not isinstance(o.get("keep", False), bool):
+            return [f"fanout: keep is true or false, got {o['keep']}"], []
+        if "wires" in o:
+            if not isinstance(o["wires"], list):
+                return [f"fanout: wires must be a list of wires, got {o['wires']}"], []
+            for k in o["wires"]:
+                if k not in self.shown:
+                    return [f"fanout: unknown wire {k}"], []
+                if k not in [w["id"] for w in out]:
+                    return [f"fanout: wire {k} does not lead away from {at}, where {i} is"], []
+        to = []                                                    # everybody once, in the order the wires are declared
+        for w in out:
+            if self.shown[w["id"]] and w["id"] in o.get("wires", self.shown) and w["b"][0] not in to:
+                to.append(w["b"][0])
+        if "expect" in o and o["expect"] != to:
+            return [f"fanout: {i} goes to {to}, and the scene expects {o['expect']}"], []
+        for e in to:
+            typ = self.w.E.get(e, {}).get("type")
+            if typ not in HOLDERS:
+                return [f"fanout: {e} would get a copy of {i}, and a {typ} cannot take one (only {', '.join(HOLDERS)})"], []
+            bad = self.twin("fanout", i, f"{i}@{e}")
+            if bad:
+                return bad, []
+        return [], [(f"{i}@{e}", [e]) for e in to]
+
+    def do_borrow(self, o, i):
+        L, who = self.w.borrows.setdefault(i, []), o.get("who")
+        bad = self.w.nobody("borrow", who)
+        if not bad and not isinstance(o.get("mut", False), bool):
+            bad = [f"borrow: mut is true or false, got {o['mut']}"]
+        if not bad and who == i:
+            bad = [f"borrow: {i} cannot borrow itself"]
+        if not bad and who in [q["who"] for q in L]:
+            bad = [f"borrow: {who} already borrows {i}"]
+        if not bad and L and L[0]["mut"]:
+            bad = [f"borrow: {L[0]['who']} borrows {i} exclusively (mut); nobody else can until it is given back"]
+        if not bad and L and o.get("mut"):
+            bad = [f"borrow: {who} wants {i} for itself (mut), and {', '.join(q['who'] for q in L)} still borrows it"]
+        if not bad:
+            L.append({"who": who, "mut": o.get("mut", False)})
+        return bad, []
+
+    def do_unborrow(self, o, i):
+        L = self.w.borrows.get(i, [])
+        left = [q for q in L if q["who"] != o.get("who")]
+        if len(left) == len(L):
+            return [f"unborrow: {o.get('who')} does not borrow {i}"], []
+        if "expect" in o and o["expect"] != len(left):
+            return [f"unborrow: {len(left)} still borrow {i} after that, and the scene expects {o['expect']}"], []
+        self.w.borrows[i] = left
+        return [], []
+
+
 def replay_scene(sc, R, upto=None):
     """Play every op, reporting the ones that meet a state they cannot. Stops after step `upto` (0: after the setup; None: all).
     Returns {"ent": {id: state}, "counts": {counter: value}, "fut": {item: state}, "hand": {item: the entity it is in},
-    "stacks": {stack: its items, the top last}} as it is at that point."""
+    "stacks": {stack: its items, the top last}, "borrows": {item: who borrows it}, "copies": {item: what it was copied from}} as it is at that point."""
     E = {e["id"]: e for e in sc.get("entities") or []}
     # a tree's nodes come and go while the scene runs: replay them, so every op meets the tree it expects
     trees = {e["id"]: {n["id"]: n.get("parent") for n in e.get("nodes") or [] if isinstance(n, dict) and "id" in n}
@@ -2382,51 +2506,64 @@ def replay_scene(sc, R, upto=None):
         if e.get("type") == "map": return ref[1] in [r["id"] for r in e.get("rows") or []]
         return ref[1] in (list(trees[e["id"]]) if e.get("type") == "tree" else structs.names(e["id"]))
 
-    items, alive = sc.get("items") or {}, set()
+    items, alive = dict(sc.get("items") or {}), set()   # copies join as they are made
     waits = Waits(E, items, alive)
     records = Records(waits)
     structs = Structs(waits, scene_ops(sc))
     bytes_ = Bytes(waits, scene_ops(sc))
     maths = Maths(waits, scene_ops(sc))
     flows = Flows(waits, scene_ops(sc))
+    shares = Shares(waits, sc.get("wires") or [])
     for e in E.values():
         if e.get("type") == "list":
             for m in structs.list_room(e, len(e["nodes"])): R.e(f"scene entity {m}")
     on = {}   # item -> [list or graph, node] it sits on
     OPS = {"spawn", "move", "gone", "set", "state", "var", "wire", "segs", "batch", "alloc", "free", "hash", "pulse", "flash", "run", "node", "unnode",
-           "put", "clear", "cursor", "span", "point", "lookup", "count", "transfer", "cas"} | set(WAIT_OPS) | set(RECORD_OPS) | set(STRUCT_OPS) | set(BYTE_OPS) | set(MATH_OPS) | set(FLOW_OPS)
+           "put", "clear", "cursor", "span", "point", "lookup", "count", "transfer", "cas"} | set(WAIT_OPS) | set(RECORD_OPS) | set(STRUCT_OPS) | set(BYTE_OPS) | set(MATH_OPS) | set(FLOW_OPS) | set(SHARE_OPS)
     NEEDS = {"put": ("array", "tensor"), "clear": ("array", "tensor"), "cursor": ("array", "log", "ring", "record"), "span": ("array", "log", "record"), "count": ("counter",), "cas": ("counter",)}
+    def land(i, loc, op, front, where):
+        """Put an item (one that is not anywhere right now) into the entity, the row or the node loc."""
+        if not (isinstance(loc, list) and loc and loc[0] in E): R.e(f"{where}: {'at' if op == 'spawn' else 'to'} must be [entity] or [map, row]; got {loc}")
+        elif E[loc[0]].get("type") == "map" and (len(loc) < 2 or loc[1] not in {r["id"] for r in E[loc[0]].get("rows") or []}): R.e(f"{where}: map {loc[0]} needs a row id, got {loc}")
+        elif E[loc[0]].get("type") == "tree" and (len(loc) < 2 or loc[1] not in trees[loc[0]]): R.e(f"{where}: tree {loc[0]} needs a node that exists at this point, got {loc}")
+        elif E[loc[0]].get("type") in ("list", "graph"):
+            if len(loc) < 2 or loc[1] not in structs.names(loc[0]): R.e(f"{where}: {E[loc[0]]['type']} {loc[0]} needs a node that exists at this point, got {loc}")
+            else: on[i] = loc
+        elif E[loc[0]].get("type") in ("group", "log", "array", "capacity", "counter", "lock", "bell", "timer", "timeline", "gate", "version", "skiplist", "heap", "hashtable", "ring", "record", "callstack", "tensor", "dist", "buckets", "loop", "statemachine"): R.e(f"{where}: items cannot sit in a {E[loc[0]]['type']} ({loc[0]})")
+        elif E[loc[0]].get("type") in ("pipeline", "dispatch"): R.e(f"{where}: an item enters {E[loc[0]]['type']} {loc[0]} through {'advance' if E[loc[0]]['type'] == 'pipeline' else 'choose'}, not {op}")
+        elif loc[0] in stacks:
+            if front: R.e(f"{where}: front does not apply to a stack ({loc[0]}); a new item always goes on top")
+            stacks[loc[0]].append(i)
+        for m in waits.arrive({"op": op, "item": i}, loc): R.e(f"{where}: {m}")
     def chk(o, where):
-        op = o.get("op")
+        op, copies = o.get("op"), []
         if op not in OPS:
             R.e(f"{where}: unknown op {op}"); return
+        if op == "spawn":
+            for m in shares.named(op, o.get("item")): R.e(f"{where}: {m}")
+        if op == "wire" and o.get("id") in W: shares.shown[o["id"]] = o.get("show") is not False
+        bad = waits.stuck(o["item"], op) if "item" in o and (op in ("advance", "turn") or flows.leaves(o)) else []
+        if op in SHARE_OPS and not bad: bad, copies = shares.apply(o)
+        for m in bad: R.e(f"{where}: {m}")
+        if bad: return
+        result = waits.fut.get(o["item"]) if copies else None
         if "item" in o:
             if o["item"] not in items: R.e(f"{where}: unknown item {o['item']}")
             elif op == "spawn": alive.add(o["item"])
             elif o["item"] not in alive: R.e(f"{where}: item {o['item']} used before spawn (or after gone)")
-            away = flows.leaves(o)
+            away, out = flows.leaves(o), dict(o, op="gone") if op == "fanout" and not o.get("keep") else o   # turned into its copies: gone like any other
             if away:
-                for m in waits.leave(o) + flows.leave(o): R.e(f"{where}: {m}")
-            if op == "gone": alive.discard(o["item"])
+                for m in waits.leave(out) + flows.leave(out): R.e(f"{where}: {m}")
+            if out["op"] == "gone": alive.discard(o["item"])
             if away: on.pop(o["item"], None)
             for sid, pile in stacks.items():   # wherever the item was, it leaves now; a stack only gives up its top
                 if away and o["item"] in pile:
                     if pile[-1] != o["item"]: R.e(f"{where}: {o['item']} is not on top of stack {sid} (top is {pile[-1]}); only the top can leave")
                     pile.remove(o["item"])
-        for k in ({"spawn": ["at"], "move": ["to"]}.get(op) or []):
-            loc = o.get(k)
-            if not (isinstance(loc, list) and loc and loc[0] in E): R.e(f"{where}: {k} must be [entity] or [map, row]; got {loc}")
-            elif E[loc[0]].get("type") == "map" and (len(loc) < 2 or loc[1] not in {r["id"] for r in E[loc[0]].get("rows") or []}): R.e(f"{where}: map {loc[0]} needs a row id, got {loc}")
-            elif E[loc[0]].get("type") == "tree" and (len(loc) < 2 or loc[1] not in trees[loc[0]]): R.e(f"{where}: tree {loc[0]} needs a node that exists at this point, got {loc}")
-            elif E[loc[0]].get("type") in ("list", "graph"):
-                if len(loc) < 2 or loc[1] not in structs.names(loc[0]): R.e(f"{where}: {E[loc[0]]['type']} {loc[0]} needs a node that exists at this point, got {loc}")
-                else: on[o.get("item")] = loc
-            elif E[loc[0]].get("type") in ("group", "log", "array", "capacity", "counter", "lock", "bell", "timer", "timeline", "gate", "version", "skiplist", "heap", "hashtable", "ring", "record", "callstack", "tensor", "dist", "buckets", "loop", "statemachine"): R.e(f"{where}: items cannot sit in a {E[loc[0]]['type']} ({loc[0]})")
-            elif E[loc[0]].get("type") in ("pipeline", "dispatch"): R.e(f"{where}: an item enters {E[loc[0]]['type']} {loc[0]} through {'advance' if E[loc[0]]['type'] == 'pipeline' else 'choose'}, not {op}")
-            elif loc[0] in stacks:
-                if o.get("front"): R.e(f"{where}: front does not apply to a stack ({loc[0]}); a new item always goes on top")
-                stacks[loc[0]].append(o.get("item"))
-            for m in waits.arrive(o, loc): R.e(f"{where}: {m}")
+        if op in ("spawn", "move"): land(o.get("item"), o.get("at" if op == "spawn" else "to"), op, o.get("front"), where)
+        for new, loc in copies:
+            shares.make(o["item"], new, result)
+            land(new, loc, op, False, where)
         if "ent" in o and o["ent"] not in E: R.e(f"{where}: unknown entity {o['ent']}")
         for k in ("via", "wire"):
             if k in o and o[k] not in W: R.e(f"{where}: unknown wire {o[k]}")
@@ -2536,7 +2673,8 @@ def replay_scene(sc, R, upto=None):
         for bi, beat in enumerate(st.get("beats") or []):
             for o in (beat if isinstance(beat, list) else [beat]):
                 chk(o, f"scene step {i + 1} beat {bi + 1}")
-    return {"ent": waits.ent, "counts": counts, "fut": waits.fut, "hand": waits.hand, "stacks": stacks}
+    return {"ent": waits.ent, "counts": counts, "fut": waits.fut, "hand": waits.hand, "stacks": stacks,
+            "borrows": waits.borrows, "copies": {i: items[i]["copyOf"] for i in alive if items.get(i, {}).get("copyOf")}}
 
 
 def validate_scene(spec, R):

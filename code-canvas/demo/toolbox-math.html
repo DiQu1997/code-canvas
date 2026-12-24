@@ -277,6 +277,9 @@ body.withInfo .story{left:calc(50% - 180px);width:min(700px,calc(100% - 400px))}
 .scn .net .tube{stroke-dasharray:9 4}.scn .pipe2 .tube{stroke-width:4}
 .scn .tmt{fill:none;stroke:var(--line);stroke-width:7}.scn .tma{fill:none;stroke:var(--c1);stroke-width:7}.scn .tmk{fill:var(--muted)}.scn .tmx{font-size:13px;font-family:var(--mono);font-weight:700}.scn .idle .tmx{fill:var(--muted);font-weight:500}
 .scn .await{fill:none;stroke:var(--warn);stroke-width:1.6;stroke-dasharray:5 4;pointer-events:none}.scn .await.dim{opacity:.25}
+.scn .borrow{fill:none;stroke:var(--c4);stroke-width:1.8;pointer-events:none}.scn .borrow.mut{stroke:var(--c3);stroke-width:2.6}.scn .borrow.dim{opacity:.25}
+.scn .item .cpy text,.scn .item .bwn text{font-size:10.5px;font-weight:700}.scn .cpy rect{fill:var(--panel);stroke:var(--muted);stroke-width:1.1}.scn .cpy text{fill:var(--muted)}
+.scn .bwn rect{fill:var(--c4);stroke:var(--panel);stroke-width:1.2}.scn .bwn.mut rect{fill:var(--c3)}.scn .item .bwn text{fill:var(--panel)}
 .scn .thenc rect{fill:var(--panel);stroke:var(--c3);stroke-width:1.2;stroke-dasharray:3 2}.scn .item .thenc text,.scn .thenc text{font-size:10px;font-family:var(--mono);font-weight:600}.scn .thenc.lit rect{fill:var(--hot);stroke:var(--hot)}.scn .thenc.lit text{fill:var(--bg)}
 .scn .now rect{fill:var(--hot);opacity:.13}.scn .now path{stroke:var(--hot);stroke-width:2.4;fill:none}.scn .cidx.on{fill:var(--hot);font-weight:700}
 .scn .tlc{stroke:var(--line);stroke-width:1;stroke-dasharray:3 4}.scn .tll{font-size:12px;font-weight:600}
@@ -2102,13 +2105,13 @@ const MODCARDS={};{const tmp=E('svg',{});for(const M of MODS){if(M.ext)continue;
 // What a scene's state is after every step, and what the rules decided on the way there (scene-core.md): the rules and nothing else. No page, no drawing, no sizes, so scene_core.mjs runs this very text in Node.
 // build_zoom.py (replay_scene) plays the same rules: change both together; tests/toolbox_parity.mjs compares them.
 function sceneCore(S){
-const ENT=Object.fromEntries(S.entities.map(e=>[e.id,e])),ITEMD=S.items||{};
+const ENT=Object.fromEntries(S.entities.map(e=>[e.id,e])),ITEMD={...S.items};   // ITEMD: what every item is declared as; a copy joins when it is made, declared as what it was copied from
 // the declared wires, then the ones a channel brings along: from each sender, to each receiver. Where they run and how they look is up to who draws them
 const WIRES=[...(S.wires||[]),...S.entities.filter(e=>e.type==='channel').flatMap(e=>[['from','<'],['to','>']].flatMap(([k,sep])=>[].concat(e[k]).map(who=>({id:e.id+sep+who,ch:e.id,k,who}))))];
 const cellAt=(e,at)=>Array.isArray(at)?at[0]*e.cols+at[1]:at;
 
 /* ---------------- state ---------------- */
-// state = {loc:{'ent/slot':[itemIds]}, item:{id:{done,total,tag}}, ent:{id:{state,on,vars:{},cur:{k:at},spans:{id:{from,to,row,color,label}},cells:[],hash:[],vals:[],n,segs:[]}}, ptr:{id:{from,to,color,label}}, wires:{id:shown}}
+// state = {loc:{'ent/slot':[itemIds]}, item:{id:{done,total,tag,copyOf: the item it was copied from,borrows:[{who,mut}] as they came}}, ent:{id:{state,on,vars:{},cur:{k:at},spans:{id:{from,to,row,color,label}},cells:[],hash:[],vals:[],n,segs:[]}}, ptr:{id:{from,to,color,label}}, wires:{id:shown}}
 // waiting tools: lock {held:[{who,mode}],waitq:[{who,mode}]}, bell {waitq:[{who}],rung,left}, channel {sendq:[{who,item}],recvq:[{who}],closed} (buffer = loc 'ch/hand', items stopped at the entrance = loc 'ch/in'),
 // timer {armed,left,for,fired}, timeline {now,blocks:{id:{lane,col,to,label,who,color}},msgs:{id:{from,to,label,lost}}}, gate {res:{rule:{a,b,ok}},votes:[{who,yes}],verdict:'open'|'shut'|'wait'},
 // version {vs:[{id,label,note,from,s:'new'|'cur'|'old'}],pins:[{id,who}]}, a counter's last cas {ok,expect,was},
@@ -2128,6 +2131,12 @@ function init(){const st={loc:{},item:{},ent:{},ptr:{},wires:{}};for(const e of 
 const key=l=>l[0]+'/'+(l[1]||'hand');
 function unplace(st,id){for(const k in st.loc){const i=st.loc[k].indexOf(id);if(i>=0)st.loc[k].splice(i,1)}}
 const locOf=(st,id,slot)=>st.loc[key([id,slot])]??=[];
+const homeOf=(st,id)=>Object.keys(st.loc).find(k=>st.loc[k].includes(id))?.split('/')[0];
+// copies, broadcasts and borrows: build_zoom.py (class Shares) plays the same rules
+const fansOut=(st,o)=>{const at=homeOf(st,o.item);return WIRES.filter(w=>!w.ch&&w.a[0]===at&&st.wires[w.id]&&(!o.wires||o.wires.includes(w.id))).filter((w,i,L)=>L.findIndex(q=>q.b[0]===w.b[0])===i)};   // the wires shown right now that lead away from where the item is, one for each entity they reach
+const twin=(st,src,from,id,to)=>{const own=(S.items||{})[id],{borrows,...q}=src;ITEMD[id]={...ITEMD[from],...own,copyOf:from};st.item[id]={...q,...own,copyOf:from};locOf(st,...to).push(id)};
+const giveBack=(st,item,who,auto,tell)=>{const x=st.item[item];x.borrows=x.borrows.filter(q=>q.who!==who);tell('unborrowed',{item,who,left:x.borrows.length,auto})};
+const vanish=(st,id,tell)=>{unplace(st,id);delete st.item[id];for(const i in st.item)if(st.item[i].borrows?.some(q=>q.who===id))giveBack(st,i,id,true,tell)};   // whatever it had borrowed is given back
 const nameOf=id=>ENT[id]?ENT[id].title:(ITEMD[id]||{}).label||id;
 const quiet=()=>{};
 const block=(st,who,on,tell)=>{const t=st.ent[who];if(ENT[who]?.type!=='thread')return;if(t.state!=='blocked'||t.on!==nameOf(on))tell('blocked',{who,on});Object.assign(t,{state:'blocked',on:nameOf(on)})};
@@ -2143,7 +2152,12 @@ function apply(st,o,tell=quiet){const x=o.ent&&st.ent[o.ent],say=(name,f)=>tell(
   switch(o.op){
     case 'spawn':st.item[o.item]={...(ITEMD[o.item]||{}),...(st.item[o.item]||{})};if(st.item[o.item].kind==='future')st.item[o.item].fut??={s:'wait',v:'',waiters:[],then:[]};unplace(st,o.item);(st.loc[key(o.at)]=st.loc[key(o.at)]||[]).push(o.item);break;
     case 'move':unplace(st,o.item);{const a=st.loc[key(o.to)]=st.loc[key(o.to)]||[];o.front?a.unshift(o.item):a.push(o.item)}break;
-    case 'gone':unplace(st,o.item);delete st.item[o.item];break;
+    case 'gone':vanish(st,o.item,tell);break;
+    case 'copy':twin(st,st.item[o.item],o.item,o.as,o.to);break;
+    case 'fanout':{const src=st.item[o.item],W=fansOut(st,o),to=W.map(w=>w.b[0]),copies=to.map(e=>o.item+'@'+e);tell('fanned',{item:o.item,to,copies,wires:W.map(w=>w.id)});
+      if(!o.keep)vanish(st,o.item,tell);copies.forEach((id,i)=>twin(st,src,o.item,id,[to[i]]))}break;
+    case 'borrow':(st.item[o.item].borrows??=[]).push({who:o.who,mut:!!o.mut});break;
+    case 'unborrow':giveBack(st,o.item,o.who,false,tell);break;
     case 'set':Object.assign(st.item[o.item],o.set);break;
     case 'state':x.state=o.s;x.on=o.on||'';break;
     case 'var':x.vars[o.k]=o.v;break;
@@ -2443,6 +2457,13 @@ function itemEl(id){if(ITEM[id])return ITEM[id];const d=ITEMD[id]||{};const s=it
     E('rect',{x:-s.w/2+9,y:7,width:s.w-18,height:5,rx:2.5,fill:'var(--line)'},g);T.pgB=E('rect',{x:-s.w/2+9,y:7,width:0,height:5,rx:2.5,fill:c},g);T.done=0;T.total=1}
   else if(d.kind!=='gray')E('text',{y:4.5,'text-anchor':'middle',fill:c},g,d.label||id);
   T.tagT=E('text',{y:-s.h/2-5,'text-anchor':'middle',class:'tag',fill:c},g,'');if(d.kind==='future'){g.dataset.fut='wait';T.r=g.querySelector('rect');T.t=g.querySelector('text');T.th=E('g',{},g)}return ITEM[id]=T}
+// what a copy and a borrowed item carry on their lower edge: 副本 on the left, how many borrow it on the right
+function pill(T,cls){const g=E('g',{class:cls},T.g);E('rect',{height:15,rx:7.5},g);E('text',{y:11.2,'text-anchor':'middle'},g,'');return g}
+function setPill(g,T,s,right){const w=tw(s)*10.5+10;g.querySelector('rect').setAttribute('width',w);g.querySelector('text').setAttribute('x',w/2);g.querySelector('text').textContent=s;g.setAttribute('transform',`translate(${right?T.s.w/2+7-w:-T.s.w/2-7},${T.s.h/2-5})`)}
+function setMarks(T,k,animate){if(k.copyOf&&!T.cp)setPill(T.cp=pill(T,'cpy'),T,'副本');
+  const L=k.borrows||[],n=L.length,s=n?`×${n}${L[0].mut?' 独占':''}`:'';if((T.bs||'')===s)return;T.bs=s;
+  if(!n){const g=T.bw;T.bw=null;tween(animate?400:0,t=>g.setAttribute('opacity',1-t),()=>g.remove());return}
+  T.bw??=pill(T,'');T.bw.setAttribute('class','bwn'+(L[0].mut?' mut':''));setPill(T.bw,T,s,true);if(animate)ring(T.x+T.s.w/2-6,T.y+T.s.h/2,10,L[0].mut?'c3':'c4')}
 function put(T){T.g.setAttribute('transform',`translate(${T.x},${T.y}) scale(${T.sc})`);T.g.setAttribute('opacity',T.o)}
 function setPg(T,done,total){T.done=done;T.total=total;T.pgT.textContent=`${Math.round(done)} / ${Math.round(total)}`;T.pgB.setAttribute('width',Math.max(0,(T.s.w-18)*clamp(done/Math.max(1,total),0,1)))}
 function targets(st){const out={};for(const k in st.loc){const [eid,slot]=k.split('/');st.loc[k].forEach((id,i)=>{out[id]=slotPos([eid,slot],i,st.loc[k],id,st)})}return out}
@@ -2528,21 +2549,27 @@ function roll(v,a,b,animate){const el=v.v;const na=String(a??'').match(/-?\d+(\.
 const anims=new Set();
 function tween(ms,f,done){if(RM||!ms){f(1);done&&done();return Promise.resolve()}return new Promise(res=>{const t0=performance.now();const a={stop:false};anims.add(a);const step=now=>{if(a.stop){anims.delete(a);return res()}const t=clamp((now-t0)/ms,0,1);f(t);if(t<1)requestAnimationFrame(step);else{anims.delete(a);done&&done();res()}};requestAnimationFrame(step)})}
 function snap(st){for(const a of anims)a.stop=true;anims.clear();LFX.innerHTML='';for(const w of WIRES){w.el.classList.remove('hot');w.el.style.strokeDasharray=w.el.style.strokeDashoffset=''}const tg=targets(st);LT.innerHTML='';for(const id in ITEM)delete ITEM[id];   // also clears an item whose exit was cut short
-  for(const id in tg){const T=itemEl(id);Object.assign(T,{x:tg[id].x,y:tg[id].y,o:tg[id].o,sc:1});put(T);const k=st.item[id]||{};if(T.pgT)setPg(T,k.done||0,k.total||1);T.tagT.textContent=k.tag||'';if(k.fut)setFut(T,k.fut,false)}
+  for(const id in tg){const T=itemEl(id);Object.assign(T,{x:tg[id].x,y:tg[id].y,o:tg[id].o,sc:1});put(T);const k=st.item[id]||{};if(T.pgT)setPg(T,k.done||0,k.total||1);T.tagT.textContent=k.tag||'';if(k.fut)setFut(T,k.fut,false);setMarks(T,k,false)}
   renderEnt(st,false);renderAwaits(st,false)}
 // animate from the rendered picture to state `st`, using the beat's ops as hints (which wire a token rides, pulses…)
-async function animateTo(st,ops,ms){const my=token,tg=targets(st);const jobs=[];const via={};for(const o of ops)if(o.op==='move'&&o.via)via[o.item]=o;
+// evs: what the rules decided on the way (the events of apply): who got a copy, and along which wire
+async function animateTo(st,ops,ms,evs){const my=token,tg=targets(st);const jobs=[];const via={},born={},was={};for(const o of ops)if(o.op==='move'&&o.via)via[o.item]=o;
+  // a copy starts out lying exactly on its original
+  for(const id in ITEM)was[id]={x:ITEM[id].x,y:ITEM[id].y};
+  for(const o of ops)if(o.op==='copy'){born[o.as]=o.item;if(o.via)via[o.as]=o}
+  for(const e of evs)if(e.ev==='fanned'){e.copies.forEach((id,i)=>{born[id]=e.item;via[id]={via:e.wires[i]}});const p=was[e.item]||tg[e.item];if(!e.copies.length&&p)nobodyNote(p)}
   // through a channel: in along the sender's wire, out along the receiver's
   for(const o of ops)if(o.op==='send'||o.op==='recv')for(const id in tg)if(!via[id]&&ITEM[id]){const at=Object.keys(st.loc).find(k=>st.loc[k].includes(id)).split('/')[0],T=ITEM[id],e=ENT[o.ent],inside=T.x>e.x&&T.x<e.x+e.w&&T.y>e.y&&T.y<e.y+e.h;
     if(o.item===id&&at===o.ent)via[id]={via:`${o.ent}<${o.who??e.from}`};else if(at!==o.ent&&(inside||o.item===id)&&WIRE[`${o.ent}>${at}`])via[id]={via:`${o.ent}>${at}`}}
   for(const id in ITEM)if(!(id in tg)){const T=ITEM[id];delete ITEM[id];jobs.push(tween(ms*.5,t=>{T.o=1-t;T.sc=1-.4*t;put(T)},()=>T.g.remove()))}
-  for(const id in tg){const fresh=!ITEM[id];const T=itemEl(id);const p=tg[id];const k=st.item[id]||{};
-    if(fresh){Object.assign(T,{x:p.x,y:p.y,o:0,sc:.3});if(T.pgT)setPg(T,k.done||0,k.total||1);jobs.push(tween(ms*.6,t=>{const e=ease(t);T.o=e*p.o;T.sc=.3+.7*e+.25*Math.sin(Math.PI*e);put(T)},()=>{T.sc=1;put(T)}))}
+  for(const id in tg){const fresh=!ITEM[id];const T=itemEl(id);const p=tg[id];const k=st.item[id]||{},from=fresh&&(was[born[id]]||tg[born[id]]);
+    if(from){Object.assign(T,{x:from.x,y:from.y,o:1});if(T.pgT)setPg(T,k.done||0,k.total||1);T.tagT.textContent=k.tag||'';put(T)}
+    if(fresh&&!from){Object.assign(T,{x:p.x,y:p.y,o:0,sc:.3});if(T.pgT)setPg(T,k.done||0,k.total||1);jobs.push(tween(ms*.6,t=>{const e=ease(t);T.o=e*p.o;T.sc=.3+.7*e+.25*Math.sin(Math.PI*e);put(T)},()=>{T.sc=1;put(T)}))}
     else if(Math.abs(T.x-p.x)>.5||Math.abs(T.y-p.y)>.5||T.o!==p.o){const x0=T.x,y0=T.y,o0=T.o;const h=via[id];const w=h&&WIRE[h.via];
       if(w){w.el.classList.add('hot');const a=wpt(w,h.rev?1:0),b=wpt(w,h.rev?0:1);jobs.push(tween(ms*1.25,t=>{const e=ease(t);const q=wpt(w,h.rev?1-e:e);T.x=q[0]+(1-e)*(x0-a[0])+e*(p.x-b[0]);T.y=q[1]+(1-e)*(y0-a[1])+e*(p.y-b[1]);T.o=lerp(o0,p.o,e)||(e<1?1:p.o);T.o=Math.max(T.o,e<.9?1:p.o);T.sc=1+.18*Math.sin(Math.PI*e);put(T)},()=>{w.el.classList.remove('hot');T.x=p.x;T.y=p.y;T.o=p.o;T.sc=1;put(T)}))}
       else{const lift=Math.min(40,Math.hypot(p.x-x0,p.y-y0)*.18);jobs.push(tween(ms,t=>{const e=ease(t);T.x=lerp(x0,p.x,e);T.y=lerp(y0,p.y,e)-lift*Math.sin(Math.PI*e);T.o=lerp(o0,p.o,e);put(T)}))}}
     if(T.pgT&&(T.done!==(k.done||0)||T.total!==(k.total||1))){const d0=T.done,t0=T.total;jobs.push(tween(ms,t=>setPg(T,lerp(d0,k.done||0,ease(t)),lerp(t0,k.total||1,ease(t)))))}
-    if(k.fut)setFut(T,k.fut,!fresh);
+    if(k.fut)setFut(T,k.fut,!fresh);setMarks(T,k,!fresh);
     if(T.tagT.textContent!==(k.tag||'')){T.tagT.textContent=k.tag||'';if(k.tag)ring(T.x,T.y,T.s.w/2+6)}}
   for(const o of ops){
     if(o.op==='pulse'){const w=WIRE[o.wire];w.el.classList.add('hot');const dot=E('circle',{r:6,fill:w.color},LFX);const go=(a,b)=>tween(ms*.8,t=>{const q=wpt(w,lerp(a,b,ease(t)));dot.setAttribute('cx',q[0]);dot.setAttribute('cy',q[1])});
@@ -2563,6 +2590,7 @@ async function animateTo(st,ops,ms){const my=token,tg=targets(st);const jobs=[];
     if(o.op==='wire'&&o.show!==false){const w=WIRE[o.id];w.el.style.strokeDasharray=w.L;w.el.style.strokeDashoffset=w.L;w.el.classList.remove('hid');if(w.lab)w.lab.classList.remove('hid');jobs.push(tween(ms,t=>{w.el.style.strokeDashoffset=w.L*(1-ease(t))},()=>{w.el.style.strokeDasharray='';w.el.style.strokeDashoffset=''}))}
     if(o.op==='run'){const e=ENT[o.ent];const sw=E('rect',{x:e.x,y:e.y,width:18,height:e.h,fill:'var(--ink)',opacity:.22,rx:4},LFX);jobs.push(tween(ms*1.2,t=>sw.setAttribute('x',e.x+(e.w-18)*ease(t)),()=>sw.remove()))}}
   renderEnt(st,true,jobs);renderAwaits(st,true,jobs);jobs.push(tween(ms*1.25,drawAwaits));await Promise.all(jobs);if(my===token)drawAwaits()}
+function nobodyNote({x,y}){const s='没人订阅',w=tw(s)*11.5+18,g=E('g',{class:'casn',transform:`translate(${x},${y+30})`},LFX);E('rect',{x:-w/2,y:-11,width:w,height:22,rx:7},g);E('text',{y:4,'text-anchor':'middle'},g,s);tween(2600,t=>g.setAttribute('opacity',t<.8?1:5-5*t),()=>g.remove())}
 function ring(x,y,r,c,e){const el=e?E('rect',{x:e.x-6,y:e.y-6,width:e.w+12,height:e.h+12,rx:16,class:'ring',stroke:c?col(c):null},LFX):E('circle',{cx:x,cy:y,r,class:'ring',style:c?`stroke:${col(c)}`:null},LFX);tween(900,t=>{el.setAttribute('opacity',1-t);if(!e)el.setAttribute('r',r+14*t)},()=>el.remove())}
 
 /* ---------------- tree: a data structure drawn as itself; nodes come, go, split and change while the walk runs ---------------- */
@@ -3120,7 +3148,8 @@ Object.assign(TOOLS,{
 
 /* a future: an item that starts hollow and gets its value (or its failure) later */
 const futText=(id,s,v)=>{const l=(ITEMD[id]||{}).label||id;return s==='wait'?l+' …':`${l} ${s==='ok'?'=':'✕'} ${cut(v,10)}`};
-const futWidth=id=>Math.max(46,...[['wait',''],...allOps().filter(o=>o.item===id&&(o.op==='resolve'||o.op==='reject')).map(o=>[o.op==='resolve'?'ok':'err',o.v])].map(a=>tw(futText(id,...a))*12.5+18));
+const rootOf=id=>ITEMD[id]?.copyOf?rootOf(ITEMD[id].copyOf):id;   // a copy of a future shows the value the original got
+const futWidth=id=>Math.max(46,...[['wait',''],...allOps().filter(o=>o.item===rootOf(id)&&(o.op==='resolve'||o.op==='reject')).map(o=>[o.op==='resolve'?'ok':'err',o.v])].map(a=>tw(futText(id,...a))*12.5+18));
 const thenW=l=>tw('λ '+l)*10+10;
 function thenChip(G,T,label,i){const s='λ '+label,w=thenW(label),g=E('g',{class:'thenc',transform:`translate(${T.s.w/2-10+i*(w+3)},${-T.s.h/2-11})`},G);E('rect',{width:w,height:15,rx:7},g);E('text',{x:w/2,y:11,'text-anchor':'middle'},g,s);return g}
 function litThen(T,label,i){const G=E('g',{transform:`translate(${T.x},${T.y})`},LFX),g=thenChip(G,T,label,i);g.classList.add('lit');tween(1100,t=>G.setAttribute('opacity',t<.5?1:2-2*t),()=>G.remove())}
@@ -3128,8 +3157,9 @@ function setFut(T,f,animate){const c=f.s==='err'?'var(--c5)':col(T.d.color),was=
   T.t.textContent=futText(T.id,f.s,f.v);T.r.style.fill=f.s==='wait'?'var(--panel)':`color-mix(in srgb,${c} 42%,var(--panel))`;T.r.style.stroke=c;T.r.style.strokeDasharray=f.s==='wait'?'4 3':'none';T.g.dataset.fut=f.s;
   T.th.innerHTML='';f.then.forEach((l,i)=>thenChip(T.th,T,l,i));T.chips=f.then.length?Math.max(0,f.then.reduce((x,l)=>x+thenW(l)+3,-13)):0;T.fs=f.s;T.fth=f.then;
   if(animate&&was!==f.s){ring(T.x,T.y,T.s.w/2+4,f.s==='err'?'c5':null);if(f.s==='ok')had.forEach((l,i)=>litThen(T,l,i))}}
-// a dashed line from everyone who awaits a future to wherever that future is now
+// a dashed line from everyone who awaits a future to wherever that future is now; a solid one with a dot at its end from everyone who borrows an item to that item
 const AW={};
+function dotEnd(cls){const id=cls==='borrow'?'bd':'bdm';if(!svg.querySelector('#'+id)){const m=E('marker',{id,viewBox:'0 0 10 10',refX:5,refY:5,markerWidth:8,markerHeight:8,markerUnits:'userSpaceOnUse'},svg.querySelector('defs')||E('defs',{},svg));E('circle',{cx:5,cy:5,r:4.4,fill:col(id==='bd'?'c4':'c3')},m)}return `url(#${id})`}
 const under=(e,x)=>e?.chipR&&Math.abs(x-e.x-e.w/2)<e.chipR.getAttribute('width')/2+3?10:0;   // clear of the state badge on a thread's bottom edge
 function awaitPath([id,who]){const T=ITEM[id],W=ITEM[who],e=ENT[who],B={x:T.x-T.s.w/2,y:T.y-T.s.h/2,w:T.s.w,h:T.s.h},A=e?{x:e.x,y:e.y,w:e.w,h:e.h}:{x:W.x-W.s.w/2,y:W.y-W.s.h/2,w:W.s.w,h:W.s.h};
   if(T.x>A.x&&T.x<A.x+A.w&&T.y>A.y&&T.y<A.y+A.h)return `M${A.x+A.w/2} ${A.y+A.h-20}L${T.x} ${B.y+B.h}`;   // it is in the waiter's own hand
@@ -3143,10 +3173,11 @@ function awaitPath([id,who]){const T=ITEM[id],W=ITEM[who],e=ENT[who],B={x:T.x-T.
 function drawAwaits(){for(const k in AW)AW[k].el.setAttribute('d',awaitPath(AW[k].ends))}
 function renderAwaits(st,animate,jobs){if(!animate){LA.innerHTML='';for(const k in AW)delete AW[k]}
   const want={},f=si<0?null:STEPS[si].focus,home=id=>ENT[id]?id:Object.keys(st.loc).find(k=>st.loc[k].includes(id)).split('/')[0];
-  for(const id in st.item)for(const who of st.item[id].fut?.waiters||[])want[id+'<'+who]=[id,who];
+  for(const id in st.item)for(const who of st.item[id].fut?.waiters||[])want[id+'<'+who]={ends:[id,who],cls:'await'};
+  for(const id in st.item)for(const q of st.item[id].borrows||[])want[id+'&'+q.who]={ends:[id,q.who],cls:'borrow'+(q.mut?' mut':'')};
   for(const k in AW)if(!want[k]){const el=AW[k].el;delete AW[k];jobs.push(tween(500,t=>el.setAttribute('opacity',1-t),()=>el.remove()))}
-  for(const k in want){const ends=want[k];if(!AW[k]){const el=E('path',{opacity:1,'data-id':k},LA);AW[k]={el};if(animate)jobs.push(tween(500,t=>el.setAttribute('opacity',t)))}
-    AW[k].ends=ends;AW[k].el.setAttribute('class','await'+(f&&!ends.every(id=>f.includes(home(id)))?' dim':''))}
+  for(const k in want){const {ends,cls}=want[k];if(!AW[k]){const el=E('path',{opacity:1,'data-id':k},LA);AW[k]={el};if(animate)jobs.push(tween(500,t=>el.setAttribute('opacity',t)))}
+    AW[k].ends=ends;if(cls!=='await')AW[k].el.setAttribute('marker-end',dotEnd(cls));AW[k].el.setAttribute('class',cls+(f&&!ends.every(id=>f.includes(home(id)))?' dim':''))}
   drawAwaits()}
 
 /* ---------------- steps ---------------- */
@@ -3158,7 +3189,7 @@ function focusNow(){const s=STEPS[si];const f=si<0?null:s.focus;for(const e of S
 async function go(n,animate){n=clamp(n,-1,STEPS.length-1);const my=++token;const fwd=animate&&n===si+1;si=n;focusNow();onStep&&onStep(si);
   if(!fwd){snap(SNAP[si+1]);busy=false;return}
   busy=true;snap(SNAP[si]);const st=JSON.parse(JSON.stringify(SNAP[si]));
-  for(const b of STEPS[si].beats||[]){const ops=[].concat(b);for(const o of ops)apply(st,o);const ms=ops.find(o=>o.ms)?.ms||780;await animateTo(st,ops,ms);if(my!==token)return;await wait(RM?0:160);if(my!==token)return}
+  for(const b of STEPS[si].beats||[]){const ops=[].concat(b);const evs=[];for(const o of ops)apply(st,o,(ev,f)=>evs.push({ev,...f}));const ms=ops.find(o=>o.ms)?.ms||780;await animateTo(st,ops,ms,evs);if(my!==token)return;await wait(RM?0:160);if(my!==token)return}
   busy=false}
 /* ---------------- camera ---------------- */
 function bbox(ids){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const e of S.entities){if(ids&&!ids.includes(e.id))continue;if(ids&&e.type==='group')continue;const top=titleAbove(e)?46:(e.type==='group'?22:12);

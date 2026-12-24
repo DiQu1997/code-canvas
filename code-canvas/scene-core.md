@@ -41,6 +41,8 @@ node scene_core.mjs scenes/toolbox.json --trace    # 打出 {states, events}
 |---|---|---|---|
 | 线程 | `blocked` | who, on | 线程停下来等；`on` 是它等的实体或 Future 的 id |
 | 线程 | `woken` | who, by | 原来停着或空闲的线程跑起来了；`by` 是让它跑的实体或 Future |
+| Item | `fanned` | item, to:[ent], copies:[item], wires:[wire] | 每次 `fanout`：给了谁，各是哪一份（`原件@实体`），各沿哪条连线。三个数组一样长，按连线声明的先后；没人订阅时都是空的 |
+| Item | `unborrowed` | item, who, left, auto | `who` 不借 `item` 了，还有 `left` 个人借着。`auto`：操作里没写，是借的那个 Item 消失了（`gone`，或被 `fanout` 掉），替它还的 |
 | lock | `granted` | ent, who, mode? | 没等就拿到。`mode` 只有读写锁有 |
 | lock | `queued` | ent, who, mode?, place | 拿不到，排在第 `place` 个 |
 | lock | `handed` | ent, from, to:[who] | 放锁时交给了排队的人；读写锁可能一次放进几个。没人接就不发 |
@@ -113,4 +115,4 @@ node scene_core.mjs scenes/toolbox.json --trace    # 打出 {states, events}
 | dispatch | `routed` | ent, item, key?, branch, why | 走哪条支路；`why`：`match` 对上了 / `default` 默认 / `hash` 取余 / `round` 轮到 |
 | statemachine | `transitioned` | ent, from, to, on | 走了哪条转移；自己到自己也发 |
 
-没有事件的：queue、stack、map、tree、capacity、timeline、record，以及 `cursor` `span` `point` `lookup` `wire` `pulse` `flash`——后果就是操作里写的那些。
+没有事件的：queue、stack、map、tree、capacity、timeline、record，以及 `copy` `borrow` `cursor` `span` `point` `lookup` `wire` `pulse` `flash`——后果就是操作里写的那些。

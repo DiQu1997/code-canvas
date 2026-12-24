@@ -1,0 +1,1024 @@
+{
+ "meta": {
+  "mode": "zoom",
+  "title": "工具箱示范：借用、拷贝、广播",
+  "short": "借用 拷贝 广播",
+  "subtitle": "不搬数据只交引用；真的拷一份；一份变成给每个订阅者各一份",
+  "overview": [
+   "示意性的小例子：代码是为测试写的，不来自真实仓库。"
+  ],
+  "judgment": {
+   "scope": "工具箱第四批里 copy、fanout、borrow 三个动词的示范和测试夹具",
+   "shape": "lifecycle",
+   "protagonist": "消息 M",
+   "parts": [],
+   "cut": "没有真实仓库"
+  }
+ },
+ "modules": [
+  {
+   "id": "msg",
+   "title": "消息",
+   "kind": "component",
+   "pos": [
+    0,
+    0
+   ],
+   "span": [
+    1,
+    1
+   ],
+   "oneliner": "一条消息和谁借着它",
+   "anatomy": {
+    "primitive": "pipeline",
+    "items": [
+     {
+      "id": "s1",
+      "label": "写一条",
+      "card": "make"
+     },
+     {
+      "id": "s2",
+      "label": "借和还",
+      "card": "borrow"
+     }
+    ]
+   }
+  },
+  {
+   "id": "net",
+   "title": "发到别处",
+   "kind": "component",
+   "pos": [
+    1,
+    0
+   ],
+   "span": [
+    1,
+    1
+   ],
+   "oneliner": "跨机器只能拷贝",
+   "anatomy": {
+    "primitive": "pipeline",
+    "items": [
+     {
+      "id": "s1",
+      "label": "拷一份",
+      "card": "send"
+     }
+    ]
+   }
+  },
+  {
+   "id": "topic",
+   "title": "主题",
+   "kind": "queue",
+   "pos": [
+    2,
+    0
+   ],
+   "span": [
+    1,
+    1
+   ],
+   "oneliner": "谁订阅就给谁一份",
+   "anatomy": {
+    "primitive": "pipeline",
+    "items": [
+     {
+      "id": "s1",
+      "label": "发布",
+      "card": "topic"
+     }
+    ]
+   }
+  }
+ ],
+ "channels": [
+  {
+   "from": "msg",
+   "to": "net",
+   "kind": "call",
+   "label": "拷一份"
+  },
+  {
+   "from": "msg",
+   "to": "topic",
+   "kind": "call",
+   "label": "发布"
+  }
+ ],
+ "cards": [
+  {
+   "id": "make",
+   "title": "produce()",
+   "file": "share.py",
+   "ranges": [
+    [
+     1,
+     2
+    ]
+   ],
+   "blocks": [
+    [
+     1,
+     2,
+     "写一条消息"
+    ]
+   ],
+   "code": [
+    [
+     1,
+     "def produce(text):"
+    ],
+    [
+     2,
+     "    return Message(text)"
+    ]
+   ],
+   "module_hint": "msg/s1"
+  },
+  {
+   "id": "borrow",
+   "title": "Message",
+   "file": "share.py",
+   "ranges": [
+    [
+     4,
+     14
+    ]
+   ],
+   "blocks": [
+    [
+     4,
+     8,
+     "借和还只改名单"
+    ],
+    [
+     9,
+     11,
+     "独占地借"
+    ],
+    [
+     12,
+     14,
+     "搬走之前先看有没有人借着"
+    ]
+   ],
+   "code": [
+    [
+     4,
+     "class Message:"
+    ],
+    [
+     5,
+     "    def borrow(self, who):"
+    ],
+    [
+     6,
+     "        self.refs.append(who)              # 只记一笔，不拷内容"
+    ],
+    [
+     7,
+     "    def give_back(self, who):"
+    ],
+    [
+     8,
+     "        self.refs.remove(who)"
+    ],
+    [
+     9,
+     "    def borrow_mut(self, who):"
+    ],
+    [
+     10,
+     "        assert not self.refs               # 有人借着就不能独占"
+    ],
+    [
+     11,
+     "        self.refs.append(who)"
+    ],
+    [
+     12,
+     "    def take(self):"
+    ],
+    [
+     13,
+     "        assert not self.refs               # 还有人借着就不能搬走"
+    ],
+    [
+     14,
+     "        return self"
+    ]
+   ],
+   "module_hint": "msg/s2"
+  },
+  {
+   "id": "send",
+   "title": "send_remote()",
+   "file": "share.py",
+   "ranges": [
+    [
+     16,
+     19
+    ]
+   ],
+   "blocks": [
+    [
+     16,
+     19,
+     "拷一份再发"
+    ]
+   ],
+   "code": [
+    [
+     16,
+     "def send_remote(msg, host):"
+    ],
+    [
+     17,
+     "    dup = msg.copy()                       # 内容真的多了一份"
+    ],
+    [
+     18,
+     "    host.put(dup)"
+    ],
+    [
+     19,
+     "    host.edit(dup, \"已翻译\")                # 改的是那一份"
+    ]
+   ],
+   "module_hint": "net/s1"
+  },
+  {
+   "id": "topic",
+   "title": "Topic",
+   "file": "share.py",
+   "ranges": [
+    [
+     21,
+     31
+    ]
+   ],
+   "blocks": [
+    [
+     21,
+     26,
+     "订阅和退订"
+    ],
+    [
+     27,
+     31,
+     "发布：每个订阅者一份"
+    ]
+   ],
+   "code": [
+    [
+     21,
+     "class Topic:"
+    ],
+    [
+     22,
+     "    def subscribe(self, inbox):"
+    ],
+    [
+     23,
+     "        self.subs.append(inbox)"
+    ],
+    [
+     24,
+     ""
+    ],
+    [
+     25,
+     "    def unsubscribe(self, inbox):"
+    ],
+    [
+     26,
+     "        self.subs.remove(inbox)"
+    ],
+    [
+     27,
+     "    def publish(self, msg):"
+    ],
+    [
+     28,
+     "        msg = msg.take()                   # 先从生产者手里拿走"
+    ],
+    [
+     29,
+     "        for inbox in self.subs:            # 此刻在册的订阅者"
+    ],
+    [
+     30,
+     "            inbox.put(msg.copy())"
+    ],
+    [
+     31,
+     "        return                             # 一个都没有：循环不转，消息就丢了"
+    ]
+   ],
+   "module_hint": "topic/s1"
+  }
+ ],
+ "stories": [],
+ "scene": {
+  "title": "一条消息：借用、拷贝、广播",
+  "subtitle": "不搬数据只交引用；真的拷一份；一份变成给每个订阅者各一份",
+  "intro": "生产者手里有一条消息。两个读者借它看，另一台机器要一份拷贝，最后广播给订阅者。注意什么时候只有一份、什么时候变成几份。人物和消息都是为演示设定的。",
+  "items": {
+   "M": {
+    "label": "M",
+    "color": "c1"
+   },
+   "M2": {
+    "label": "M′"
+   },
+   "N": {
+    "label": "N",
+    "color": "c2"
+   },
+   "K": {
+    "label": "K",
+    "color": "c6"
+   }
+  },
+  "entities": [
+   {
+    "id": "here",
+    "type": "group",
+    "title": "这台机器上的一个进程",
+    "x": 20,
+    "y": 50,
+    "w": 860,
+    "h": 215
+   },
+   {
+    "id": "r1",
+    "type": "thread",
+    "title": "读者甲",
+    "x": 40,
+    "y": 90,
+    "w": 200,
+    "h": 135,
+    "kind": "thread",
+    "state": "idle",
+    "on": "没事做",
+    "module": "msg"
+   },
+   {
+    "id": "prod",
+    "type": "thread",
+    "title": "生产者",
+    "x": 350,
+    "y": 90,
+    "w": 200,
+    "h": 135,
+    "kind": "thread",
+    "state": "run",
+    "module": "msg"
+   },
+   {
+    "id": "r2",
+    "type": "thread",
+    "title": "读者乙",
+    "x": 660,
+    "y": 90,
+    "w": 200,
+    "h": 135,
+    "kind": "thread",
+    "state": "idle",
+    "on": "没事做",
+    "module": "msg"
+   },
+   {
+    "id": "far",
+    "type": "external",
+    "title": "另一台机器",
+    "kind": "remote",
+    "x": 120,
+    "y": 440,
+    "w": 170,
+    "h": 120
+   },
+   {
+    "id": "topic",
+    "type": "queue",
+    "title": "主题“新消息”",
+    "kind": "topic",
+    "x": 520,
+    "y": 480,
+    "w": 230,
+    "h": 46,
+    "module": "topic"
+   },
+   {
+    "id": "mail",
+    "type": "external",
+    "title": "邮件",
+    "kind": "订阅者",
+    "x": 1060,
+    "y": 70,
+    "w": 170,
+    "h": 120
+   },
+   {
+    "id": "search",
+    "type": "external",
+    "title": "搜索",
+    "kind": "订阅者",
+    "x": 1060,
+    "y": 270,
+    "w": 170,
+    "h": 120
+   },
+   {
+    "id": "push",
+    "type": "external",
+    "title": "推送",
+    "kind": "订阅者",
+    "x": 1060,
+    "y": 470,
+    "w": 170,
+    "h": 120
+   }
+  ],
+  "wires": [
+   {
+    "id": "w_net",
+    "a": [
+     "prod",
+     "b",
+     0.25
+    ],
+    "b": [
+     "far",
+     "t"
+    ],
+    "kind": "ipc",
+    "label": "发一份"
+   },
+   {
+    "id": "w_pub",
+    "a": [
+     "prod",
+     "b",
+     0.75
+    ],
+    "b": [
+     "topic",
+     "t",
+     0.6
+    ],
+    "kind": "queue",
+    "label": "发布"
+   },
+   {
+    "id": "s_mail",
+    "a": [
+     "topic",
+     "r"
+    ],
+    "b": [
+     "mail",
+     "l"
+    ],
+    "kind": "data",
+    "label": "订阅",
+    "lt": 0.72
+   },
+   {
+    "id": "s_search",
+    "a": [
+     "topic",
+     "r"
+    ],
+    "b": [
+     "search",
+     "l"
+    ],
+    "kind": "data",
+    "label": "订阅",
+    "lt": 0.72
+   },
+   {
+    "id": "s_push",
+    "a": [
+     "topic",
+     "r"
+    ],
+    "b": [
+     "push",
+     "l"
+    ],
+    "kind": "data",
+    "label": "订阅",
+    "lt": 0.72
+   }
+  ],
+  "setup": [],
+  "steps": [
+   {
+    "text": "生产者写好一条消息 M，拿在自己手里。接下来有好几个人要用它。先看怎么不拷贝就给别人看。",
+    "value": "M 在生产者手里",
+    "tick": "借用",
+    "focus": [
+     "prod"
+    ],
+    "at": {
+     "card": "make",
+     "line": 2
+    },
+    "beats": [
+     [
+      {
+       "op": "spawn",
+       "item": "M",
+       "at": [
+        "prod"
+       ]
+      }
+     ]
+    ]
+   },
+   {
+    "text": "读者甲要读 M。它没有拿走，也没有拷贝，只拿到一个引用：一根线连到 M，M 上的计数变成 1。",
+    "value": "计数 1",
+    "tick": "借用",
+    "focus": [
+     "r1",
+     "prod"
+    ],
+    "at": {
+     "card": "borrow",
+     "line": 6
+    },
+    "beats": [
+     [
+      {
+       "op": "borrow",
+       "item": "M",
+       "who": "r1"
+      },
+      {
+       "op": "state",
+       "ent": "r1",
+       "s": "run"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "读者乙也来读。M 还是只有一份，留在原地，线多了一根，计数变成 2。这就是零拷贝：交出去的是引用。",
+    "value": "计数 2",
+    "tick": "借用",
+    "focus": [
+     "r1",
+     "prod",
+     "r2"
+    ],
+    "at": {
+     "card": "borrow",
+     "line": 6
+    },
+    "beats": [
+     [
+      {
+       "op": "borrow",
+       "item": "M",
+       "who": "r2"
+      },
+      {
+       "op": "state",
+       "ent": "r2",
+       "s": "run"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "读者甲读完了，把引用还掉：它的线消失，计数从 2 减到 1。M 一直没有动过。",
+    "value": "计数 1",
+    "tick": "借用",
+    "focus": [
+     "r1",
+     "prod",
+     "r2"
+    ],
+    "at": {
+     "card": "borrow",
+     "line": 8
+    },
+    "beats": [
+     [
+      {
+       "op": "unborrow",
+       "item": "M",
+       "who": "r1",
+       "expect": 1
+      },
+      {
+       "op": "state",
+       "ent": "r1",
+       "s": "idle",
+       "on": "读完了"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "生产者想把 M 交出去，但是搬不了：读者乙还借着。这时搬走，乙手里的引用就指向一个空的地方。它只能等。",
+    "value": "还有 1 个人借着",
+    "tick": "借用",
+    "focus": [
+     "prod",
+     "r2"
+    ],
+    "at": {
+     "card": "borrow",
+     "line": 13
+    },
+    "beats": [
+     [
+      {
+       "op": "flash",
+       "ent": "prod",
+       "color": "c5"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "读者乙也读完，还掉最后一个引用。计数归零，标记消失。从现在起 M 才可以动。",
+    "value": "计数 0",
+    "tick": "借用",
+    "focus": [
+     "prod",
+     "r2"
+    ],
+    "at": {
+     "card": "borrow",
+     "line": 8
+    },
+    "beats": [
+     [
+      {
+       "op": "unborrow",
+       "item": "M",
+       "who": "r2",
+       "expect": 0
+      },
+      {
+       "op": "state",
+       "ent": "r2",
+       "s": "idle",
+       "on": "读完了"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "读者甲这次要改 M，所以是独占地借：必须没有别人借着，借到以后别人也不能再借。线和计数换了颜色。它把 M 标成“已校对”。",
+    "value": "独占",
+    "tick": "借用",
+    "focus": [
+     "r1",
+     "prod"
+    ],
+    "at": {
+     "card": "borrow",
+     "line": 10,
+     "line2": 11
+    },
+    "beats": [
+     [
+      {
+       "op": "borrow",
+       "item": "M",
+       "who": "r1",
+       "mut": true
+      },
+      {
+       "op": "state",
+       "ent": "r1",
+       "s": "run"
+      }
+     ],
+     [
+      {
+       "op": "set",
+       "item": "M",
+       "set": {
+        "tag": "已校对"
+       }
+      }
+     ]
+    ]
+   },
+   {
+    "text": "读者甲还掉 M。另一台机器也要这条消息，引用跨不过机器，只能真的拷一份 M′ 发过去。原件留在生产者手里，副本带着“副本”的记号。",
+    "value": "两份",
+    "tick": "拷贝",
+    "focus": [
+     "r1",
+     "prod",
+     "far"
+    ],
+    "at": {
+     "card": "send",
+     "line": 17,
+     "line2": 18
+    },
+    "beats": [
+     [
+      {
+       "op": "unborrow",
+       "item": "M",
+       "who": "r1",
+       "expect": 0
+      },
+      {
+       "op": "state",
+       "ent": "r1",
+       "s": "idle",
+       "on": "改完了"
+      }
+     ],
+     [
+      {
+       "op": "copy",
+       "item": "M",
+       "as": "M2",
+       "to": [
+        "far"
+       ],
+       "via": "w_net"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "另一台机器把自己那份改成“已翻译”。生产者手里的 M 还是“已校对”：拷完以后，两份各走各的。",
+    "value": "互不影响",
+    "tick": "拷贝",
+    "focus": [
+     "prod",
+     "far"
+    ],
+    "at": {
+     "card": "send",
+     "line": 19
+    },
+    "beats": [
+     [
+      {
+       "op": "set",
+       "item": "M2",
+       "set": {
+        "tag": "已翻译"
+       }
+      }
+     ]
+    ]
+   },
+   {
+    "text": "现在没有人借着 M，生产者把它发布到主题里。这是搬走，不是拷贝：生产者手里空了。主题右边三根线，是此刻的三个订阅者。",
+    "value": "M 进了主题",
+    "tick": "广播",
+    "focus": [
+     "prod",
+     "topic",
+     "mail",
+     "search",
+     "push"
+    ],
+    "at": {
+     "card": "topic",
+     "line": 28
+    },
+    "beats": [
+     [
+      {
+       "op": "move",
+       "item": "M",
+       "to": [
+        "topic"
+       ],
+       "via": "w_pub"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "主题把 M 广播出去：有几根订阅的线，就变成几份，各走各的线。邮件、搜索、推送各得一份，主题里的那一份没有了。",
+    "value": "1 份变 3 份",
+    "tick": "广播",
+    "focus": [
+     "topic",
+     "mail",
+     "search",
+     "push"
+    ],
+    "at": {
+     "card": "topic",
+     "line": 29,
+     "line2": 30
+    },
+    "beats": [
+     [
+      {
+       "op": "fanout",
+       "item": "M",
+       "expect": [
+        "mail",
+        "search",
+        "push"
+       ]
+      }
+     ]
+    ]
+   },
+   {
+    "text": "三个订阅者各自处理完手里的那份。然后搜索退订：它那根线没有了。",
+    "value": "剩 2 个订阅者",
+    "tick": "广播",
+    "focus": [
+     "topic",
+     "mail",
+     "search",
+     "push"
+    ],
+    "at": {
+     "card": "topic",
+     "line": 26
+    },
+    "beats": [
+     [
+      {
+       "op": "gone",
+       "item": "M@mail"
+      },
+      {
+       "op": "gone",
+       "item": "M@search"
+      },
+      {
+       "op": "gone",
+       "item": "M@push"
+      }
+     ],
+     [
+      {
+       "op": "wire",
+       "id": "s_search",
+       "show": false
+      }
+     ]
+    ]
+   },
+   {
+    "text": "生产者写了第二条消息 N，也发布到主题里。发布的人不用知道有谁在听。",
+    "value": "N 进了主题",
+    "tick": "广播",
+    "focus": [
+     "prod",
+     "topic"
+    ],
+    "at": {
+     "card": "topic",
+     "line": 28
+    },
+    "beats": [
+     [
+      {
+       "op": "spawn",
+       "item": "N",
+       "at": [
+        "prod"
+       ]
+      }
+     ],
+     [
+      {
+       "op": "move",
+       "item": "N",
+       "to": [
+        "topic"
+       ],
+       "via": "w_pub"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "还是同样的广播，这次只有两根线，所以 N 只变成两份。搜索已经退订，什么也没收到。",
+    "value": "1 份变 2 份",
+    "tick": "广播",
+    "focus": [
+     "topic",
+     "mail",
+     "search",
+     "push"
+    ],
+    "at": {
+     "card": "topic",
+     "line": 29,
+     "line2": 30
+    },
+    "beats": [
+     [
+      {
+       "op": "fanout",
+       "item": "N",
+       "expect": [
+        "mail",
+        "push"
+       ]
+      }
+     ]
+    ]
+   },
+   {
+    "text": "邮件和推送处理完 N，也退订了。主题还在，但是右边一根线都没有了。",
+    "value": "没有订阅者",
+    "tick": "广播",
+    "focus": [
+     "topic",
+     "mail",
+     "search",
+     "push"
+    ],
+    "at": {
+     "card": "topic",
+     "line": 26
+    },
+    "beats": [
+     [
+      {
+       "op": "gone",
+       "item": "N@mail"
+      },
+      {
+       "op": "gone",
+       "item": "N@push"
+      }
+     ],
+     [
+      {
+       "op": "wire",
+       "id": "s_mail",
+       "show": false
+      },
+      {
+       "op": "wire",
+       "id": "s_push",
+       "show": false
+      }
+     ]
+    ]
+   },
+   {
+    "text": "第三条消息 K 照样发布，也照样广播。可是没有人订阅，一份也没有变出来，K 就这样丢了，也没有谁报错。",
+    "value": "K 丢了",
+    "tick": "广播",
+    "focus": [
+     "prod",
+     "topic"
+    ],
+    "at": {
+     "card": "topic",
+     "line": 29,
+     "line2": 31
+    },
+    "beats": [
+     [
+      {
+       "op": "spawn",
+       "item": "K",
+       "at": [
+        "prod"
+       ]
+      }
+     ],
+     [
+      {
+       "op": "move",
+       "item": "K",
+       "to": [
+        "topic"
+       ],
+       "via": "w_pub"
+      }
+     ],
+     [
+      {
+       "op": "fanout",
+       "item": "K",
+       "expect": []
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

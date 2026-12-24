@@ -18,7 +18,7 @@ ITEMS = {i: {"label": i} for i in "abcdef"}
 SPAWN = [O("spawn", item=i, at=["ext"]) for i in "abcdef"]
 A = "abcdefghijklmnopqrst"
 
-# per tool: r -> (entities, items, setup, make(r) -> a random op, legal or not)
+# per tool: r -> (entities, items, setup, make(r) -> a random op, legal or not[, wires])
 def stack(r):
     return [box("s", "stack"), box("s2", "stack")] + PEOPLE, ITEMS, SPAWN, lambda r: r.choice(
         [O("move", item=r.choice("abcdef"), to=[r.choice(["s", "s", "s2", "ext"])]), O("gone", item=r.choice("abcdef")), O("spawn", item=r.choice("abcdef"), at=["s"])])
@@ -229,6 +229,30 @@ def machine(r):
     return [box("M", "statemachine", 2400, 2400, start=r.choice(A[:n]), states=[{"id": i, "label": i} for i in A[:n]], transitions=T)], {}, [], lambda r: r.choice(
         [O("go", "M", on=r.choice("pqrs")), O("go", "M", to=r.choice(A[:n])), O("go", "M", on=r.choice("pqrs"), to=r.choice(A[:n]))])
 
+# copies, broadcasts, borrows. A few ids for the copies, so that they meet; the ones a fanout makes are used like any other
+FANS = ["q", "t", "e"]                                        # a queue, a stack and an external that wires lead away from
+def shared(r, more):
+    ends, W = ["w1", "w2", "s", "q", "t", "e", "ext"], []
+    for i in range(r.randint(3, 9)):
+        W.append({"id": "k%d" % i, "a": [r.choice(FANS), "r"], "b": [r.choice(ends), "l"], "kind": "data", **({"hidden": True} if r.random() < .3 else {})})
+    E = [box("q", "queue"), box("t", "stack"), box("e", "external"), box("s", "stack"), box("c1", "channel", cap=1, **{"from": "w1", "to": "w2"}), box("l", "lock")] + PEOPLE
+    items = dict(ITEMS, d1={"label": "D1"}, f1={"label": "f1", "kind": "future"})
+    copies = ["c1x", "c2x", "d1"]
+    known = lambda: r.choice(list("abc" * 4) + ["f1"] + copies * 2 + ["%s@%s" % (r.choice(["a", "b", "c", "c1x", "f1"]), r.choice(ends)) for _ in range(6)])
+    def op(r):
+        return r.choice([O("move", item=known(), to=[r.choice(ends)])] * 4 + [O("gone", item=known())] * 3 + [O("spawn", item=r.choice("abc"), at=[r.choice(FANS)])] * 3 + [O("wire", id=r.choice(W)["id"], show=r.random() < .6)] * 2
+                        + [O("set", item=known(), set={"tag": "t%d" % r.randint(1, 9)}), O("resolve", item="f1", v="1"), O("send", "c1", item=known()), O("recv", "c1")] + more(r, known, ends, copies, W))
+    return E, items, [O("spawn", item=i, at=[r.choice(FANS)]) for i in "abc"] + [O("spawn", item="f1", at=["e"])], op, W
+def copying(r):
+    return shared(r, lambda r, known, ends, copies, W: [O("copy", item=known(), to=[r.choice(ends)], **{"as": r.choice(copies)})] * 14 + [O("resolve", item="f1", v="1"), O("copy", item="f1", to=[r.choice(ends)], **{"as": r.choice(copies)})] * 3)
+def fanning(r):
+    some = lambda W: {"wires": [w["id"] for w in r.sample(W, r.randint(0, 2))]} if r.random() < .3 else {}
+    return shared(r, lambda r, known, ends, copies, W: [O("fanout", item=known(), **dict(some(W), **({"keep": True} if r.random() < .4 else {})))] * 14)
+def lending(r):
+    who = lambda known: r.choice(["w1", "w2", "ext", known(), "c", "c"])
+    return shared(r, lambda r, known, ends, copies, W: [O("borrow", item=r.choice(["a", "b", known()]), who=who(known), **({"mut": True} if r.random() < .3 else {})) for _ in range(9)] + [O("unborrow", item=r.choice(["a", "b", known()]), who=who(known)) for _ in range(9)]
+                  + [O("fanout", item="c"), O("gone", item="c"), O("move", item="c", to=[r.choice(FANS)])] * 4 + [O("fanout", item=r.choice("abc"), keep=True), O("copy", item=r.choice("abc"), to=["ext"], **{"as": "c1x"}), O("acquire", "l", who=r.choice(["w1", "a"]))])
+
 def replay(sc, upto=None):
     R = z.Report()
     return z.replay_scene(sc, R, upto), R.err
@@ -239,11 +263,11 @@ for ti, (tool, make) in enumerate([("stack", stack), ("counter", counter), ("loc
                                    ("ring · error", buffer("error")), ("ring · overwrite", buffer("overwrite")), ("ring · places", places), ("log · split", log("split")), ("log · pad", log("pad")), ("log · no blocks", log(None)),
                                    ("record", record), ("callstack", callstack), ("tensor", tensor), ("dist", dist), ("buckets · up", buckets("up")), ("buckets · down", buckets("down")), ("graph · topo", graph("topo")), ("graph · reverse", graph("reverse")), ("graph · cyclic", graph("cyclic")),
                                    ("loop", loop), ("pipeline · plain", pipeline()), ("pipeline · onion", pipeline(onion=True)), ("pipeline · exclusive", pipeline(exclusive=True)), ("pipeline · exclusive onion", pipeline(onion=True, exclusive=True)),
-                                   ("dispatch · match", dispatch("match")), ("dispatch · hash", dispatch("hash")), ("dispatch · round", dispatch("round")), ("statemachine", machine)]):
+                                   ("dispatch · match", dispatch("match")), ("dispatch · hash", dispatch("hash")), ("dispatch · round", dispatch("round")), ("statemachine", machine), ("copy", copying), ("fanout", fanning), ("borrow", lending)]):
     for run in range(RUNS):
         r = random.Random(1000 * ti + run)
-        ents, items, setup, op = make(r)
-        sc = {"entities": ents, "items": items, "wires": [], "setup": setup, "steps": []}
+        ents, items, setup, op, *wires = make(r)
+        sc = {"entities": ents, "items": items, "wires": wires[0] if wires else [], "setup": setup, "steps": []}
         assert not replay(sc)[1], (tool, run, replay(sc)[1])
         want, tries = r.randint(10, 30), 0
         while len(sc["steps"]) < want and tries < 600:

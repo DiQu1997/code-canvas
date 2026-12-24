@@ -7,7 +7,7 @@
 - **每一步都从上一个画面动画过去**，并且带着这一步的代码：侧栏显示对应的伪代码和源码，可以一键放大到那几行。
 - **放大某个实体** → 进到它对应模块的内部结构图 → 函数卡 → 伪代码 / 源码。
 
-渲染器 `template/zoom.html`，构建和检查 `build_zoom.py`，截图 `zoom_shot.js`。完整例子：`scenes/kafka.json`（一个请求穿过线程和队列）、`scenes/vllm.json`（调度循环的一拍）、`scenes/radix.json`（一棵树被匹配、分裂、插入、淘汰）、`scenes/toolbox.json`（一次两级查表：格子里的值、游标、区间、指针、查表、计数、栈都用到）、`scenes/toolbox-wait.json`（一次会超时的异步调用：锁、铃、Future、通道、定时器都用到）、`scenes/toolbox-time.json`（错开一轮的调度循环：时间线、关卡、版本都用到）、`scenes/toolbox-links.json`（小键值库的有序表和会过期的 LRU 缓存：链表、跳表、堆、哈希表都用到）、`scenes/toolbox-bytes.json`（一条消息写进日志：环、日志的记录、记录布局、调用栈都用到）、`scenes/toolbox-math.json`（一次前向和采样：张量、分布、分档、图都用到）、`scenes/toolbox-flow.json`（一个请求走过事件循环：循环、流水线、分派、状态机都用到）——**先读和你这次故事形态最接近的那个再动手**。
+渲染器 `template/zoom.html`，构建和检查 `build_zoom.py`，截图 `zoom_shot.js`。完整例子：`scenes/kafka.json`（一个请求穿过线程和队列）、`scenes/vllm.json`（调度循环的一拍）、`scenes/radix.json`（一棵树被匹配、分裂、插入、淘汰）、`scenes/toolbox.json`（一次两级查表：格子里的值、游标、区间、指针、查表、计数、栈都用到）、`scenes/toolbox-wait.json`（一次会超时的异步调用：锁、铃、Future、通道、定时器都用到）、`scenes/toolbox-time.json`（错开一轮的调度循环：时间线、关卡、版本都用到）、`scenes/toolbox-links.json`（小键值库的有序表和会过期的 LRU 缓存：链表、跳表、堆、哈希表都用到）、`scenes/toolbox-bytes.json`（一条消息写进日志：环、日志的记录、记录布局、调用栈都用到）、`scenes/toolbox-math.json`（一次前向和采样：张量、分布、分档、图都用到）、`scenes/toolbox-flow.json`（一个请求走过事件循环：循环、流水线、分派、状态机都用到）、`scenes/toolbox-share.json`（一条消息：借用、拷贝、广播，同一样东西到了几个人手里）——**先读和你这次故事形态最接近的那个再动手**。
 
 ---
 
@@ -116,6 +116,27 @@
 
 Item 可以放在 `thread` `external`（槽里）、`queue`、`stack`、`map`（要写行：`["purg", "w"]`）、`tree`（要写节点：`["tree", "n2"]`，贴在节点右上角——表示"谁正指着 / 锁着这个节点"）、`list` 和 `graph`（同样写节点：`["lru", "n2"]`）、`channel`（只能用 `send` 进、`recv` 出；`spawn` 可以摆开场就在缓冲里的）、`pipeline`（只能用 `advance` 进）、`dispatch`（只能用 `choose` 进）里；不能放在 `log` `array` `capacity` `counter` `group` `lock` `bell` `timer` `timeline` `gate` `version` `skiplist` `heap` `hashtable` `ring` `record` `callstack` `tensor` `dist` `buckets` `loop` `statemachine` 里（要让 `array` 的一格属于某个 Item，用 `put` 的 `who` 或 `alloc`）。
 
+### 拷贝、广播和借用
+
+一样东西要给别人，有四种给法，画面上各不相同：
+
+| | 之后有几份 | 原件 |
+|---|---|---|
+| `move` 搬走 | 1 | 就是它，换了地方 |
+| `copy` 拷一份 | 2 | 留在原处 |
+| `fanout` 广播 | 几个订阅者就几份 | 消失（`"keep": true` 留着） |
+| `borrow` 借用 | 1 | 留在原处，不能动 |
+
+- 副本是另一个 Item，左下角带“副本”两个字。它是原件**那一刻**的样子（牌子、颜色、种类、进度、标签），之后各走各的：`set` 改一个，另一个不变。借用不跟着拷过去。
+- 副本的 id：`copy` 的由你写在 `as` 里，可以不在 `items` 里声明；声明了的字段盖过原件的（比如换个 `label`）。`fanout` 的由工具定，是 `原件id@目的实体id`，如 `M@sub1`，之后的操作就用它。一个 id 整场只能指一样东西：`A2` 做过 A 的副本，就不能再做 B 的副本，也不能 `spawn`。
+- **谁订阅由工具算，场景里不写**：从 Item 此刻所在的实体出去（`a` 是它）、当前显示着的每一条连线，另一头各得一份；两条连到同一处只给一份。订阅 / 退订 = 用 `wire` 显示 / 隐藏那条线。这个实体出去的线不都是订阅时，用 `wires` 说只算哪几条。通道两头自动带出的线不算。
+- 订阅者只能是 `thread` `external` `queue` `stack`：别的要写清哪一行、哪个节点，或者有自己的进法。上一次的副本还在订阅者手里时不能再 `fanout` 同一个：先 `gone` 或换一个 Item。
+- 没有订阅者不是错：消息就丢了，画面上写“没人订阅”。文字里说了给谁，就写上 `expect`，先后按连线声明的先后。
+- 借用：从借的人到原件一根细实线，末端一个圆点，原件右下角写 `×几`。青绿色 = 大家都能借；`"mut": true` 是独占，紫色、粗一点，写着“×1 独占”。和等待线分得开：等待线是橙色虚线，意思是“我在等它”；借用线意思是“我拿着它的引用”。
+- 借着的时候原件哪儿也不能去：`move` `gone` `send` `advance` 这些都是 ERROR，不带 `keep` 的 `fanout` 也是；`copy`、带 `keep` 的 `fanout` 和 `set` 可以。要讲“搬不走”，用 `flash` 加文字，别写那个会报错的 `move`。
+- 独占借之前必须没有别人借着，独占借着时别人不能再借。同一个人不能重复借同一个。借的人是 Item 时，它消失就自动还掉；是实体时要写 `unborrow`。
+- 还没有结果的 Future 不能拷、不能广播（它还不是数据）；有结果的可以，副本带着同一个结果。
+
 ### 等待和同步
 
 **谁等、谁拿到、谁被叫醒由规矩算出来，场景里不写。** 只写"W2 来拿锁"，拿到了还是排队由重放决定；读到的画面和文字对不上，就是故事本身不合规矩。
@@ -198,6 +219,10 @@ Item 可以放在 `thread` `external`（槽里）、`queue`、`stack`、`map`（
 | `{"op":"spawn","item":T,"at":[E]}` | Item 出现在实体 E |
 | `{"op":"move","item":T,"to":[E],"via":W}` | 移到 E；`via` 沿这条连线走（`"rev": true` 反向走）；队列里 `"front": true` 插到队首 |
 | `{"op":"gone","item":T}` | 消失 |
+| `{"op":"copy","item":T,"as":"A2","to":[E],"via":W}` | 拷一份叫 `A2` 的到 E，原件留着；`to` 和 `via` 的写法同 `move` |
+| `{"op":"fanout","item":T,"wires":[W1,W2],"keep":true,"expect":[E1,E2]}` | 给此刻的每个订阅者各一份，id 是 `T@E1`、`T@E2`；原件消失，`keep` 时留着。`wires`、`keep`、`expect` 可省 |
+| `{"op":"borrow","item":T,"who":X,"mut":true}` | X（`thread` / `external` / Item）借用 T，T 留在原处；`mut` 是独占，可省 |
+| `{"op":"unborrow","item":T,"who":X,"expect":0}` | X 还掉；`expect` 可省，是还完之后还剩几个人借着 |
 | `{"op":"set","item":T,"set":{"done":480,"total":1000,"tag":"PREEMPTED"}}` | `req` 类 Item 的进度和头顶的标签 |
 | `{"op":"state","ent":E,"s":"run｜blocked｜idle","on":"requestQueue"}` | 线程状态 |
 | `{"op":"var","ent":E,"k":"连接","v":"muted"}` | 实体下方的 名: 值（数字会滚动过去） |
@@ -309,15 +334,15 @@ Item 可以放在 `thread` `external`（槽里）、`queue`、`stack`、`map`（
 | `dispatch` | `dispatch` 实体，`choose`：按类型、按值的范围（分片）用 `by: "match"`，按哈希分片用 `"hash"`，轮流用 `"round"`。查表式的（虚函数表、路由表、注册表）不用它：那是 `map` + `lookup`。按大小往上或往下凑一档（批大小、内存的大小等级、量化）用 `buckets` 的 `land`；按分数挑一个（采样、按权重选）用 `dist` 的 `pick` | `dispatch` |
 | `statemachine` | `statemachine` 实体，`go` 走一条转换；没声明的转换走不了。超过 8 个状态或 12 条转换的，先只留这个故事走到的那几个。要找环、排先后的不是状态机，用 `graph`。只有一两个状态的写在 `thread` 的 `vars` 里 | `statemachine` |
 | `call` | 一个执行者调另一个：`pulse` + `back`。一层层调进去、递归、异常往外传：`callstack` 实体，`call` / `return` / `throw` | 边 |
-| `enqueue` | 两次 `move`：放进队列，另一个执行者取走 | 边连到字段 |
-| `callback` | 挂在 Future 上的用 `then`；单独存起来、由另一个执行者调用的用 `closure` 类 Item + 先隐藏的 `cb` 连线 | 虚线边 |
-| `refcount` | `counter` 实体，`count` 加减；计数的是树节点时用节点的 `tag`；数的是“谁还看着这个旧版本”时用 `version` 的 `pin` / `unpin`（归零才能 `drop`） | 字段图标 `scalar` |
+| `enqueue` | 两次 `move`：放进队列，另一个执行者取走。一条要给好几个人（发布订阅、广播、通知观察者）用 `fanout`，一个订阅者一根连线 | 边连到字段 |
+| `callback` | 挂在 Future 上的用 `then`；单独存起来、由另一个执行者调用的用 `closure` 类 Item + 先隐藏的 `cb` 连线；一个事件触发一串监听者用 `fanout` | 虚线边 |
+| `refcount` | `counter` 实体，`count` 加减；计数的是树节点时用节点的 `tag`；数的是“谁还看着这个旧版本”时用 `version` 的 `pin` / `unpin`（归零才能 `drop`）；要看见是**谁**拿着这一样东西的引用，用 `borrow` / `unborrow`（归零才能动） | 字段图标 `scalar` |
 | `lock` | `lock` 实体，放在被保护的东西旁边，用一根 `data` 连线连过去；`acquire` / `release`。锁的是树的一个节点时用节点的 `tag` | 字段图标 `lock` |
 | `evict` | `unnode`（树、图）/ `gone`（Item）+ `free`（把格子还回 `array`）/ `drop`（丢掉没人看的旧版本）；LRU = `hashtable` + `list`，拿掉尾巴那个；按时间过期用 `heap`，`pop` 出最早到点的 | `flow` |
 | `retry` | 出错后在哪一层接住再来用 `callstack` 的 `throw` + `catch`；等多久再试用 `timer`（`arm` → `fire`），第几次用 `counter` 或 `vars`，重发用 `send` / `move` 再走一遍；要看每次隔多久、哪次丢了，用 `timeline` 的 `msg`（`lost`）。比较再换失败后重来 = 两次 `cas` | 没有固定画法 |
 | `switch` | “够不够 / 是不是才放行”用 `gate`。上下文切换：两个 `callstack`（各是一个任务的栈）+ 一个 `record`（保存的寄存器）——换出 = 用 `write` 把现场存进 `record`，换入 = 从那里读回来；谁在跑由两个 `thread` 的 `state` 说，或用 `version` 的 `swap` 换“当前”。`callstack` 自己不知道它的任务有没有被换下，换下的那个最上面一帧仍然加粗，靠 `focus` 和文字分清。其余的分支没有固定画法 | 没有固定画法 |
 | `linked` | `list` 实体；`insert` / `remove` / `tofront`；别处指着它的某个节点用 `point`。不是一条链、而是互相指来指去的一片对象，用 `graph` | 没有固定画法 |
-| `other` | 没有固定画法。先看是不是这几种：“另建一份再换指针”（写时复制、快照发布、冻结）用 `version`；数票过半用 `gate` 的 `votes`；死锁 = `graph`（`cyclic: true`，一个线程一个节点，谁等谁一条边）+ `find` 找环；垃圾回收的标记清除 = `graph`，从根出发 `visit`，活着的 `mark`，没标到的先去掉边再 `unnode`；模块依赖、构建顺序 = `graph` 的 `sort`；矩阵运算、嵌入查表、注意力 = `tensor`（注意力的权重写 `heat: true`）；打分和采样 = `dist` | 没有固定画法 |
+| `other` | 没有固定画法。先看是不是这几种：零拷贝 = `borrow`，要对比就旁边放一次 `copy`；发布订阅 = `fanout`；写时复制的一样东西 = 几个人先 `borrow`，要改的那个 `copy` 一份再 `set`；“另建一份再换指针”（整张表的写时复制、快照发布、冻结）用 `version`；数票过半用 `gate` 的 `votes`；死锁 = `graph`（`cyclic: true`，一个线程一个节点，谁等谁一条边）+ `find` 找环；垃圾回收的标记清除 = `graph`，从根出发 `visit`，活着的 `mark`，没标到的先去掉边再 `unnode`；模块依赖、构建顺序 = `graph` 的 `sort`；矩阵运算、嵌入查表、注意力 = `tensor`（注意力的权重写 `heat: true`）；打分和采样 = `dist` | 没有固定画法 |
 
 ## 4. 检查
 
@@ -326,7 +351,7 @@ python3 build_zoom.py zoom.json --repo <仓库根> --out zoom.html   # scene.jso
 node zoom_shot.js zoom.html shots/                                # s-step-N.png：每一步结束时的画面，逐张看
 ```
 
-`build_zoom.py` 会重放整个场景：未知的实体 / 连线 / Item、还没 spawn 就用的 Item、不存在的格子 / 行 / 节点 / 游标、从栈的中间拿、不够减的 `transfer`、没拿着锁就放、睡着的线程又做事、Future 有值之后再给值、往关上的通道里发、没上弦就触发、时间线上的块重叠或消息倒流、关卡的数和 `expect` 不符、改已经发布的版本、丢还有人看的版本、`cas` 的结果和 `ok` 不符、`find` / `pop` 的结果和 `expect` 不符、开场就不是堆、跳表没按 `key` 排好、同一个键两次的 `hash` 不同、拿掉还有指针指着的节点、节点、桶或环上的牌子多到画不下、往满的环里写、从空的环里取、记录写出 `range`、游标越过日志末尾、`truncate` 停在一条记录中间、字段大小加起来对不上、写进没有的字段、空栈上 `return` / `local` / `throw`、`catch` 不在栈上、张量的形状对不上、下标或 `slice` 越界、已经是概率又 `softmax`、还是分数就按概率抽或截、`pick` / `land` / `find` 的结果和 `expect` 不符、图里连出没有声明的环、有环还 `sort`、没按 `order` 走、拿掉还连着边的节点、图里的节点太多画不下、循环退出后又走、它的线程睡着时又走、没有那一站、`advance` / `turn` / `choose` 的落点和 `expect` 不符、流水线走完还走、没走完就拿出来、下一个阶段被占着（`exclusive`）、不是 `onion` 或已经往外走还 `turn`、分派什么都对不上又没有 `default`、两条 `default`、状态机里没有这条转换、只写 `to` 而有两条路、从终点再走、同一个状态上两条触发条件相同的转换、站点 / 阶段 / 支路 / 状态 / 转换的个数画不下、一个阶段或一条支路上停得太多、实体重叠、`at` 指向不存在的卡或行，都报 ERROR。
+`build_zoom.py` 会重放整个场景：未知的实体 / 连线 / Item、还没 spawn 就用的 Item、不存在的格子 / 行 / 节点 / 游标、从栈的中间拿、不够减的 `transfer`、没拿着锁就放、睡着的线程又做事、Future 有值之后再给值、往关上的通道里发、没上弦就触发、时间线上的块重叠或消息倒流、关卡的数和 `expect` 不符、改已经发布的版本、丢还有人看的版本、`cas` 的结果和 `ok` 不符、`find` / `pop` 的结果和 `expect` 不符、开场就不是堆、跳表没按 `key` 排好、同一个键两次的 `hash` 不同、拿掉还有指针指着的节点、节点、桶或环上的牌子多到画不下、往满的环里写、从空的环里取、记录写出 `range`、游标越过日志末尾、`truncate` 停在一条记录中间、字段大小加起来对不上、写进没有的字段、空栈上 `return` / `local` / `throw`、`catch` 不在栈上、张量的形状对不上、下标或 `slice` 越界、已经是概率又 `softmax`、还是分数就按概率抽或截、`pick` / `land` / `find` 的结果和 `expect` 不符、图里连出没有声明的环、有环还 `sort`、没按 `order` 走、拿掉还连着边的节点、图里的节点太多画不下、循环退出后又走、它的线程睡着时又走、没有那一站、`advance` / `turn` / `choose` 的落点和 `expect` 不符、流水线走完还走、没走完就拿出来、下一个阶段被占着（`exclusive`）、不是 `onion` 或已经往外走还 `turn`、分派什么都对不上又没有 `default`、两条 `default`、状态机里没有这条转换、只写 `to` 而有两条路、从终点再走、同一个状态上两条触发条件相同的转换、站点 / 阶段 / 支路 / 状态 / 转换的个数画不下、一个阶段或一条支路上停得太多、拷一个不在场的东西、副本的 id 已经在场或指过别的东西、拷还没有结果的 Future、`fanout` 的 `wires` 里有不从它那里出去的线、订阅者放不了 Item、算出来的订阅者和 `expect` 不符、借着的时候动原件、独占和别的借用撞上、重复借、没借就还、还完剩几个和 `expect` 不符、实体重叠、`at` 指向不存在的卡或行，都报 ERROR。
 
 看截图时查：Item 是不是停在该停的地方；连线和标签有没有压在实体上或互相重叠（调 `a` / `b` 的边和位置、`lt`、实体间距）；`vars` 有没有和下方的实体撞上；每一步点亮的实体是不是就是文字在讲的那几个；线程状态和文字是否一致（文字说"阻塞在队列上"，徽标就得是 blocked）。
 

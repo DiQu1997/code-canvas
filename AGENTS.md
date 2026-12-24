@@ -59,10 +59,12 @@ python3 tests/toolbox_math_test.py                      # 265 PASS（张量 / �
 node tests/toolbox_math.mjs                             # 77 PASS（张量 / 分布 / 分档 / 图在页面上：格子数和形状标注、slice 的框、柱子和被挑中的那根、标记归的档、节点的序号；往回跳；手机）
 python3 tests/toolbox_flow_test.py                      # 171 PASS（循环 / 流水线 / 分派 / 状态机的校验契约：下一站和轮数、跳站和 continue、退出后不能再走；不能跳阶段、onion 掉头、没走完不能拿出来、exclusive 时下一站被占；match 的先后和范围、hash 取模、轮转；没声明的转换走不了、终点之后不能再走）
 node tests/toolbox_flow.mjs                             # 57 PASS（循环 / 流水线 / 分派 / 状态机在页面上：标记在哪一站、轮数、被跳过的站是淡的；Item 在哪个阶段的哪一道；选中的支路和计数；当前状态和刚走的弧；往回跳；手机）
-node tests/toolbox_parity.mjs                           # 39 PASS（对拍，在 Node 里跑、不开浏览器：所有带规矩的工具，固定种子的随机操作串，状态核心的重放和校验器的重放逐步比状态，一处不同就失败）
-node tests/scene_core.mjs                               # 26 PASS（状态核心：模板里圈出来的 sceneCore 在没有 DOM 的 Node 里能跑；十个场景 Node 重放和页面重放深度相等；页面播放时画面上读到的状态和快照一致）
-node tests/scene_events.mjs                             # 56 PASS（状态核心的事件，只用 Node：34 个写死的小场景，产出的事件序列整条相等；71 种事件每种都被用到，并且和 scene-core.md 的表对得上）
-node tests/scene_events_fuzz.mjs                        # 17 PASS（事件只有一份实现，没有第二份可对拍：用对拍的那批随机场景，拿每条事件去对它前后的两个状态，说发生了的必须是状态显示的）
+python3 tests/toolbox_share_test.py                     # 101 PASS（Item 的三个动词的校验契约：copy 的副本和原件各走各的；fanout 的订阅者从当前显示的连线算、没人订阅消息就丢；borrow 借着的时候原件不能动、独占和别的借用互斥、借的 Item 消失自动归还）
+node tests/toolbox_share.mjs                            # 39 PASS（拷贝 / 广播 / 借用在页面上：副本在哪、带不带记号；借用线连着谁、计数是几、独占的样子；每个订阅者手里是哪一份；往回跳；手机）
+node tests/toolbox_parity.mjs                           # 42 PASS（对拍，在 Node 里跑、不开浏览器：所有带规矩的工具，固定种子的随机操作串，状态核心的重放和校验器的重放逐步比状态，一处不同就失败）
+node tests/scene_core.mjs                               # 28 PASS（状态核心：模板里圈出来的 sceneCore 在没有 DOM 的 Node 里能跑；十个场景 Node 重放和页面重放深度相等；页面播放时画面上读到的状态和快照一致）
+node tests/scene_events.mjs                             # 60 PASS（状态核心的事件，只用 Node：34 个写死的小场景，产出的事件序列整条相等；71 种事件每种都被用到，并且和 scene-core.md 的表对得上）
+node tests/scene_events_fuzz.mjs                        # 21 PASS（事件只有一份实现，没有第二份可对拍：用对拍的那批随机场景，拿每条事件去对它前后的两个状态，说发生了的必须是状态显示的）
 mock/3d/tools/walk_cases.sh                             # 29 个场景逐行全过（改 3D 的播放器或视图时跑；要半小时上下）：七个示范场景、三个原有场景、tools/cases/ 里 19 个专考“一拍里几件事”的小场景，逐步核对“画面 = 状态”和“该演的事件都演了、先后对”；最后打出 73 种事件各演没演过
 ```
 

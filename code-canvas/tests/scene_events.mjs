@@ -1,5 +1,5 @@
 // What the rules of the scene tools decided on their own (the events of trace(), scene-core.md): for every tool a small scene written out here,
-// and the exact events it must give, names, fields and order. Then what must hold for the events of any scene, on the ten real ones.
+// and the exact events it must give, names, fields and order. Then what must hold for the events of any scene, on the eleven real ones.
 // Only Node, no browser. Usage: node tests/scene_events.mjs
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
@@ -14,8 +14,8 @@ const ent = (id, type, more) => ({id, type, title: 'title of ' + id, ...more}), 
 const spawn = (...ids) => ids.map(item => ({op: 'spawn', item, at: ['ext']})), things = (...ids) => Object.fromEntries(ids.map(i => [i, {label: 'label of ' + i}]));
 const used = new Set();
 // steps: [[operations], [events]] each; every event is [op, name, fields]
-function plays(name, entities, steps, {items = {}, setup = []} = {}) {
-  const scene = {entities: [...entities, ent('ext', 'external')], items, setup, steps: steps.map(([ops]) => ({text: 't', beats: ops.map(o => [o])}))}, {events} = trace(scene);
+function plays(name, entities, steps, {items = {}, setup = [], wires = []} = {}) {
+  const scene = {entities: [...entities, ent('ext', 'external')], items, setup, wires, steps: steps.map(([ops]) => ({text: 't', beats: ops.map(o => [o])}))}, {events} = trace(scene);
   const want = [[], ...steps.map(([, evs]) => evs.map(([op, ev, f]) => { used.add(ev); return {ev, op, ...f}; }))];
   const off = want.findIndex((w, i) => json(sorted(w)) !== json(sorted(events[i])));
   check(name, off < 0 && events.length === want.length, off < 0 ? events.length : {step: off, want: want[off], got: events[off]});
@@ -163,22 +163,35 @@ plays('skip list: the way a search takes, and where a new one goes in', [ent('S'
     [[O('go', 'M', {on: 'tick'}), O('go', 'M', {on: 'tick'})], [over(0, 'a', 'a', 'tick'), over(1, 'a', 'a', 'tick')]],
     [[O('go', 'M', {to: 'b'})], [over(0, 'a', 'b', 'end')]]]); }
 
+/* ---- one thing in several hands ---- */
+{ const items = things('m', 'n', 'b'), setup = [...spawn('m', 'n'), {op: 'spawn', item: 'b', at: ['q']}], I = (op, item, more) => ({op, item, ...more}), subs = ['s1', 's2', 's3'].map(id => ent(id, 'external'));
+  const wires = [['w3', 's3'], ['w1', 's1'], ['w1b', 's1'], ['w2', 's2', true]].map(([id, to, hidden]) => ({id, a: ['ext', 'r'], b: [to, 'l'], kind: 'data', hidden})), fanned = (op, item, to, wires) => [op, 'fanned', {item, to, copies: to.map(e => item + '@' + e), wires}];
+  const back = (op, item, who, left, auto) => [op, 'unborrowed', {item, who, left, auto}];
+  plays('fanout: everybody at the end of a shown wire, once each and as declared; after subscribing one more, after unsubscribing one less, then nobody', [ent('q', 'queue'), ...subs], [
+    [[I('fanout', 'm', {keep: true})], [fanned(0, 'm', ['s3', 's1'], ['w3', 'w1'])]],
+    [[I('gone', 'm@s1'), I('gone', 'm@s3'), {op: 'wire', id: 'w2'}, {op: 'wire', id: 'w1', show: false}, I('fanout', 'm', {wires: ['w2', 'w1b']})], [fanned(4, 'm', ['s1', 's2'], ['w1b', 'w2'])]],
+    [[...['w3', 'w1b', 'w2'].map(id => ({op: 'wire', id, show: false})), I('fanout', 'n')], [fanned(3, 'n', [], [])]]], {items, setup, wires});
+  plays('borrow: what was given back and how many are left; a copy and a borrow say nothing; whoever goes, or is fanned out, gives back by itself', [ent('q', 'queue'), thread('t'), ...subs], [
+    [[I('borrow', 'm', {who: 't'}), I('borrow', 'm', {who: 'b'}), I('borrow', 'n', {who: 'b', mut: true}), I('copy', 'm', {as: 'c', to: ['q']}), I('unborrow', 'm', {who: 't'})], [back(4, 'm', 't', 1, false)]],
+    [[I('gone', 'b'), I('borrow', 'm', {who: 'n'}), I('borrow', 'm', {who: 't'})], [back(0, 'm', 'b', 0, true), back(0, 'n', 'b', 0, true)]],
+    [[I('fanout', 'n', {wires: ['w1']})], [fanned(0, 'n', ['s1'], ['w1']), back(0, 'm', 'n', 1, true)]]], {items, setup, wires}); }
+
 /* ---- the setup, several operations in one beat, and the list of events ---- */
 { const t = trace({entities: [ent('n', 'counter', {value: 1})], setup: [O('cas', 'n', {expect: 1, set: 2})], steps: [{text: 't', beats: [O('cas', 'n', {expect: 2, set: 3}), [O('count', 'n', {by: 1}), O('cas', 'n', {expect: 0, set: 9})]]}, {text: 't'}]});
   check('what the setup makes of itself is events[0]; op counts through all beats of a step; a step without beats has none', json(t.events) === json([[{ev: 'cas', op: 0, ent: 'n', ok: true, was: 1}], [{ev: 'cas', op: 0, ent: 'n', ok: true, was: 2}, {ev: 'cas', op: 2, ent: 'n', ok: false, was: 4}], []]), t.events); }
 const listed = [...read('scene-core.md').matchAll(/^\|[^|]*\| `(\w+)` \|/gm)].map(m => m[1]), kinds = new Set(listed);
 check(`every one of the ${kinds.size} events listed in scene-core.md is written out above, and no other`, kinds.size > 0 && json([...kinds].sort()) === json([...used].sort()), {unlisted: [...used].filter(k => !kinds.has(k)), untested: listed.filter(k => !used.has(k))});
 
-/* ---- the ten real scenes ---- */
-const SCENES = Object.fromEntries(['kafka', 'radix', 'toolbox', 'toolbox-wait', 'toolbox-time', 'toolbox-links', 'toolbox-bytes', 'toolbox-math', 'toolbox-flow'].map(n => [n, JSON.parse(read(`tests/fixtures/zoom-${n}.json`)).scene]));
+/* ---- the eleven real scenes ---- */
+const SCENES = Object.fromEntries(['kafka', 'radix', 'toolbox', 'toolbox-wait', 'toolbox-time', 'toolbox-links', 'toolbox-bytes', 'toolbox-math', 'toolbox-flow', 'toolbox-share'].map(n => [n, JSON.parse(read(`tests/fixtures/zoom-${n}.json`)).scene]));
 SCENES.vllm = JSON.parse(read('scenes/vllm.json'));
 for (const [name, scene] of Object.entries(SCENES)) {
-  const {states, events} = trace(scene), ents = new Set(scene.entities.map(e => e.id)), items = new Set(Object.keys(scene.items || {})), some = new Set([...ents, ...items]);
+  const {states, events} = trace(scene), ents = new Set(scene.entities.map(e => e.id)), items = new Set([...Object.keys(scene.items || {}), ...states.flatMap(s => Object.keys(s.item))]), some = new Set([...ents, ...items]);
   const groups = [scene.setup || [], ...scene.steps.map(s => (s.beats || []).flat())], bad = [];
   events.forEach((evs, i) => evs.forEach((e, k) => {
     const o = groups[i]?.[e.op], who = [e.who, e.by, e.on, ...(e.woken || [])].filter(v => v !== undefined && e.ev !== 'transitioned');
     if (!kinds.has(e.ev) || !o || (k && e.op < evs[k - 1].op)) bad.push(e);                                      // a listed name, an operation that is there, in the order of the operations
-    else if (('ent' in e && (!ents.has(e.ent) || e.ent !== o.ent)) || (e.item != null && (!items.has(e.item) || (o.item !== undefined && e.ev !== 'refilled' && e.item !== o.item))) || !who.every(w => some.has(w) || (o.op === 'alloc' || o.op === 'free' || o.op === 'hash') && w === o.who)) bad.push(e);   // whose the cells of an array are is a free name: 'tmp', 'other'
+    else if (('ent' in e && (!ents.has(e.ent) || e.ent !== o.ent)) || (e.item != null && (!items.has(e.item) || (o.item !== undefined && e.ev !== 'refilled' && !e.auto && e.item !== o.item))) || !who.every(w => some.has(w) || (o.op === 'alloc' || o.op === 'free' || o.op === 'hash') && w === o.who)) bad.push(e);   // whose the cells of an array are is a free name: 'tmp', 'other'
   }));
   check(`${name}: replay gives the states of trace`, json(states) === json(replay(scene)));
   check(`${name}: one list of events per state (${events.flat().length} in all), each from an operation of that step, about things the scene declares`, events.length === states.length && !bad.length, bad.slice(0, 3));
