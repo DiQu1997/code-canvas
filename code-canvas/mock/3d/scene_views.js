@@ -50,7 +50,7 @@ export const arrive = {
   fall: (o, play, delay) => { const y = o.position.y; play(360, (k) => { o.position.y = y + 1.5 * (1 - k); o.userData.fade = Math.min(1, 3 * k); }, delay); },
   fade: (o, play, delay) => play(360, (k) => { o.userData.fade = k; }, delay),
 };
-// want: { 名字: [签名, 造出来的函数] }。签名没变的留着，变了的换掉，不在了的拿掉
+// want: { 名字: [签名, 造出来的函数, 换上它的这一下在演哪条事件?] }。签名没变的留着，变了的换掉，不在了的拿掉
 export function sync(V, want, o, how = 'fade', delay = 0) {
   const have = {};
   for (const ch of [...V.dyn.children]) {
@@ -59,7 +59,8 @@ export function sync(V, want, o, how = 'fade', delay = 0) {
     if (want[key] && want[key][0] === ch.userData.sig) have[key] = ch;
     else {
       ch.userData.leaving = true;
-      if (delay && o.play) o.play(320, (k) => { ch.userData.fade = 1 - k; if (k === 1) drop(V.K, ch); }, delay); else leave(V.K, ch, o.play);
+      const ev = want[key] && want[key][2]; // 换掉一个：从旧的开始淡出就算
+      if (delay && o.play) o.play(320, (k) => { ch.userData.fade = 1 - k; if (k === 1) drop(V.K, ch); }, delay, ev); else leave(V.K, ch, as(o, ev).play);
     }
   }
   let n = 0;
@@ -68,7 +69,7 @@ export function sync(V, want, o, how = 'fade', delay = 0) {
     const obj = want[key][1]();
     Object.assign(obj.userData, { key, sig: want[key][0], set: how });
     V.dyn.add(obj);
-    if (o.play) { obj.userData.fade = 0; arrive[how](obj, o.play, delay + 45 * n++); }
+    if (o.play) { obj.userData.fade = 0; arrive[how](obj, (ms, fn, d) => o.play(ms, fn, d, want[key][2]), delay + 45 * n++); }
   }
 }
 export const keyed = (V, prefix) => V.dyn.children.filter((c) => String(c.userData.key).startsWith(prefix));
@@ -86,15 +87,25 @@ export function slide(V, key, to, o, make, draw, from) {
   else { put(was); o.play(650, (k) => put(k === 1 ? to : was.map((v, i) => lerp(v, to[i], k)))); }
   return obj;
 }
-export const retire = (V, prefix, keep, o) => { for (const ch of keyed(V, prefix)) if (!keep.has(ch.userData.key) && !ch.userData.leaving) { ch.userData.leaving = true; leave(V.K, ch, o.play); } };
+// evs：{ 名字: 它的退场在演哪条事件 }
+export const retire = (V, prefix, keep, o, evs = {}) => { for (const ch of keyed(V, prefix)) if (!keep.has(ch.userData.key) && !ch.userData.leaving) { ch.userData.leaving = true; leave(V.K, ch, as(o, evs[ch.userData.key]).play); } };
 
 // ───────────── 演这一拍发生的事 ─────────────
 // 这个实体这一拍里叫这几个名字的事件，按先后（scene-core.md；直接跳到时一条也没有）
 export const happened = (V, o, ...names) => o.events.filter((q) => q.ent === V.e.id && names.includes(q.ev));
-// 过一会儿再做；没有动画就马上做。照样走 o.play，所以跳走时一起作废
-export const later = (o, ms, fn) => (o.play && ms ? o.play(1, (k) => { if (k === 1) fn(); }, ms) : fn());
+// 同一个 o，但用它放的动画都声明在演 ev（交给 sync / slide / leave 这些自己调 o.play 的用）
+export const as = (o, ev) => (o.play && ev ? { ...o, play: (ms, fn, delay, e = ev) => o.play(ms, fn, delay, e) } : o);
+// 过一会儿再做；没有动画就马上做。照样走 o.play，所以跳走时一起作废。ev：到时候换上去的那一下就是这条事件的动画（后面还有动画的，写在后面那段上）
+export const later = (o, ms, fn, ev) => (o.play && ms ? o.play(1, (k) => { if (k === 1) fn(); }, ms, ev) : fn());
 // 一条条演完一共要 all 毫秒，太长就整个放快，压到两秒多
-export const pace = (o, all) => { const k = Math.min(1, 2300 / all); return o.play && k < 1 ? { ...o, play: (ms, fn, delay = 0) => o.play(ms * k, fn, delay * k) } : o; };
+export const pace = (o, all) => { const k = Math.min(1, 2300 / all); return o.play && k < 1 ? { ...o, play: (ms, fn, delay = 0, ev) => o.play(ms * k, fn, delay * k, ev) } : o; };
+// 没有自己的动画的事件：{ '实体类型.事件名': 为什么 }。没有 ent 的：带 item 的算 future，只有 who 的算 thread。
+// 一种事件要么在这里，要么每次出现都有动画声明在演它（o.play 的第四个参数），走查逐条核对。该演而没演的不许写进来
+export const QUIET = {
+  'thread.blocked': '状态牌和小人只照这一拍之后的状态换，换的那一下是通用的替换；为什么停下来，由锁 / 铃 / 通道 / Future 那边同一拍的事件演',
+  'thread.woken': '同 blocked：状态牌和小人照状态换；被谁叫醒，由锁 / 铃 / 通道 / Future 那边同一拍的事件演',
+  'graph.forgot': '没有新东西出现：节点上的序号牌、旧的结论照状态撤掉；让它们作废的那次改图（边、节点）是操作写明的，在同一拍里看得见',
+};
 // 一拍里几个 Item 先后动身：隔多久走一个
 export const gap = (n) => Math.min(700, 1400 / Math.max(1, n - 1));
 // V.dyn 里单独的一层：sync 会拿掉同一层里不在名单上的，几样东西各自增删就各用一层
@@ -304,18 +315,20 @@ VIEWS.array = {
       }];
     });
     // 分到的按先后落下；留着缓存的那几格先被收走（一块红的升起来），新的再落
-    const got = happened(V, o, 'allocated'), out = got.flatMap((q) => q.evicted), first = got.flatMap((q) => q.cells).map((i) => 'cell' + i);
+    const got = happened(V, o, 'allocated');
+    for (const q of got) for (const i of q.cells) if (want['cell' + i]) want['cell' + i][2] = q;
+    const out = got.flatMap((q) => q.evicted), first = got.flatMap((q) => q.cells).map((i) => 'cell' + i);
     const wants = (skip) => Object.fromEntries([...first, ...Object.keys(want)].filter((k) => want[k] && !skip.includes(k)).map((k) => [k, want[k]]));
-    const glint = (cells, color, high, delay = 0) => cells.forEach((i, k) => {
+    const glint = (cells, color, high, delay = 0, ev) => cells.forEach((i, k) => {
       const c = V.cell(i), m = K.box(SZ[0], 0.12, SZ[1], color, 0.05, { edges: false, opacity: 0.75 });
       m.visible = false; V.dyn.add(m);
-      o.play(700, (t) => { m.visible = true; m.userData.fade = 1 - t * t; m.position.set(c.x, V.h + 0.3 + high * t, c.z); if (t === 1) drop(K, m); }, delay + 45 * k);
+      o.play(700, (t) => { m.visible = true; m.userData.fade = 1 - t * t; m.position.set(c.x, V.h + 0.3 + high * t, c.z); if (t === 1) drop(K, m); }, delay + 45 * k, ev(i));
     });
     if (out.length) sync(V, wants(out.map((i) => 'cell' + i)), o, 'fall');
-    glint(out, C.c5, 1);
+    glint(out, C.c5, 1, 0, (i) => got.find((q) => q.evicted.includes(i)));
     later(o, out.length ? 500 : 0, () => sync(V, wants([]), o, 'fall'));
-    for (const q of happened(V, o, 'freed')) glint(q.cells, C.faint, 0.7);
-    for (const q of happened(V, o, 'hashed')) glint(q.cells, C.c1, 0, 300);
+    for (const q of happened(V, o, 'freed')) glint(q.cells, C.faint, 0.7, 0, () => q);
+    for (const q of happened(V, o, 'hashed')) glint(q.cells, C.c1, 0, 300, () => q);
     sync(V, e.count === false ? {} : tally(V, `空闲 ${x.cells.length - used} 格`), o);
     cursors(V, x, o, (at, up) => { const c = V.cell(cellAt(e, at)); return [c.x, c.z + (up ? -1 : 1) * (V.ch / 2 - 0.02)]; }, V.h + 0.3);
     bands(V, x, o, (s) => {

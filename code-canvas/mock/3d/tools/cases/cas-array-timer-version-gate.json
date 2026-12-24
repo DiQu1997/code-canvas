@@ -1,0 +1,25 @@
+{
+"title": "cas、格子、定时器、版本、关卡",
+"subtitle": "一拍里两次 cas、分格子时收走缓存、连响两次、换版本和放开旧版本、关卡查规则和重来",
+"intro": "",
+"entities": [
+  {"id": "n", "type": "counter", "title": "n", "x": 0, "y": 0, "w": 160, "h": 110, "value": 5},
+  {"id": "p", "type": "array", "title": "p", "x": 220, "y": 0, "w": 240, "h": 150, "cols": 4, "rowsN": 2},
+  {"id": "T", "type": "timer", "title": "T", "x": 520, "y": 0, "w": 150, "h": 150, "kind": "every"},
+  {"id": "v", "type": "version", "title": "v", "x": 0, "y": 220, "w": 420, "h": 170, "versions": [{"id": "v1", "label": "1"}], "current": "v1"},
+  {"id": "g", "type": "gate", "title": "g", "x": 480, "y": 220, "w": 360, "h": 180, "rules": [{"id": "m", "a": "x", "b": "y", "cmp": "<"}, {"id": "q", "a": "u", "b": "w", "cmp": "=="}]},
+  {"id": "t", "type": "thread", "title": "t", "x": 740, "y": 0, "w": 150, "h": 90, "state": "run"}
+],
+"wires": [],
+"items": {"A": {"label": "A", "color": "c1"}, "Q": {"label": "Q", "color": "c2"}},
+"setup": [],
+"steps": [
+  {"tick": "1", "text": "步 1", "beats": [[{"op": "cas", "ent": "n", "expect": 5, "set": 6}, {"op": "cas", "ent": "n", "expect": 5, "set": 7}]]},
+  {"tick": "2", "text": "步 2", "beats": [[{"op": "alloc", "ent": "p", "who": "A", "n": 5}], [{"op": "hash", "ent": "p", "who": "A"}], [{"op": "free", "ent": "p", "who": "A"}], [{"op": "alloc", "ent": "p", "who": "Q", "n": 6}]]},
+  {"tick": "3", "text": "步 3", "beats": [[{"op": "arm", "ent": "T", "for": "1 s"}], [{"op": "fire", "ent": "T"}, {"op": "fire", "ent": "T"}]]},
+  {"tick": "4", "text": "步 4", "beats": [[{"op": "fork", "ent": "v", "id": "v2", "label": "2", "from": "v1"}, {"op": "pin", "ent": "v", "id": "v1", "who": "t"}, {"op": "swap", "ent": "v", "to": "v2"}]]},
+  {"tick": "5", "text": "步 5", "beats": [[{"op": "unpin", "ent": "v", "id": "v1", "who": "t"}]]},
+  {"tick": "6", "text": "步 6", "beats": [[{"op": "check", "ent": "g", "rule": "m", "a": 1, "b": 2}, {"op": "check", "ent": "g", "rule": "q", "a": 1, "b": 1}]]},
+  {"tick": "7", "text": "步 7", "beats": [[{"op": "reset", "ent": "g"}, {"op": "check", "ent": "g", "rule": "m", "a": 3, "b": 2}]]}
+]
+}

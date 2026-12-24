@@ -1,0 +1,22 @@
+{
+"title": "Future：成功、失败、之后再 then",
+"subtitle": "挂着的回调成功了被调用、失败了被丢掉；有结果之后才来 then / await",
+"intro": "",
+"entities": [
+  {"id": "t1", "type": "thread", "title": "t1", "x": 0, "y": 0, "w": 150, "h": 90, "state": "run"},
+  {"id": "t2", "type": "thread", "title": "t2", "x": 0, "y": 130, "w": 150, "h": 90, "state": "run"},
+  {"id": "ext", "type": "external", "title": "ext", "x": 240, "y": 30, "w": 320, "h": 130}
+],
+"wires": [],
+"items": {"F": {"label": "F", "kind": "future", "color": "c2"}, "G": {"label": "G", "kind": "future", "color": "c2"}},
+"setup": [{"op": "spawn", "item": "F", "at": ["ext"]}, {"op": "spawn", "item": "G", "at": ["ext"]}],
+"steps": [
+  {"tick": "1", "text": "步 1", "beats": [[{"op": "then", "item": "F", "label": "one"}, {"op": "then", "item": "F", "label": "two"}, {"op": "await", "item": "F", "who": "t1"}]]},
+  {"tick": "2", "text": "步 2", "beats": [[{"op": "resolve", "item": "F", "v": "1"}]]},
+  {"tick": "3", "text": "步 3", "beats": [[{"op": "then", "item": "F", "label": "late"}]]},
+  {"tick": "4", "text": "步 4", "beats": [[{"op": "await", "item": "F", "who": "t2"}]]},
+  {"tick": "5", "text": "步 5", "beats": [[{"op": "then", "item": "G", "label": "g1"}, {"op": "await", "item": "G", "who": "t1"}]]},
+  {"tick": "6", "text": "步 6", "beats": [[{"op": "reject", "item": "G", "v": "no"}]]},
+  {"tick": "7", "text": "步 7", "beats": [[{"op": "then", "item": "G", "label": "g2"}]]}
+]
+}

@@ -1,6 +1,6 @@
 // 时间和控制：timeline、gate、version 的 3D 画法。只有画法，没有规矩：状态是构建时算好的。
 // 接口和共用的小工具见 ../scene_views.js 开头和 ../references/scene-player.md。
-import { VIEWS, C, col, em, mix, pick, text, texts, sync, slide, keyed, retire, slab, put, headIn, headOut, drop, lz, happened, later, pace, layer } from '../scene_views.js';
+import { VIEWS, C, col, em, mix, pick, text, texts, sync, slide, keyed, retire, slab, put, headIn, headOut, drop, lz, happened, as, later, pace, layer } from '../scene_views.js';
 
 const FLAG = '#e8590c'; // “现在”“当前”：和栈的“顶”同一个颜色
 const OK = C.c6, NO = C.c5, DIM = '#adb5bd';
@@ -147,7 +147,7 @@ VIEWS.gate = {
     const { K, e } = V, T = K.THREE, top = V.h + 0.012;
     const ball = (state, r) => K.solid(new T.SphereGeometry(r, 24, 16), state === undefined ? DIM : state ? OK : NO, { edges: false, opacity: state === undefined ? 0.45 : 1 });
     const mark = (state, r, y) => K.at(text(K, state ? '✓' : '✕', r * 1.5, { ink: '#ffffff' }), 0, y, r * 0.2);
-    const poll = (votes, o) => {
+    const poll = (votes, o, ev) => { // ev：最后这一票是哪条事件
       const n = e.votes.of, pitch = Math.min(0.95, V.room / n), r = Math.min(0.27, pitch * 0.4), z = -V.D / 2 + 1.32, want = {};
       for (let i = 0; i < n; i++) {
         const v = votes[i];
@@ -156,13 +156,13 @@ VIEWS.gate = {
           g.add(b);
           if (v) g.add(mark(v.yes, r, 2 * r + 0.02), K.at(text(K, V.name(v.who), 0.32, { ink: mix(V.who(v.who), '#000000', 0.25), max: pitch }), 0, 0.012, r + 0.32));
           return K.at(g, V.left + pitch * (i + 0.5), V.h, z);
-        }];
+        }, i === votes.length - 1 ? ev : undefined];
       }
       const s = `赞成 ${votes.filter((v) => v.yes).length} · 需要 ${e.votes.need}`;
       want.sum = [s, () => K.at(text(K, s, 0.36, { align: 'l', max: V.room }), V.left, top, V.D / 2 - 0.34)];
       sync(layer(V, 'votes'), want, o);
     };
-    const light = (rule, r, o) => { // 一条规则：两边的数和灯
+    const light = (rule, r, o, ev) => { // 一条规则：两边的数和灯
       const f = V.fs, off = 0.85 * f / 0.88;
       sync(layer(V, 'rule:' + rule.id), { ['rule:' + rule.id]: [JSON.stringify(r || null), () => {
         const g = new T.Group(), side = (name, val, dir) => { // 名字淡、数深，都朝着比较符靠
@@ -178,7 +178,7 @@ VIEWS.gate = {
         if (r) lamp.add(mark(r.ok, 0.22, 0.44));
         g.add(K.at(lamp, V.left + 0.27, V.h, 0));
         return K.at(g, 0, 0, V.rz(e.rules.indexOf(rule)));
-      }] }, o);
+      }, ev] }, o);
     };
     const swing = (v, o) => { // 结论：牌子换字，栏杆换成那个颜色、绕着柱子顶上转
       const c = { open: OK, shut: NO, wait: '#868e96' }[v], s = { open: '通过', shut: '不通过', wait: e.votes ? '还在数' : '还没查完' }[v];
@@ -196,9 +196,9 @@ VIEWS.gate = {
     let t = 0;
     for (const q of E) {
       later(p, t, () => {
-        if (q.ev === 'checked') light(e.rules.find((r) => r.id === q.rule), { a: o.beat[q.op].a, b: o.beat[q.op].b, ok: q.ok }, p);
-        if (q.ev === 'voted') poll(x.votes.slice(0, x.votes.length - (votes.length - 1 - votes.indexOf(q))), p);
-        if (q.ev === 'verdict') swing(q.to, p);
+        if (q.ev === 'checked') light(e.rules.find((r) => r.id === q.rule), { a: o.beat[q.op].a, b: o.beat[q.op].b, ok: q.ok }, p, q);
+        if (q.ev === 'voted') poll(x.votes.slice(0, x.votes.length - (votes.length - 1 - votes.indexOf(q))), p, q);
+        if (q.ev === 'verdict') swing(q.to, as(p, q));
       });
       t += span(q);
     }
@@ -260,8 +260,8 @@ VIEWS.version = {
       g.add(K.solid(geo, FLAG, { edges: false }), K.at(K.box(t.userData.w + 0.3, 0.16, 0.44, FLAG, 0.14), 0, 0, -0.38), K.at(t, 0, 0.172, -0.38));
       return g;
     }, (g, [px]) => { g.position.x = px; });
-    E.slice(0, -1).forEach((q, i) => { if (q.new in V.at) later(p, 700 * i, () => flag(q.new, p)); }); // 换了几次就滑几次
-    later(p, 700 * Math.max(0, E.length - 1), () => flag(seen.find((v) => v.s === 'cur').id, p));
+    E.slice(0, -1).forEach((q, i) => { if (q.new in V.at) later(p, 700 * i, () => flag(q.new, as(p, q))); }); // 换了几次就滑几次
+    later(p, 700 * Math.max(0, E.length - 1), () => flag(seen.find((v) => v.s === 'cur').id, as(p, E[E.length - 1])));
 
     const pins = {}; // 牌子：一张卡前面一行排不下就折行，再放不下就一起缩小
     for (const v of seen) {
@@ -278,7 +278,7 @@ VIEWS.version = {
       }
       for (const p of who) pins[`pin:${v.id}@${p.who}`] = p;
     }
-    retire(V, 'pin:', new Set(Object.keys(pins)), o);
+    retire(V, 'pin:', new Set(Object.keys(pins)), o, Object.fromEntries(happened(V, o, 'unpinned').map((q) => [`pin:${q.id}@${q.who}`, q])));
     for (const [key, p] of Object.entries(pins)) slide(V, key, p.q, o, () => {
       const g = new T.Group(), c = V.who(p.who);
       g.add(K.box(p.w, 0.16, 0.4, c, 0.08), K.at(text(K, V.name(p.who), 0.32, { ink: '#ffffff' }), 0, 0.172, 0), K.at(K.box(0.07, 0.05, 0.16, '#495057', 0.01, { edges: false }), 0, 0.03, -0.27)); // 后面一小截是挂绳

@@ -1,6 +1,6 @@
 // 等待和同步：lock、bell、channel、timer，以及 Item 的种类 future 的 3D 画法。只有画法，没有规矩：状态是构建时算好的。
 // 接口和共用的小工具见 ../scene_views.js 开头和 ../references/scene-player.md。
-import { VIEWS, ITEMS, ORDER, OVERLAYS, CAPS, C, em, col, mix, lerp, text, texts, sync, slide, keyed, slab, put, tally, headOut, drop, leave, arrive, lz, item, itemSize, happened, later, pace, layer } from '../scene_views.js';
+import { VIEWS, ITEMS, ORDER, OVERLAYS, CAPS, C, em, col, mix, lerp, text, texts, sync, slide, keyed, slab, put, tally, headOut, drop, leave, arrive, lz, item, itemSize, happened, as, later, pace, layer } from '../scene_views.js';
 
 const live = (V, prefix) => keyed(V, prefix).filter((g) => !g.userData.leaving);
 const word = (V, prefix) => keyed(V, prefix).flatMap(texts).join('|');
@@ -46,8 +46,8 @@ function plate(V, p) {
 const plateW = (V, p) => { const g = plate(V, p), w = g.userData.w; drop(V.K, g); return w; };
 const green = (V, g) => g.add(V.K.at(V.K.box(g.userData.w + 0.14, 0.08, PLATE + 0.08, C.c6, 0.12, { edges: false }), 0, -0.02, 0)); // 四周露出一圈绿：放行
 const readList = (V, role) => live(V, 'pl:').filter((g) => g.userData.role === role).sort((a, b) => a.userData.i - b.userData.i).map((g) => ({ who: g.userData.who, mode: g.userData.mode })); // 现在画着的几块，按先后
-// list 的每一项另有 q = [x, y, z, 斜多少, 缩放]。free：这一下被放行的人（事件说的）：还在名单上的跳到新的地方，不在的亮绿、一个接一个升起来走掉；别的走掉的只是淡掉
-function plates(V, list, o, free = []) {
+// list 的每一项另有 q = [x, y, z, 斜多少, 缩放]。free：这一下被放行的人（事件说的）：还在名单上的跳到新的地方，不在的亮绿、一个接一个升起来走掉；别的走掉的只是淡掉。evs：谁的牌子进场是在演哪条事件（按 who 对）
+function plates(V, list, o, free = [], evs = []) {
   const { K } = V, keep = new Set(list.map((p) => 'pl:' + p.who)), pose = (g, q) => { g.position.set(q[0], q[1], q[2]); g.rotation.x = q[3]; g.scale.setScalar(q[4]); };
   const gone = live(V, 'pl:').filter((g) => !keep.has(g.userData.key));
   for (const g of gone) {
@@ -70,7 +70,7 @@ function plates(V, list, o, free = []) {
     const run = {}, from = [...g.position.toArray(), g.rotation.x, g.scale.x], hop = free.includes(p.who);
     Object.assign(g.userData, { role: p.role, i, run }); // run：后一段接手，前一段没走完的就不再动它
     if (!o.play || (old && from.every((v, j) => Math.abs(v - p.q[j]) < 1e-6))) pose(g, p.q);
-    else if (!old) { pose(g, p.q); g.userData.fade = 0; arrive.fall(g, o.play, 0); }
+    else if (!old) { pose(g, p.q); g.userData.fade = 0; arrive.fall(g, as(o, evs.find((q) => q.who === p.who)).play, 0); }
     else o.play(650, (k) => { if (g.userData.run !== run) return; pose(g, k === 1 ? p.q : from.map((v, j) => lerp(v, p.q[j], k))); if (hop) g.position.y += 0.7 * Math.sin(Math.PI * k); }, gone.length ? 250 : 0);
     if (g.userData.spin && o.play) o.play(900, (k) => { g.userData.spin.rotation.y = -4 * Math.PI * k; });
   });
@@ -95,19 +95,19 @@ VIEWS.lock = {
   },
   show(V, x, o) { // 一拍里几次拿锁放锁：从现在画着的名单往后，一次一次摆
     const acts = o.beat.flatMap((q, op) => (q.ent === V.e.id && (q.op === 'acquire' || q.op === 'release') ? [[q, happened(V, o, 'granted', 'queued', 'handed').find((v) => v.op === op)]] : []));
-    if (acts.length < 2) return this.pose(V, x, o, acts.length && acts[0][1] ? acts[0][1].to : []);
+    if (acts.length < 2) return this.pose(V, x, o, acts.length ? acts[0][1] : undefined);
     const span = (q) => (q.op === 'release' ? 1000 : 450), p = pace(o, acts.reduce((a, [q]) => a + span(q), 0));
     let held = readList(V, 'hold'), waitq = readList(V, 'wait'), t = 0;
     acts.forEach(([q, ev], i) => {
       if (q.op === 'acquire') (ev.ev === 'granted' ? held : waitq).push({ who: q.who, mode: q.mode });
       else { const to = ev ? ev.to : []; held = [...held.filter((m) => m.who !== q.who), ...waitq.filter((m) => to.includes(m.who))]; waitq = waitq.filter((m) => !to.includes(m.who)); }
       const now = i === acts.length - 1 ? x : { held: [...held], waitq: [...waitq] };
-      later(p, t, () => this.pose(V, now, p, ev && ev.to));
+      later(p, t, () => this.pose(V, now, p, ev));
       t += span(q);
     });
   },
-  pose(V, x, o, to = []) { // to：锁交给了谁
-    const { K, e, D, tilt, bw, bh, cx, rx } = V, T = K.THREE, n = x.held.length, face = (u, up) => onFace(V.z0, tilt, u, up);
+  pose(V, x, o, ev) { // ev：这一下规矩决定了什么；to：锁交给了谁
+    const to = ev && ev.ev === 'handed' ? ev.to : [], { K, e, D, tilt, bw, bh, cx, rx } = V, T = K.THREE, n = x.held.length, face = (u, up) => onFace(V.z0, tilt, u, up);
     const kind = e.permits ? `已用 ${n} / ${e.permits}` : { rw: 'rw lock', spin: 'spin lock' }[e.kind] || 'mutex';
     const tilted = (obj, u, up) => { const [y, z] = face(u, up); obj.rotation.x = tilt; return K.at(obj, cx, y, z); };
     sync(V, {
@@ -124,11 +124,11 @@ VIEWS.lock = {
       g.add(arm);
       return tilted(g, bh, 0.17);
     }, draw);
-    if (o.play && to.length) o.play(700, (k) => draw(sh, [Math.sin(Math.PI * k) * (k < 1)])); // 换手：弹开一下又扣上
+    if (o.play && to.length) o.play(700, (k) => draw(sh, [Math.sin(Math.PI * k) * (k < 1)]), 0, ev); // 换手：弹开一下又扣上
     plates(V, [
       ...column(V, x.held, 'hold', cx, bw - 0.2, bh - 0.2, (d, all) => [...face(bh / 2 + all / 2 - d, 0.35), tilt], { center: true }),
       ...column(V, x.waitq, 'wait', rx, V.W / 2 - rx - 0.1, D / 2 - lz(V, 49), (d) => [V_TOP, lz(V, 49) + d, 0], { spin: e.kind === 'spin' }),
-    ], o, to);
+    ], o, to, ev ? [ev] : []);
   },
   read: (V) => ({ kind: word(V, 'kind'), open: live(V, 'shackle').map((g) => g.children[0].rotation.y < -0.1).join('|'), free: word(V, 'free'), held: readPlates(V, 'hold'), waiting: readPlates(V, 'wait') }),
 };
@@ -167,7 +167,7 @@ VIEWS.bell = {
         g.add(K.solid(cup, c, { edges: false, glow: on ? 0.45 : 0 }), K.at(K.solid(new T.SphereGeometry(0.11, 16, 12), on ? '#e8590c' : '#868e96', { edges: false }), 0, -0.84, 0));
         g.rotation.x = -0.85; g.userData.rung = x.rung;
         return K.at(g, V.bx, V.by, V.bz);
-      }],
+      }, q && happened(V, o, 'opened').find((v) => v.op === q.op)],
       ...(x.waitq.length ? {} : { none: ['', () => K.at(text(K, '没人在等', 0.32, { ink: C.muted, align: 'l' }), -W / 2 + 0.25, V_TOP, lz(V, 52) + 0.3)] }),
     }, o);
     // 从左到右排，排满一行换行；还放不下就一起缩小
@@ -177,17 +177,17 @@ VIEWS.bell = {
       list.forEach((p, i) => { const w = Math.min(ws[i] * s, W - 0.4), k = w / ws[i]; if (px > left && px + w > W / 2 - 0.15) { px = left; row++; } p.q = [px + w / 2, V_TOP, top + (row + 0.5) * (PLATE + 0.04) * s, 0, k]; px += w + 0.1; });
       if (top + (row + 1) * (PLATE + 0.04) * s <= D / 2 || s < 0.3) break;
     }
-    plates(V, list, o, q && q.woken);
+    plates(V, list, o, q && q.woken, q ? [q] : []);
     if (!q) return;
     if (q.ev === 'rang') { // 没叫到人：波纹是灰的
       const b = live(V, 'bell')[0], hit = q.woken.length || q.left === 0;
-      o.play(1000, (k) => { b.rotation.z = 0.5 * Math.sin(6 * Math.PI * k) * (1 - k); });
+      o.play(1000, (k) => { b.rotation.z = 0.5 * Math.sin(6 * Math.PI * k) * (1 - k); }, 0, q);
       for (const d of [0, 200]) ripple(K, V.dyn, [V.bx, V.by - 0.3, V.bz + 0.4], hit ? C.c1 : C.faint, o.play, d);
     }
     if (q.ev === 'passed') { // 来的时候已经响着：牌子亮着绿从前面走过去，不停
       const g = plate(V, { who: q.who }), z = top + 0.5 * PLATE, w = g.userData.w;
       green(V, g); g.userData.set = 'fx:wait'; g.visible = false; V.dyn.add(g);
-      o.play(1000, (k) => { g.visible = true; g.position.set(lerp(-W / 2 + w / 2, W / 2 - w / 2, k), V_TOP + 0.1, z); g.userData.fade = Math.min(1, 5 * k, 4 - 4 * k); if (k === 1) drop(K, g); });
+      o.play(1000, (k) => { g.visible = true; g.position.set(lerp(-W / 2 + w / 2, W / 2 - w / 2, k), V_TOP + 0.1, z); g.userData.fade = Math.min(1, 5 * k, 4 - 4 * k); if (k === 1) drop(K, g); }, 0, q);
     }
   },
   read: (V) => ({ kind: word(V, 'kind'), left: word(V, 'left'), on: live(V, 'bell').map((g) => g.children[0].userData.glow).join('|'), none: word(V, 'none'), waiting: readPlates(V, 'wait', (p) => Math.round(p.z * 10) * 100 + p.x) }),
@@ -230,11 +230,11 @@ VIEWS.channel = {
       const g = new K.THREE.Group(), lid = new K.THREE.CylinderGeometry(0.66, 0.66, 0.16, 36); lid.rotateZ(Math.PI / 2);
       g.add(K.solid(lid, C.c5));
       return K.at(g, V.x0, 0.7, 0);
-    }] } : {}, o, 'fall');
+    }, happened(V, o, 'closed')[0]] } : {}, o, 'fall');
     plates(V, [
       ...x.sendq.map((m, i) => { const p = { who: m.who, role: 'send' }, w = plateW(V, p); /* 靠后一点，让开进来的连线 */ return { ...p, q: [-W / 2 + 0.06 - w / 2, FLOOR, inZ(i, k) - 0.5, 0, 1] }; }),
       ...column(V, x.recvq, 'recv', W / 2 - 0.62, 1.3, D, (d, all) => [0.14, d - all / 2, 0], { center: true }),
-    ], o, happened(V, o, 'delivered', 'received', 'refilled', 'closed').flatMap((q) => ({ delivered: [q.to], closed: q.woken }[q.ev] || [q.from]))); // 等到了的：交到手里的接收者、Item 进去了的发送者、关闭时放走的
+    ], o, happened(V, o, 'delivered', 'received', 'refilled', 'closed').flatMap((q) => ({ delivered: [q.to], closed: q.woken }[q.ev] || [q.from])), happened(V, o, 'waiting')); // 等到了的：交到手里的接收者、Item 进去了的发送者、关闭时放走的
   },
   seat(V, slot, i, sizes) {
     if (slot === 'in') return [-W2(V) + V.inW / 2 - 0.04, FLOOR, inZ(i, sizes.length)];
@@ -278,10 +278,10 @@ VIEWS.timer = {
     };
     let g = live(V, 'arc')[0];
     if (!g) { g = V.pose(new T.Group(), 0.14); g.userData = { key: 'arc', v: x.left }; V.dyn.add(g); draw(g, x.left); }
-    const was = g.userData.v, run = (a, b, ms, delay) => p.play(ms, (k) => draw(g, k === 1 ? b : lerp(a, b, k)), delay);
+    const was = g.userData.v, run = (a, b, ms, delay, ev) => p.play(ms, (k) => draw(g, k === 1 ? b : lerp(a, b, k)), delay, ev);
     E.forEach((q, i) => { // 走到头，响一下；又重新开始计时的再上满
       const t = 1400 * i, [y, z] = onFace(V.z0, V.tilt, R, 0.3), full = i < E.length - 1 ? +q.rearmed : x.left;
-      run(i ? +E[i - 1].rearmed : was, 0, 500, t);
+      run(i ? +E[i - 1].rearmed : was, 0, 500, t, q);
       for (const d of [0, 180]) ripple(K, V.dyn, [0, y, z], C.c5, p.play, t + 500 + d, 3.6);
       if (full) run(0, full, 500, t + 900);
       if (e.kind === 'every') later(p, t + 550, () => times(q.count, 0));
@@ -364,7 +364,7 @@ OVERLAYS.push({
     for (const g of [...G.children]) if (String(g.userData.key).startsWith('await:') && !want[g.userData.key] && !g.userData.leaving) { g.userData.leaving = true; leave(K, g, o.play); }
     for (const key in want) {
       const [who, id] = want[key], had = find(key), g = had || new T.Group();
-      if (!had) { g.userData = { key }; G.add(g); if (o.play) { g.userData.fade = 0; arrive.fade(g, o.play, 0); } }
+      if (!had) { g.userData = { key }; G.add(g); if (o.play) { g.userData.fade = 0; arrive.fade(g, as(o, o.events.find((q) => q.ev === 'awaited' && !q.ready && q.item === id && q.who === who)).play, 0); } }
       g.userData.ends = [homeOf(X, st, who), homeOf(X, st, id)];
       const draw = () => { // 两头的东西挪了才重画
         const c = awaitCurve(X, st, who, id), at = c && [c.v0, c.v3].flatMap((p) => p.toArray()).map((n) => n.toFixed(3)).join();
@@ -379,12 +379,12 @@ OVERLAYS.push({
       const r = rect(X, st, q.item), home = [homeOf(X, st, q.item)], t = 600 * turns.indexOf(q.op);
       if (!r) continue;
       const ok = q.ev === 'settled' ? q.ok : st.item[q.item].fut.s === 'ok', fx = (g) => { g.visible = false; g.userData.set = 'fx:wait'; g.userData.ends = home; G.add(g); return g; };
-      if (q.ev === 'settled') ripple(K, G, [r.x, r.y + 0.1, r.z], ok ? C.c6 : C.c5, p.play, t).userData.ends = home;
+      if (q.ev === 'settled') ripple(K, G, [r.x, r.y + 0.1, r.z], ok ? C.c6 : C.c5, as(p, q).play, t).userData.ends = home;
       for (const who of q.ev === 'settled' ? q.woken : q.ev === 'awaited' ? [q.who] : []) {
         const c = awaitCurve(X, st, who, q.item);
         if (!c) continue;
         const m = fx(K.solid(new T.SphereGeometry(0.16, 20, 14), ok ? C.c6 : C.c5, { edges: false, glow: 0.4 }));
-        p.play(800, (k) => { m.visible = true; m.position.copy(c.getPoint(1 - k)); if (k === 1) drop(K, m); }, t + 200);
+        p.play(800, (k) => { m.visible = true; m.position.copy(c.getPoint(1 - k)); if (k === 1) drop(K, m); }, t + 200, q);
       }
       if (q.labels) for (const chip of chipAt(K, q.labels.map((l) => thenChip(K, l, q.ev === 'dropped')), itemSize({ ...st.item[q.item] }))) {
         const y = chip.position.y + r.y, called = q.ev === 'called';
@@ -394,7 +394,7 @@ OVERLAYS.push({
           chip.visible = true; chip.userData.fade = Math.min(1, 2.5 - 2.5 * k);
           if (called) { chip.position.y = y + 1.1 * k; chip.scale.setScalar(1 + 0.25 * Math.sin(Math.PI * k)); } else { chip.position.set(x + 0.5 * k, y + 0.3 * k - 0.9 * k * k, z + 0.9 * k); chip.rotation.x = 0.9 * k; }
           if (k === 1) drop(K, chip);
-        }, t);
+        }, t, q);
       }
     }
   },

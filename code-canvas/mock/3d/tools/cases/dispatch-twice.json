@@ -1,0 +1,18 @@
+{
+"title": "分派：一拍分派两次",
+"subtitle": "带 Item 的、不带的、轮流的，每次都要从台子滑到支路",
+"intro": "",
+"entities": [
+  {"id": "ext", "type": "external", "title": "ext", "x": 0, "y": 60, "w": 160, "h": 110},
+  {"id": "M", "type": "dispatch", "title": "M", "x": 220, "y": 0, "w": 460, "h": 250, "by": "match", "key": "k", "branches": [{"id": "x", "label": "x", "when": {"lo": 0, "hi": 5}}, {"id": "y", "label": "y", "default": true}]},
+  {"id": "R", "type": "dispatch", "title": "R", "x": 220, "y": 300, "w": 460, "h": 250, "by": "round", "key": "k", "branches": [{"id": "u", "label": "u"}, {"id": "v", "label": "v"}, {"id": "w", "label": "w"}]}
+],
+"wires": [],
+"items": {"r": {"label": "r", "color": "c1"}, "s": {"label": "s", "color": "c2"}},
+"setup": [{"op": "spawn", "item": "r", "at": ["ext"]}, {"op": "spawn", "item": "s", "at": ["ext"]}],
+"steps": [
+  {"tick": "1", "text": "步 1", "beats": [[{"op": "choose", "ent": "M", "key": 3, "item": "r"}, {"op": "choose", "ent": "M", "key": 9, "item": "s"}]]},
+  {"tick": "2", "text": "步 2", "beats": [[{"op": "choose", "ent": "R"}, {"op": "choose", "ent": "R"}]]},
+  {"tick": "3", "text": "步 3", "beats": [[{"op": "choose", "ent": "M", "key": 1}, {"op": "choose", "ent": "M", "key": 2}]]}
+]
+}

@@ -1,0 +1,19 @@
+{
+"title": "循环：continue 和一拍走两站",
+"subtitle": "跳到前面的站、continue 跳过剩下的、新一圈从中间开始、一拍里走两站",
+"intro": "",
+"entities": [
+  {"id": "L", "type": "loop", "title": "L", "x": 0, "y": 0, "w": 460, "h": 340, "stations": [{"id": "a", "label": "a"}, {"id": "b", "label": "b"}, {"id": "c", "label": "c"}, {"id": "d", "label": "d"}]}
+],
+"wires": [],
+"items": {},
+"setup": [],
+"steps": [
+  {"tick": "1", "text": "步 1", "beats": [[{"op": "advance", "ent": "L"}]]},
+  {"tick": "2", "text": "步 2", "beats": [[{"op": "advance", "ent": "L", "to": "c"}]]},
+  {"tick": "3", "text": "步 3", "beats": [[{"op": "advance", "ent": "L", "to": "a"}]]},
+  {"tick": "4", "text": "步 4", "beats": [[{"op": "advance", "ent": "L"}, {"op": "advance", "ent": "L"}]]},
+  {"tick": "5", "text": "步 5", "beats": [[{"op": "advance", "ent": "L", "to": "a"}, {"op": "advance", "ent": "L", "to": "c"}]]},
+  {"tick": "6", "text": "步 6", "beats": [[{"op": "break", "ent": "L"}]]}
+]
+}

@@ -1,4 +1,4 @@
-// 把一个 3D 场景页走一遍：逐步播放、逐步直达、往回跳、放到一半跳走，核对画面。
+// 把一个 3D 场景页走一遍：逐步播放、逐步直达、往回跳、放到一半跳走，核对画面；播放时还核对动画演的是不是事件说的那几件、先后对不对。
 //   node tools/walk_scene.cjs <页面.html> [截图目录]
 //   截图：<截图目录>/step-NN.png（1440×860，每一步放完时读者看到的画面）
 // “画面”= __scene3d.snapshot()，从 3D 物体上读出来的；“状态”= 构建时嵌进页面的 states。
@@ -61,6 +61,19 @@ function tidy(S, snap, want) {
   for (const id in s.ptr) for (const k of ['from', 'to']) if (want.ptr[id] && want.ptr[id][k].length === 1) s.ptr[id][k].length = 1;
   return s;
 }
+// 一拍里：该演的事件都有动画声明演了它，同一样东西的几件事按先后开始。said：播放器记下的 [{ i 第几条事件, ev, at 毫秒 }]
+const kindOf = (S, q) => (q.ent ? S.entities.find((e) => e.id === q.ent).type : q.item ? 'future' : 'thread') + '.' + q.ev;
+function unplayed(S, events, said, quiet, where) {
+  const bad = said.filter((t) => t.i < 0).map((t) => `${where}：动画说在演 ${t.ev}，但它不是这一拍的事件`), before = {};
+  events.forEach((q, i) => {
+    const kind = kindOf(S, q), at = Math.min(...said.filter((t) => t.i === i).map((t) => t.at)), one = `第 ${i + 1} 条事件 ${kind} ${JSON.stringify(q)}`, who = q.ent || q.item || q.who, pre = before[who];
+    if (quiet[kind]) { if (at < Infinity) bad.push(`${where}，${one}：在"不演的事件"表里，却有动画声明演了它`); return; }
+    if (at === Infinity) { bad.push(`${where}，${one}：没有动画演它`); return; }
+    if (pre && at < pre.at) bad.push(`${where}，${one}：顺序反了，它从 ${at} 毫秒开始演，排在它前面的${pre.one} 到 ${pre.at} 毫秒才开始`);
+    if (!pre || at > pre.at) before[who] = { at, one };
+  });
+  return bad;
+}
 const plain = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, plain(v[k])])) : v);
 function diff(a, b, at = '') {
   if (JSON.stringify(plain(a)) === JSON.stringify(plain(b))) return [];
@@ -80,7 +93,7 @@ function diff(a, b, at = '') {
   const check = (name, bad) => { if (bad.length) { fail++; console.log(`FAIL ${name}\n     ${bad.slice(0, 6).join('\n     ')}`); } else { pass++; console.log('PASS ' + name); } };
   await page.goto('file://' + path.resolve(html));
   await page.waitForFunction(() => window.__scene3d && window.__scene3d.ready, null, { timeout: 60000 });
-  const { scene: S, states } = await page.evaluate(() => JSON.parse(document.getElementById('scene-data').textContent));
+  const { scene: S, states, events } = await page.evaluate(() => JSON.parse(document.getElementById('scene-data').textContent));
   const last = []; S.steps.reduce((n, s) => (last.push(n + (s.beats || []).length), last[last.length - 1]), 0);
   const N = S.steps.length, nn = (i) => String(i + 1).padStart(2, '0');
   const snap = () => page.evaluate(() => window.__scene3d.snapshot());
@@ -90,18 +103,21 @@ function diff(a, b, at = '') {
 
   check(`一共 ${N} 步`, (await page.evaluate(() => window.__scene3d.steps)) === N ? [] : ['步数不对']);
   check('开场：3D 的画面 = 构建时的状态', versus(await snap(), -1));
-  const played = [];
+  const played = [], told = () => page.evaluate(() => window.__scene3d.told()), quiet = await page.evaluate(() => window.__scene3d.quiet), seen = {}; // seen：每种事件演过几次
   for (let i = 0; i < N; i++) {
     await go(i); await paint();
+    const said = await told(), first = last[i] - said.length, count = (S.steps[i].beats || []).length;
     played.push(await snap());
     if (out) await page.screenshot({ path: path.join(out, `step-${nn(i)}.png`) });
-    const said = await page.evaluate(() => [window.__scene3d.at(), document.querySelector('#text').textContent, document.querySelector('#value').textContent]);
-    check(`第 ${i + 1} 步，播放：3D 的画面 = 构建时的状态`, [...versus(played[i], i), ...diff(said, [i, S.steps[i].text, S.steps[i].value || ''], '.面板')]);
+    const panel = await page.evaluate(() => [window.__scene3d.at(), document.querySelector('#text').textContent, document.querySelector('#value').textContent]);
+    check(`第 ${i + 1} 步，播放：3D 的画面 = 构建时的状态`, [...versus(played[i], i), ...diff(panel, [i, S.steps[i].text, S.steps[i].value || ''], '.面板')]);
+    check(`第 ${i + 1} 步，播放：该演的事件都演了、先后对`, [...diff(said.length, count, '.放了几拍'), ...said.flatMap((t, b) => unplayed(S, events[first + b + 1], t, quiet, `第 ${b + 1} 拍`))]);
+    said.forEach((t, b) => events[first + b + 1].forEach((q, k) => { const kind = kindOf(S, q); seen[kind] = (seen[kind] || 0) + t.some((v) => v.i === k); }));
   }
   for (let i = 0; i < N; i++) {
     await jump(i);
     const got = await snap();
-    check(`第 ${i + 1} 步，直达：3D 的画面 = 构建时的状态`, versus(got, i));
+    check(`第 ${i + 1} 步，直达：3D 的画面 = 构建时的状态，什么都没演`, [...versus(got, i), ...diff(await told(), [], '.演了')]);
     check(`第 ${i + 1} 步：播放到达 = 直接跳到`, diff(played[i], got));
   }
   for (let i = N - 1; i > 0; i -= 3) { await go(i - 1); check(`从后面退回第 ${i} 步，没有残影`, diff(await snap(), played[i - 1])); }
@@ -119,6 +135,7 @@ function diff(a, b, at = '') {
   check('键盘左右键', diff([right, await page.evaluate(() => window.__scene3d.at())], [Math.min(1, N - 1), 0], '.在第几步'));
   check('全程没有页面报错', [...new Set([...errs, ...(await page.evaluate(() => window.__scene3d.errors))])]);
   await browser.close();
+  if (process.env.WALK_COVER) fs.writeFileSync(process.env.WALK_COVER, JSON.stringify({ quiet, seen })); // walk_cases.sh 汇总用：每种事件演过几次（0 = 出现了没演）
   console.log(`${pass} PASS, ${fail} FAIL`);
   process.exit(fail ? 1 : 0);
 })().catch((e) => { console.log('FAIL ' + e.message); process.exit(1); });

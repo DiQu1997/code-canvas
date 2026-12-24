@@ -1,6 +1,6 @@
 // 环、日志的记录、记录布局、调用栈：ring、log 的 append / truncate、record、callstack 的 3D 画法。只有画法，没有规矩：状态是构建时算好的。
 // 接口和共用的小工具见 ../scene_views.js 开头和 ../references/scene-player.md。
-import { VIEWS, CAPS, C, col, em, lerp, mix, text, texts, sync, slide, keyed, retire, slab, put, headIn, drop, cursors, bands, readBands, happened, later, pace, layer } from '../scene_views.js';
+import { VIEWS, CAPS, C, col, em, lerp, mix, text, texts, sync, slide, keyed, retire, slab, put, headIn, drop, cursors, bands, readBands, happened, as, later, pace, layer } from '../scene_views.js';
 
 const HUES = ['c2', 'c1', 'c3', 'c4', 'c6', 'c5']; // 没有主人的记录、字段轮着用的颜色，次序和 2D 一样
 const PAPER = '#fffdf8';
@@ -22,10 +22,10 @@ function plate(K, s, size, color, { ink = '#ffffff', h = 0.2, max = 99, r = 0.1 
   return g;
 }
 // 只在动画里出现、放完就没了的一样东西
-function passing(V, o, obj, ms, fn, delay = 0) {
+function passing(V, o, obj, ms, fn, delay = 0, ev) {
   obj.visible = false;
   V.dyn.add(obj);
-  o.play(ms, (k) => { obj.visible = true; obj.userData.fade = 1; fn(obj, k); if (k === 1) drop(V.K, obj); }, delay);
+  o.play(ms, (k) => { obj.visible = true; obj.userData.fade = 1; fn(obj, k); if (k === 1) drop(V.K, obj); }, delay, ev);
 }
 
 // ───────────── ring：一张圆桌，格子围成一圈，0 号在最里面（画面的上边），顺时针数 ─────────────
@@ -106,12 +106,12 @@ VIEWS.ring = {
         if (by) g.add(K.at(text(K, V.name(q.who), 0.24, { ink: C.muted, max: wide }), cx, 0.272, cz + 0.2));
         Object.assign(g.userData, { v: String(q.v), who: q.who || null, cx, cz });
         return K.at(g, 0, y + 0.04, 0);
-      }];
+      }, wrote.filter((v) => v.slot === i).pop()];
     });
     // 被盖掉的（红）、读走的（绿）：从那一格里升起来走掉
-    const off = [...lost.map((q) => [q.slot, C.c5]), ...read.map((q) => [q.slot, C.c4])], beatOf = pace(o, 250 * Math.max(1, wrote.length + read.length) + 700);
-    off.forEach(([i, c], k) => passing(V, beatOf, sector(K, V, i - 0.47, i + 0.47, r + 0.02, R - 0.02, 0.1, c), 700, (g, t) => { g.position.y = y + 0.35 + 0.8 * t; g.userData.fade = 1 - t * t; }, 250 * k));
-    sync(V, cells, o.play ? { ...o, play: (ms, fn, d = 0) => beatOf.play(ms, fn, d * 5) } : o, 'fall');
+    const off = [...lost.map((q) => [q.slot, C.c5, q]), ...read.map((q) => [q.slot, C.c4, q])], beatOf = pace(o, 250 * Math.max(1, wrote.length + read.length) + 700);
+    off.forEach(([i, c, q], k) => passing(V, beatOf, sector(K, V, i - 0.47, i + 0.47, r + 0.02, R - 0.02, 0.1, c), 700, (g, t) => { g.position.y = y + 0.35 + 0.8 * t; g.userData.fade = 1 - t * t; }, 250 * k, q));
+    sync(V, cells, o.play ? { ...o, play: (ms, fn, d = 0, ev) => beatOf.play(ms, fn, d * 5, ev) } : o, 'fall');
 
     const want = {}, put = [];
     const used = V.fine ? [...new Set([...x.places.map((p) => p.at), ...Object.values(x.cur), ...(x.found ? [x.found.from] : []), ...(V.buffer ? [x.r, x.w] : []), 0, n / 4, n / 2, 3 * n / 4])].filter(Number.isInteger) : x.slots.map((_, i) => i);
@@ -181,10 +181,10 @@ VIEWS.ring = {
     }
 
     // 找：从出发的位置顺时针走到找到的那个节点，走到了它才亮。一拍里找了几次就走几次
-    const seek = (f, o, fresh) => {
+    const seek = (f, o, ev) => { // ev：这一下是哪条事件；没有 = 只是照状态摆
       const L = layer(V, 'found'), key = f && `way:${f.from}:${f.at}:${f.id}`, q = f && spots.find((t) => t.p.id === f.id);
-      if (fresh) { retire(L, 'way:', new Set(), o); sync(L, {}, o); }
-      if (f) slide(L, key, [(f.at - f.from + n) % n], o, () => {
+      if (ev) { retire(L, 'way:', new Set(), o); sync(L, {}, o); }
+      if (f) slide(L, key, [(f.at - f.from + n) % n], as(o, ev), () => {
         const g = new K.THREE.Group(), [px, pz] = onRing(V, f.from, R + 0.02);
         g.add(K.at(K.solid(new K.THREE.SphereGeometry(0.17, 20, 14), C.c1, { edges: false }), px, y + 0.25, pz));
         return g;
@@ -198,13 +198,13 @@ VIEWS.ring = {
         g.add(K.solid(new T.TubeGeometry(new T.CatmullRomCurve3(pts), m * 2, 0.075, 8), C.c1, { edges: false }), arrow);
       }, [0]);
       retire(L, 'way:', new Set([key]), o);
-      later(o, fresh ? 600 : 0, () => sync(L, f ? {
-        hit: [JSON.stringify([f, q.x, q.z]), () => K.at(K.box(V.tagW + 0.26, 0.16, TAG + 0.26, C.c1, 0.16, { edges: false, glow: 0.35 }), q.x, y - 0.06, q.z)],
+      later(o, ev ? 600 : 0, () => sync(L, f ? {
+        hit: [JSON.stringify([f, q.x, q.z]), () => K.at(K.box(V.tagW + 0.26, 0.16, TAG + 0.26, C.c1, 0.16, { edges: false, glow: 0.35 }), q.x, y - 0.06, q.z), ev],
         says: this.corner(V, `${f.from} → ${q.p.label}`, { ink: mix(C.c1, '#000000', 0.25) }),
       } : {}, o));
     };
     const E = happened(V, o, 'found').filter((q) => spots.some((t) => t.p.id === q.id)), quick = pace(o, 1050 * E.length);
-    E.forEach((q, i) => later(quick, 1050 * i, () => seek({ from: q.from, at: q.at, id: q.id }, quick, true)));
+    E.forEach((q, i) => later(quick, 1050 * i, () => seek({ from: q.from, at: q.at, id: q.id }, quick, q)));
     if (!E.length) seek(x.found, o); else if (!x.found) later(quick, 1050 * E.length, () => seek(null, quick));
   },
   corner(V, s, opt) { const [sig, make] = corner(V, s, opt); return [sig, () => { const g = make(); g.position.z -= V.dyn.position.z; return g; }]; }, // corner 从实体的中心量，这里从圆心量
@@ -279,7 +279,7 @@ VIEWS.log = {
         if (k) g.add(K.at(plate(K, '接', 0.27, mix(c, '#000000', 0.25), { h: 0.24 }), -g.userData.w / 2, 0.3, 0.42)); // 跨在分界上的一块：和前面那段是同一条
         Object.assign(g.userData, { rec: r.id, name: r.label ?? r.id, two });
         return g;
-      }];
+      }, happened(V, o, 'appended').find((q) => q.id === r.id), a];
     });
     for (const [a, b] of x.pads) blocks['pad:' + a] = [String(b), () => { // 填掉的：矮一点，满是斜线
       const g = block(a, b, 0.16, '#e4e2da'), w = g.userData.w - 0.05, d = 0.95;
@@ -287,8 +287,8 @@ VIEWS.log = {
       const s = `填充 ${b - a}`;
       if (w > 0.45) g.add(K.at(plate(K, em(s) * 0.26 < w ? s : b - a, 0.3, '#ffffff', { ink: C.muted, h: 0.06, max: w - 0.2 }), 0, 0.17, 0));
       return g;
-    }];
-    sync(V, blocks, o, 'fall');
+    }, happened(V, o, 'padded').find((q) => q.from === a), a];
+    sync(V, Object.fromEntries(Object.entries(blocks).sort(([, p], [, q]) => p[3] - q[3])), o, 'fall'); // 按位置先后落下：先填满块尾，再写下一条
 
     const cuts = [x.end, ...x.recs.map((r) => r.segs[0][0]), ...x.recs.flatMap((r) => r.segs.slice(1).map((q) => q[0])), ...x.pads.map((p) => p[0]), e.range[1], e.range[0]], done = [];
     for (const v of cuts) { // 偏移：从要紧的写起，挤不下的不写；末尾那个写得重
@@ -304,7 +304,7 @@ VIEWS.log = {
       g.add(K.box(0.08, 0.5, 1.05, '#e8590c', 0.02, { edges: false }));
       return g;
     }, (g, [px]) => g.position.set(px, V.h, mid));
-    if (x.start > e.range[0]) slide(V, 'gone', [V.at(x.start)], o, () => {
+    if (x.start > e.range[0]) slide(V, 'gone', [V.at(x.start)], as(o, happened(V, o, 'truncated').pop()), () => {
       const g = new K.THREE.Group();
       g.add(K.solid(new K.THREE.BoxGeometry(1, 0.12, 0.95), '#c9c6bb', { edges: false, opacity: 0.45 }), text(K, '已丢掉', 0.38, { ink: C.muted, max: V.at(x.start) - V.at(e.range[0]) }));
       return g;
@@ -473,14 +473,14 @@ VIEWS.callstack = {
     let F = x.frames;
     for (const [q, op] of [...o.beat.entries()].map(([op, q]) => [q, op]).filter(([q]) => q.ent === V.e.id).reverse()) {
       const ev = happened(V, o, 'returned', 'unwound').find((v) => v.op === op), gone = !ev ? [] : ev.ev === 'returned' ? [ev.frame] : ev.gone;
-      acts.unshift({ frames: F, gone, err: ev && ev.ev === 'unwound', lost: ev && ev.caughtBy === null, v: q.v, ms: gone.length ? gone.length * (ev.ev === 'unwound' ? 520 : 380) + (q.v == null ? 400 : 1000) : 650 });
+      acts.unshift({ frames: F, gone, ev, err: ev && ev.ev === 'unwound', lost: ev && ev.caughtBy === null, v: q.v, ms: gone.length ? gone.length * (ev.ev === 'unwound' ? 520 : 380) + (q.v == null ? 400 : 1000) : 650 });
       F = q.op === 'call' ? F.slice(0, -1) : [...F, ...[...gone].reverse().map(known)];
     }
     if (acts.length < 2) return this.pose(V, x.frames, acts[0] || { gone: [], lost: x.last && x.last.op === 'throw' && !x.last.catch, v: x.last && x.last.v }, o);
     const p = pace(o, acts.reduce((a, q) => a + q.ms, 0));
     acts.reduce((t, q) => { later(p, t, () => this.pose(V, q.frames, q, p)); return t + q.ms; }, 0);
   },
-  pose(V, F, act, o) { // act：这一下弹掉了谁、是不是出错、带着什么值
+  pose(V, F, act, o) { // act：这一下弹掉了谁、是哪条事件、是不是出错、带着什么值
     const { K, W } = V, n = F.length, hide = n > V.fit ? n - V.fit + 1 : 0, keep = new Set(F.slice(hide).map((f) => 'frm:' + f.id));
     const levelAt = (l) => [V.h0 + RISE * l, V.front - TREAD * l];
     const place = (g, [y, z]) => g.position.set(0, y, z);
@@ -512,7 +512,7 @@ VIEWS.callstack = {
         g.position.set(from.x + (act.err ? 1.4 * k * k : 0), from.y + 0.9 * k, from.z);
         g.userData.fade = 1 - k * k;
         if (k === 1) drop(K, g);
-      }, i * gap);
+      }, i * gap, act.ev);
     });
     for (const g of gone) if (!popped.includes(g)) o.play(320, (k) => { g.userData.fade = 1 - k; if (k === 1) drop(K, g); }); // 太深了：缩进“+n 帧”里
 

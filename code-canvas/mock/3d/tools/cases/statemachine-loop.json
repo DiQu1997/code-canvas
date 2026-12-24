@@ -1,0 +1,16 @@
+{
+"title": "状态机：自环连走两次",
+"subtitle": "一拍里同一条自环走两次；一拍里走三条不同的转移",
+"intro": "",
+"entities": [
+  {"id": "M", "type": "statemachine", "title": "M", "x": 0, "y": 0, "w": 460, "h": 260, "start": "a", "states": [{"id": "a", "label": "a"}, {"id": "b", "label": "b"}], "transitions": [{"from": "a", "to": "a", "on": "tick"}, {"from": "a", "to": "b", "on": "end"}, {"from": "b", "to": "a", "on": "back"}]}
+],
+"wires": [],
+"items": {},
+"setup": [],
+"steps": [
+  {"tick": "1", "text": "步 1", "beats": [[{"op": "go", "ent": "M", "on": "tick"}, {"op": "go", "ent": "M", "on": "tick"}]]},
+  {"tick": "2", "text": "步 2", "beats": [[{"op": "go", "ent": "M", "on": "end"}]]},
+  {"tick": "3", "text": "步 3", "beats": [[{"op": "go", "ent": "M", "on": "back"}, {"op": "go", "ent": "M", "on": "tick"}, {"op": "go", "ent": "M", "on": "end"}]]}
+]
+}

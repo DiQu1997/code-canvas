@@ -1,0 +1,21 @@
+{
+"title": "有缓冲的通道：腾位置、等着收、关闭",
+"subtitle": "一拍里发两个（第二个停在入口）；收走一个，入口那个补进去；收的人先等着；关闭时放走",
+"intro": "",
+"entities": [
+  {"id": "c", "type": "channel", "title": "c", "x": 240, "y": 20, "w": 420, "h": 70, "cap": 1, "from": "s", "to": "r"},
+  {"id": "s", "type": "thread", "title": "s", "x": 0, "y": 10, "w": 150, "h": 90, "state": "run"},
+  {"id": "r", "type": "thread", "title": "r", "x": 760, "y": 10, "w": 150, "h": 90, "state": "run"}
+],
+"wires": [],
+"items": {"a": {"label": "a", "color": "c1"}, "b": {"label": "b", "color": "c2"}, "d": {"label": "d", "color": "c3"}},
+"setup": [{"op": "spawn", "item": "a", "at": ["s"]}, {"op": "spawn", "item": "b", "at": ["s"]}, {"op": "spawn", "item": "d", "at": ["s"]}],
+"steps": [
+  {"tick": "1", "text": "步 1", "beats": [[{"op": "send", "ent": "c", "item": "a"}, {"op": "send", "ent": "c", "item": "b"}]]},
+  {"tick": "2", "text": "步 2", "beats": [[{"op": "recv", "ent": "c"}]]},
+  {"tick": "3", "text": "步 3", "beats": [[{"op": "recv", "ent": "c"}, {"op": "recv", "ent": "c"}]]},
+  {"tick": "4", "text": "步 4", "beats": [[{"op": "send", "ent": "c", "item": "d"}]]},
+  {"tick": "5", "text": "步 5", "beats": [[{"op": "recv", "ent": "c"}]]},
+  {"tick": "6", "text": "步 6", "beats": [[{"op": "close", "ent": "c"}]]}
+]
+}

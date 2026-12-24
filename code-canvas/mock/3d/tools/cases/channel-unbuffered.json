@@ -1,0 +1,18 @@
+{
+"title": "没有缓冲的通道",
+"subtitle": "直接从停在入口的发送者手里拿；同一拍里发了就收",
+"intro": "",
+"entities": [
+  {"id": "c", "type": "channel", "title": "c", "x": 240, "y": 20, "w": 420, "h": 70, "cap": 0, "from": "s", "to": "r"},
+  {"id": "s", "type": "thread", "title": "s", "x": 0, "y": 10, "w": 150, "h": 90, "state": "run"},
+  {"id": "r", "type": "thread", "title": "r", "x": 760, "y": 10, "w": 150, "h": 90, "state": "run"}
+],
+"wires": [],
+"items": {"a": {"label": "a", "color": "c1"}, "b": {"label": "b", "color": "c2"}},
+"setup": [{"op": "spawn", "item": "a", "at": ["s"]}, {"op": "spawn", "item": "b", "at": ["s"]}],
+"steps": [
+  {"tick": "1", "text": "步 1", "beats": [[{"op": "send", "ent": "c", "item": "a"}]]},
+  {"tick": "2", "text": "步 2", "beats": [[{"op": "recv", "ent": "c"}]]},
+  {"tick": "3", "text": "步 3", "beats": [[{"op": "send", "ent": "c", "item": "b"}, {"op": "recv", "ent": "c"}]]}
+]
+}

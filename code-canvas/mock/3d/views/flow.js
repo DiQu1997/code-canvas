@@ -1,6 +1,6 @@
 // 循环、流水线、分派和状态机：loop、pipeline、dispatch、statemachine 的 3D 画法。只有画法，没有规矩：状态是构建时算好的。
 // 接口和共用的小工具见 ../scene_views.js 开头和 ../references/scene-player.md。
-import { VIEWS, C, U, em, lerp, pick, text, texts, sync, slide, keyed, retire, slab, put, drop, happened, later, pace, gap, layer } from '../scene_views.js';
+import { VIEWS, C, U, em, lerp, pick, text, texts, sync, slide, keyed, retire, slab, put, drop, happened, as, later, pace, gap, layer } from '../scene_views.js';
 
 const HOT = '#e8590c', LIT = '#ffd8a8', PLAIN = '#f1f3f5', PLATE = '#343a40', WAY = '#868e96'; // 此刻在哪：和栈的“顶”、时间线的“现在”同一个颜色
 const Y = 0.18; // 底板的上表面
@@ -73,7 +73,7 @@ VIEWS.loop = {
   show(V, x, o) {
     const { K, e } = V, S = e.stations.map((s) => s.id), n = S.length, E = happened(V, o, 'skipped', 'newRound', 'arrived', 'left');
     const all = E.reduce((a, q) => a + ({ arrived: 700, newRound: 200 }[q.ev] || 0), 0), p = pace(o, all + 400), pale = lit(keyed(layer(V, 'stops'), 'stop:').filter((g) => !g.userData.leaving), 'pale'); // 现在画着的、这一圈跳过了的
-    const paint = (at, skipped) => sync(layer(V, 'stops'), Object.fromEntries(e.stations.map((s, k) => {
+    const paint = (at, skipped, evs = []) => sync(layer(V, 'stops'), Object.fromEntries(e.stations.map((s, k) => {
       const on = s.id === at, pale = skipped.includes(s.id), h = pale ? 0.1 : 0.24;
       return ['stop:' + s.id, [`${on}${pale}`, () => { // 这一圈被跳过的：矮下去、褪色
         const g = new K.THREE.Group(), [px, pz] = V.at(k);
@@ -82,7 +82,7 @@ VIEWS.loop = {
         g.add(K.at(K.box(V.sw - 0.24, 0.02, 0.46, pale ? '#ece8de' : on ? '#ffc078' : '#e9ecef', 0.2, { edges: false }), 0, h, SPOT));
         Object.assign(g.userData, { on, pale });
         return K.at(g, px, Y + 0.02, pz);
-      }]];
+      }, evs.find((q) => q.stations.includes(s.id))]];
     })), p);
     const say = (big, small = '') => sync(layer(V, 'sign'), { sign: [big + small, () => {
       const g = new K.THREE.Group();
@@ -92,28 +92,29 @@ VIEWS.loop = {
     }] }, p);
     const round = (r, skipped) => say(`第 ${r} 圈`, skipped.length ? `跳过 ${skipped.length} 站` : '');
     const land = () => { paint(x.at, x.skipped); if (x.stopped) say('已退出', `走了 ${x.round} 圈`); else if (x.round) round(x.round, x.skipped); else say('还没开始'); };
-    const ride = (at, r) => slide(V, 'mark', [(r - 1) * n + S.indexOf(at)], p, () => { // 一共走过几站：所以总是顺时针
+    const ride = (at, r, evs) => slide(V, 'mark', [(r - 1) * n + S.indexOf(at)], as(p, evs), () => { // 一共走过几站：所以总是顺时针
       const g = new K.THREE.Group(), w = V.sw - 0.2;
       g.add(K.box(w, 0.13, 0.48, HOT, 0.2), K.at(text(K, V.by, 0.36, { ink: '#ffffff', max: w - 0.6 }), 0.2, 0.142, 0));
       g.add(K.at(K.cyl(0.17, 0.36, HOT, { rTop: 0.09, edges: false }), -w / 2 + 0.24, 0.13, 0), K.at(K.solid(new K.THREE.SphereGeometry(0.14, 20, 14), HOT, { edges: false }), -w / 2 + 0.24, 0.57, 0));
       return g;
     }, (g, [v]) => { const [px, pz] = V.at(v); g.position.set(px, Y + 0.28, pz + SPOT); });
     if (!E.length) { if (x.at !== null) ride(x.at, x.round); return land(); }
-    let t = 0, gone = pale;
+    let t = 0, gone = pale, skips = [], turn = []; // skips、turn：还没演的跳过、新一圈，等棋子动的时候一起演
     E.forEach((q, i) => { // 一件一件演：先跳过的先淡掉，棋子再动，到了站台才亮
       const next = E[i + 1], last = i === E.length - 1, now = t;
       if (q.ev === 'skipped') {
         const list = gone = [...gone, ...q.stations];
-        if (next && next.ev === 'newRound') { later(p, now, () => { paint(null, list); round(next.round - 1, list); }); t += 500; } // continue：这一圈剩下的站先淡掉
+        if (next && next.ev === 'newRound') { later(p, now, () => { paint(null, list, [q]); round(next.round - 1, list); }); t += 500; } else skips.push(q); // continue：这一圈剩下的站先淡掉
       }
-      if (q.ev === 'newRound') { gone = []; if (i && E[i - 1].ev === 'skipped') t += 200; }
+      if (q.ev === 'newRound') { gone = []; turn = [q]; if (i && E[i - 1].ev === 'skipped') t += 200; }
       if (q.ev === 'arrived') {
-        const list = gone;
-        later(p, t, () => { paint(null, list); ride(q.station, q.round); });
+        const list = gone, late = skips, both = [...turn, q]; // 新的一圈就是棋子跨过起点的这一段，和到站是同一段
+        skips = []; turn = [];
+        later(p, t, () => { paint(null, list, late); ride(q.station, q.round, both); });
         t += 700;
         later(p, t - 50, () => { if (last) land(); else { paint(q.station, list); round(q.round, list); } });
       }
-      if (q.ev === 'left') later(p, now, () => { land(); retire(V, 'mark', new Set(), p); });
+      if (q.ev === 'left') later(p, now, () => { land(); retire(V, 'mark', new Set(), as(p, q)); });
     });
   },
   read(V) {
@@ -166,7 +167,7 @@ VIEWS.pipeline = {
     V.mark = x.mark;
     const E = happened(V, o, 'turnedBack', 'advanced').filter((q) => q.item === null), p = pace(o, 700 * E.length), at = (m) => m && `${m.dir}.${m.stage}`;
     if (!E.length) return lanes(V, x.mark, o);
-    E.forEach((q, i) => later(p, 700 * i, () => lanes(V, i === E.length - 1 ? x.mark : q.ev === 'advanced' ? { stage: q.to, dir: q.dir } : { stage: q.stage, dir: q.auto ? 'in' : 'out' }, p, q.ev === 'turnedBack')));
+    E.forEach((q, i) => later(p, 700 * i, () => lanes(V, i === E.length - 1 ? x.mark : q.ev === 'advanced' ? { stage: q.to, dir: q.dir } : { stage: q.stage, dir: q.auto ? 'in' : 'out' }, p, q.ev === 'turnedBack', q)));
   },
   seat(V, slot, i, sizes) {
     const [dir, id] = cut(slot), k = V.e.stages.findIndex((s) => s.id === id);
@@ -192,8 +193,8 @@ function row(w, room) {
   const all = w.reduce((a, b) => a + b, 0), gap = w.length > 1 ? Math.min(0.14, (room - all) / (w.length - 1)) : 0;
   return (i) => w.slice(0, i).reduce((a, b) => a + b + gap, 0) + w[i] / 2 - (all + gap * (w.length - 1)) / 2;
 }
-// 占着的那几道亮起来，无名标记站到 m；turn：它在这里掉头
-function lanes(V, m, o, turn) {
+// 占着的那几道亮起来，无名标记站到 m；turn：它在这里掉头；ev：这一下是哪条事件
+function lanes(V, m, o, turn, ev) {
   const { K, e } = V, on = new Set([...Object.keys(o.slots).filter((s) => o.slots[s].length), ...(m ? [`${m.dir}.${m.stage}`] : [])]);
   sync(V, Object.fromEntries(e.stages.flatMap((s, i) => (e.onion && i < e.stages.length - 1 ? ['in', 'out'] : ['in']).map((d) => {
     const slot = d + '.' + s.id, lit = on.has(slot), [z, dp] = V.lane(i, d);
@@ -206,14 +207,14 @@ function lanes(V, m, o, turn) {
   }))), o);
   if (!m) return retire(V, 'mark', new Set(), o);
   const slot = `${m.dir}.${m.stage}`, k = e.stages.findIndex((s) => s.id === m.stage), sizes = o.slots[slot] || [];
-  const g = slide(V, 'mark', [V.x(k) + beside(sizes, true, V.pw)(sizes.length), V.lane(k, m.dir)[0] + 0.1], o, () => {
+  const g = slide(V, 'mark', [V.x(k) + beside(sizes, true, V.pw)(sizes.length), V.lane(k, m.dir)[0] + 0.1], turn ? o : as(o, ev), () => {
     const obj = new K.THREE.Group(), turn = new K.THREE.Group(); // 圆台上一个箭头，转向时只转箭头
     turn.add(K.at(tip(K, '#ffffff', 1, 0, 0.17), 0.18, 0, 0));
     obj.add(K.cyl(DISC / 2, 0.3, HOT, { rTop: DISC / 2 - 0.04 }), K.at(turn, 0, 0.34, 0));
     return obj;
   }, (obj, [x, z]) => obj.position.set(x, Y + 0.18, z));
   const arrow = g.children[1].rotation, was = arrow.y, to = turn || m.dir === 'out' ? Math.PI : 0;
-  if (turn) o.play(450, (k) => { arrow.y = lerp(was, to, k); }); else arrow.y = to;
+  if (turn) o.play(450, (k) => { arrow.y = lerp(was, to, k); }, 0, ev); else arrow.y = to;
 }
 
 // ───────────── dispatch：靠后一张分派台，几条滑道往前扇开，各通到一个支路的平台 ─────────────
@@ -264,7 +265,7 @@ VIEWS.dispatch = {
     for (const q of E) counts[q.branch]--;
     E.forEach((q, i) => {
       const before = { ...counts }, after = { ...counts, [q.branch]: ++counts[q.branch] }, next = E[i + 1] ? at(E[i + 1].branch) : x.next;
-      later(o, step * i, () => { say({ key: q.key, hash: o.beat[q.op].hash, branch: q.branch }, next); paint(null, before); bead(V, o, V.slope(at(q.branch), 0.25), 0.9 * step); });
+      later(o, step * i, () => { say({ key: q.key, hash: o.beat[q.op].hash, branch: q.branch }, next); paint(null, before); bead(V, as(o, q), V.slope(at(q.branch), 0.25), 0.9 * step); });
       later(o, step * (i + 0.9), () => { paint(q.branch, after); turnTo(next); });
     });
   },
@@ -356,7 +357,7 @@ VIEWS.statemachine = {
     const E = happened(V, o, 'transitioned'), p = pace(o, 850 * E.length);
     if (!E.length) return paint(x.cur, x.last, o);
     E.forEach((q, i) => { // 走了几条弧就走几次：弧先亮，亮点走过去，状态才变
-      later(p, 850 * i, () => { paint(q.from, q, p); bead(V, p, V.curves[G.T.findIndex((a) => took(a.t, q))], 750); });
+      later(p, 850 * i, () => { paint(q.from, q, p); bead(V, as(p, q), V.curves[G.T.findIndex((a) => took(a.t, q))], 750); });
       later(p, 850 * i + 750, () => paint(q.to, q, p));
     });
   },

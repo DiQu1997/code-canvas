@@ -36,13 +36,23 @@ const axes = (az = view.az, el = view.el) => ({
 // ───────────── 动画：cancel() 之后没放完的全部作废，不再碰画面 ─────────────
 let tweens = [], idle = [];
 let dirty = true;
-function play(ms, fn, delay = 0) { tweens.push({ t0: performance.now() + delay, ms, fn }); }
+// ev：这段动画在演哪条事件（o.events 里的那个对象，或几个的数组）。真的跑起来了才记进 told，走查拿它去对事件清单
+let told = []; // 最近放的这一步里，每一拍一份：[{ i 第几条事件（-1 = 不是这一拍的）, ev 名字, at 离这一拍开始多少毫秒 }]
+let cue = { events: [], t: 0 }; // 正在放的这一拍：它的事件、从什么时候开始
+let clock = 0; // 记录用的时刻。一口气排下的几段（一次 render、一帧）用同一个，延迟一样就记成同时开始，不受先造谁、造了多久影响
+function play(ms, fn, delay = 0, ev) { tweens.push({ t0: performance.now() + delay, ms, fn, ev: [ev || []].flat(), due: clock + delay }); }
+function tell(t) {
+  for (const q of t.ev) told[told.length - 1].push({ i: cue.events.indexOf(q), ev: q.ev, at: Math.round(t.due - cue.t) });
+  t.ev = [];
+}
 const settled = () => (tweens.length ? new Promise((res) => idle.push(res)) : Promise.resolve());
 const release = () => { const w = idle; idle = []; w.forEach((f) => f()); };
 function cancel() { tweens = []; release(); }
 function runTweens(now) {
+  clock = performance.now();
   for (const t of [...tweens]) {
     if (now < t.t0) continue;
+    tell(t);
     const k = Math.min(1, (now - t.t0) / t.ms);
     try { t.fn(k < 0.5 ? 2 * k * k : 1 - 2 * (1 - k) * (1 - k)); } catch (e) { errors.push(String(e && e.message || e)); tweens.splice(tweens.indexOf(t), 1); continue; } // 一段动画出错：记下来、丢掉它，别让整页定住（不然这一步永远"没放完"）
     if (k >= 1) tweens.splice(tweens.indexOf(t), 1);
@@ -150,9 +160,9 @@ function showItems(st, o) {
       g.userData.ent = ent;
       if (g.userData.front) g.userData.front.visible = ENT[ent].type === 'stack' && i < ids.length - 1;
       if (!o.play) return;
-      const route = plan.get(id), delay = route ? route.turn * wait : 0;
-      if (!old && route && route.pts && route.pts.length) { g.position.copy(route.pts[0]); g.visible = false; play(250, (k) => { g.visible = true; g.userData.fade = k; }, delay); }
-      else if (!old) { g.visible = false; play(450, (k) => { g.visible = true; g.userData.fade = Math.min(1, 2 * k); g.position.y = to.y + 1.2 * (1 - k); g.scale.setScalar(0.6 + 0.4 * k); }, delay); return; }
+      const route = plan.get(id), delay = route ? route.turn * wait : 0, evs = o.events.filter((q) => q.item === id && q.ent && ['channel', 'pipeline'].includes(ENT[q.ent].type)); // 通道和流水线的事件，演的就是 Item 自己怎么走
+      if (!old && route && route.pts && route.pts.length) { g.position.copy(route.pts[0]); g.visible = false; play(250, (k) => { g.visible = true; g.userData.fade = k; }, delay, evs); }
+      else if (!old) { g.visible = false; play(450, (k) => { g.visible = true; g.userData.fade = Math.min(1, 2 * k); g.position.y = to.y + 1.2 * (1 - k); g.scale.setScalar(0.6 + 0.4 * k); }, delay, evs); return; }
       const from = g.position.clone(), far = from.distanceTo(to);
       if (far < 0.01) { if (old !== g) play(450, (k) => { g.position.y = to.y + 0.4 * Math.sin(Math.PI * k); }); return; }
       g.userData.moving = true;
@@ -160,7 +170,7 @@ function showItems(st, o) {
       if (route && route.pts) {
         const path = new THREE.CurvePath(), stops = [from, ...route.pts, to];
         stops.slice(1).forEach((p, i) => { if (p.distanceTo(stops[i]) > 1e-3) path.add(new THREE.LineCurve3(stops[i], p)); });
-        play(Math.min(1800, 500 + 110 * path.getLength()), (k) => { g.position.copy(path.getPointAt(k)); end(k); }, delay);
+        play(Math.min(1800, 500 + 110 * path.getLength()), (k) => { g.position.copy(path.getPointAt(k)); end(k); }, delay, evs);
       } else if (w) { // 沿着连线走：先到线头，走完，再落座
         const at = (t) => w.curve.getPointAt(hop.rev ? 1 - t : t), a = at(0), b = at(1), high = Math.max(from.y, to.y) + 0.7;
         play(1150, (k) => {
@@ -169,7 +179,7 @@ function showItems(st, o) {
           g.position.y = k < 0.2 ? from.y + (high - from.y) * k * 5 : k > 0.8 ? high + (to.y - high) * (k - 0.8) * 5 : high;
           end(k);
         });
-      } else play(Math.min(1000, 450 + far * 60), (k) => { g.position.lerpVectors(from, to, k); g.position.y += Math.min(2, 0.3 + far * 0.15) * Math.sin(Math.PI * k); end(k); }, delay);
+      } else play(Math.min(1000, 450 + far * 60), (k) => { g.position.lerpVectors(from, to, k); g.position.y += Math.min(2, 0.3 + far * 0.15) * Math.sin(Math.PI * k); end(k); }, delay, evs);
     });
   }
   for (const id in have) if (!seen.has(id)) { const g = have[id]; g.userData.leaving = true; SV.leave(K, g, o.play); }
@@ -241,11 +251,11 @@ function effects(beat, events) {
     fxG.add(m);
     play(800, (k) => { m.userData.fade = 1 - k; if (k === 1) SV.drop(K, m); }, delay);
   };
-  const ring = (id, c, delay = 0) => { // 整个实体的一圈亮边
+  const ring = (id, c, delay = 0, ev) => { // 整个实体的一圈亮边
     const v = V[id], g = K.at(new THREE.Group(), v.group.position.x, 0.1, v.group.position.z), w = v.W + 0.5, d = v.D + 0.5;
     for (const s of [-1, 1]) g.add(K.at(K.box(w, 0.25, 0.14, c, 0.05, { edges: false }), 0, 0, s * d / 2), K.at(K.box(0.14, 0.25, d, c, 0.05, { edges: false }), s * w / 2, 0, 0));
     g.userData.fade = 0; fxG.add(g);
-    play(1000, (k) => { g.scale.setScalar(1 + 0.06 * k); g.userData.fade = 1 - k * k; if (k === 1) SV.drop(K, g); }, delay);
+    play(1000, (k) => { g.scale.setScalar(1 + 0.06 * k); g.userData.fade = 1 - k * k; if (k === 1) SV.drop(K, g); }, delay, ev);
   };
   const bead = (c) => { const m = K.solid(new THREE.SphereGeometry(0.2, 20, 14), c, { edges: false, glow: 0.5 }); m.userData.fade = 0; fxG.add(m); return m; };
   for (const o of beat) {
@@ -276,7 +286,7 @@ function effects(beat, events) {
       play(1000, (k) => { m.position.set(v.group.position.x + (k - 0.5) * (v.W - 0.35), 0.4, v.group.position.z); if (k === 1) SV.drop(K, m); });
     }
   }
-  for (const id in V) { const all = events.filter((q) => q.ev === 'cas' && q.ent === id); all.forEach((q, i) => ring(id, q.ok ? SV.C.c6 : SV.C.c5, i * SV.gap(all.length))); }
+  for (const id in V) { const all = events.filter((q) => q.ev === 'cas' && q.ent === id); all.forEach((q, i) => ring(id, q.ok ? SV.C.c6 : SV.C.c5, i * SV.gap(all.length), q)); }
 }
 
 // 跨实体的东西画在 overG 上；itemAt：一个 Item 现在在哪（还没出现就是 null）
@@ -284,7 +294,8 @@ const OVER = { K, V, S, ENT, group: overG, play, toWorld, itemAt: (id) => { cons
 const slotsOf = (st, id) => Object.fromEntries(Object.entries(st.loc).filter(([k]) => k.split('/')[0] === id).map(([k, ids]) => [k.split('/')[1], ids.map((i) => ({ id: i, ...SV.itemSize(itemDef(st, i)) }))]));
 function render(k, beat) { // beat 有值：从现在的画面过渡到 states[k]；没有：瞬间摆成 states[k]
   const st = states[k], o = { play: beat && play, beat: beat || [], events: beat ? events[k] : [] };
-  if (!beat) { cancel(); for (const g of [itemG, ptrG, fxG, overG]) SV.clear(K, g); }
+  if (beat) { clock = performance.now(); cue = { events: o.events, t: clock }; told.push([]); }
+  else { told = []; cancel(); for (const g of [itemG, ptrG, fxG, overG]) SV.clear(K, g); }
   for (const e of S.entities) { const slots = slotsOf(st, e.id); SV.show(V[e.id], st.ent[e.id], { ...o, slots, ids: Object.values(slots).flat().map((q) => q.id) }); }
   showItems(st, o); showWires(st, o); showPtrs(st, o);
   for (const ov of SV.OVERLAYS) ov.show(OVER, st, o);
@@ -398,6 +409,7 @@ async function go(i) { // 下一步：一拍一拍放过去；别的步：直接
   if (playing) render(after(cur)); // 上一步还没放完：先一下子摆到它的结尾
   const my = ++turn;
   playing = true;
+  told = [];
   enter(i, true);
   for (const [b, beat] of (S.steps[i].beats || []).entries()) {
     render(after(i - 1) + b + 1, beat);
@@ -442,4 +454,4 @@ function snapshot() {
 }
 
 jump(-1);
-window.__scene3d = { steps: S.steps.length, go, jump, at: () => cur, snapshot, errors, ready: true };
+window.__scene3d = { steps: S.steps.length, go, jump, at: () => cur, snapshot, told: () => told, quiet: SV.QUIET, errors, ready: true };

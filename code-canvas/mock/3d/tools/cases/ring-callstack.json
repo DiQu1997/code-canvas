@@ -1,0 +1,24 @@
+{
+"title": "环形缓冲、一致性哈希的环、调用栈",
+"subtitle": "写满后覆盖、一拍里又写又读；顺时针找节点；一拍里调用又返回、出错弹掉几帧",
+"intro": "",
+"entities": [
+  {"id": "R", "type": "ring", "title": "R", "x": 0, "y": 0, "w": 360, "h": 360, "slots": 4, "full": "overwrite"},
+  {"id": "N", "type": "ring", "title": "N", "x": 400, "y": 0, "w": 400, "h": 400, "slots": 8},
+  {"id": "C", "type": "callstack", "title": "C", "x": 840, "y": 0, "w": 360, "h": 330, "frames": [{"id": "main", "fn": "main"}]}
+],
+"wires": [],
+"items": {},
+"setup": [],
+"steps": [
+  {"tick": "1", "text": "步 1", "beats": [[{"op": "enq", "ent": "R", "v": "x"}, {"op": "enq", "ent": "R", "v": "y"}, {"op": "enq", "ent": "R", "v": "z"}, {"op": "enq", "ent": "R", "v": "u"}]]},
+  {"tick": "2", "text": "步 2", "beats": [[{"op": "enq", "ent": "R", "v": "w"}, {"op": "deq", "ent": "R"}]]},
+  {"tick": "3", "text": "步 3", "beats": [[{"op": "place", "ent": "N", "id": "p", "at": 1, "label": "p", "kind": "node"}, {"op": "place", "ent": "N", "id": "q", "at": 5, "label": "q", "kind": "node"}]]},
+  {"tick": "4", "text": "步 4", "beats": [[{"op": "find", "ent": "N", "from": 6}]]},
+  {"tick": "5", "text": "步 5", "beats": [[{"op": "find", "ent": "N", "from": 6}]]},
+  {"tick": "6", "text": "步 6", "beats": [[{"op": "find", "ent": "N", "from": 2}, {"op": "find", "ent": "N", "from": 0}]]},
+  {"tick": "7", "text": "步 7", "beats": [[{"op": "call", "ent": "C", "id": "f", "fn": "f()"}, {"op": "return", "ent": "C", "v": 1}]]},
+  {"tick": "8", "text": "步 8", "beats": [[{"op": "call", "ent": "C", "id": "g", "fn": "g()"}], [{"op": "call", "ent": "C", "id": "h", "fn": "h()"}]]},
+  {"tick": "9", "text": "步 9", "beats": [[{"op": "throw", "ent": "C", "v": "Err", "catch": "main"}]]}
+]
+}

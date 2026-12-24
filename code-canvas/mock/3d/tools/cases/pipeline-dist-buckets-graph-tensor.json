@@ -1,0 +1,32 @@
+{
+"title": "流水线、分布、分档、图、张量",
+"subtitle": "一拍走几段、折返；按 u 抽和取最大；落不进和补太多；走、排序、找环；切开再拼起来",
+"intro": "",
+"entities": [
+  {"id": "P", "type": "pipeline", "title": "P", "x": 0, "y": 0, "w": 700, "h": 250, "onion": true, "stages": [{"id": "s1", "label": "s1"}, {"id": "s2", "label": "s2"}, {"id": "s3", "label": "s3"}]},
+  {"id": "S", "type": "dist", "title": "S", "x": 0, "y": 300, "w": 360, "h": 300, "items": [{"id": "a", "label": "a", "v": 3}, {"id": "b", "label": "b", "v": 2}, {"id": "c", "label": "c", "v": 1}]},
+  {"id": "K", "type": "buckets", "title": "K", "x": 400, "y": 300, "w": 420, "h": 300, "marks": [4, 8, 16], "mode": "up", "maxRatio": 2},
+  {"id": "G", "type": "graph", "title": "G", "x": 860, "y": 0, "w": 420, "h": 260, "cyclic": true, "nodes": [{"id": "a", "label": "a"}, {"id": "b", "label": "b"}, {"id": "c", "label": "c"}], "edges": [["a", "b"], ["b", "c"]]},
+  {"id": "ext", "type": "external", "title": "ext", "x": 740, "y": 0, "w": 100, "h": 100},
+  {"id": "A", "type": "tensor", "title": "A", "x": 860, "y": 300, "w": 200, "h": 170, "shape": [2, 2], "values": [[1, 2], [3, 4]]},
+  {"id": "Q", "type": "tensor", "title": "Q", "x": 1100, "y": 300, "w": 160, "h": 170, "shape": [2, 1]},
+  {"id": "U", "type": "tensor", "title": "U", "x": 1300, "y": 300, "w": 160, "h": 170, "shape": [2, 1]},
+  {"id": "W", "type": "tensor", "title": "W", "x": 1100, "y": 500, "w": 200, "h": 170, "shape": [2, 2]}
+],
+"wires": [],
+"items": {"r": {"label": "r", "color": "c1"}},
+"setup": [{"op": "spawn", "item": "r", "at": ["ext"]}],
+"steps": [
+  {"tick": "1", "text": "步 1", "beats": [[{"op": "advance", "ent": "P"}, {"op": "advance", "ent": "P"}, {"op": "advance", "ent": "P"}]]},
+  {"tick": "2", "text": "步 2", "beats": [[{"op": "advance", "ent": "P"}, {"op": "advance", "ent": "P"}]]},
+  {"tick": "3", "text": "步 3", "beats": [[{"op": "advance", "ent": "P", "item": "r"}, {"op": "advance", "ent": "P", "item": "r"}, {"op": "turn", "ent": "P", "item": "r"}]]},
+  {"tick": "4", "text": "步 4", "beats": [[{"op": "softmax", "ent": "S"}, {"op": "pick", "ent": "S", "u": 0.9}]]},
+  {"tick": "5", "text": "步 5", "beats": [[{"op": "pick", "ent": "S", "u": 0.2}, {"op": "pick", "ent": "S", "how": "max"}]]},
+  {"tick": "6", "text": "步 6", "beats": [[{"op": "land", "ent": "K", "id": "l1", "v": 3}, {"op": "land", "ent": "K", "id": "l2", "v": 1}, {"op": "land", "ent": "K", "id": "l3", "v": 20}]]},
+  {"tick": "7", "text": "步 7", "beats": [[{"op": "visit", "ent": "G", "id": "a"}, {"op": "visit", "ent": "G", "id": "b"}]]},
+  {"tick": "8", "text": "步 8", "beats": [[{"op": "sort", "ent": "G"}]]},
+  {"tick": "9", "text": "步 9", "beats": [[{"op": "edge", "ent": "G", "from": "c", "to": "a"}, {"op": "find", "ent": "G", "cycle": true}]]},
+  {"tick": "10", "text": "步 10", "beats": [[{"op": "split", "ent": "A", "dim": 1, "into": ["Q", "U"]}]]},
+  {"tick": "11", "text": "步 11", "beats": [[{"op": "concat", "ent": "W", "dim": 1, "from": ["U", "Q"]}]]}
+]
+}

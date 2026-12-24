@@ -1,0 +1,16 @@
+{
+"title": "堆：一拍里两次操作",
+"subtitle": "一拍里弹两次、压两次、改键接着删除：每一次交换都要按先后演",
+"intro": "",
+"entities": [
+  {"id": "H", "type": "heap", "title": "H", "x": 0, "y": 0, "w": 460, "h": 320, "kind": "min", "items": [{"id": "a", "key": 1, "label": "a"}, {"id": "b", "key": 2, "label": "b"}, {"id": "c", "key": 5, "label": "c"}, {"id": "d", "key": 3, "label": "d"}, {"id": "e", "key": 4, "label": "e"}, {"id": "f", "key": 6, "label": "f"}, {"id": "g", "key": 7, "label": "g"}]}
+],
+"wires": [],
+"items": {},
+"setup": [],
+"steps": [
+  {"tick": "1", "text": "步 1", "beats": [[{"op": "pop", "ent": "H"}, {"op": "pop", "ent": "H"}]]},
+  {"tick": "2", "text": "步 2", "beats": [[{"op": "push", "ent": "H", "id": "h", "key": 0, "label": "h"}, {"op": "push", "ent": "H", "id": "i", "key": 1, "label": "i"}]]},
+  {"tick": "3", "text": "步 3", "beats": [[{"op": "rekey", "ent": "H", "id": "i", "key": 9}, {"op": "remove", "ent": "H", "id": "h"}]]}
+]
+}

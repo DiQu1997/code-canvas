@@ -1,0 +1,22 @@
+{
+"title": "读写锁：交接给一个、一次放进几个",
+"subtitle": "写的放锁，两个读的一起进；读的走一个还不交接；一拍里拿锁、放锁、再放锁",
+"intro": "",
+"entities": [
+  {"id": "L", "type": "lock", "title": "L", "x": 200, "y": 0, "w": 320, "h": 190, "kind": "rw"},
+  {"id": "w1", "type": "thread", "title": "w1", "x": 0, "y": 0, "w": 150, "h": 90, "state": "run"},
+  {"id": "r1", "type": "thread", "title": "r1", "x": 0, "y": 110, "w": 150, "h": 90, "state": "run"},
+  {"id": "r2", "type": "thread", "title": "r2", "x": 0, "y": 220, "w": 150, "h": 90, "state": "run"},
+  {"id": "w2", "type": "thread", "title": "w2", "x": 560, "y": 0, "w": 150, "h": 90, "state": "run"}
+],
+"wires": [],
+"items": {},
+"setup": [],
+"steps": [
+  {"tick": "1", "text": "步 1", "beats": [[{"op": "acquire", "ent": "L", "who": "w1", "mode": "w"}], [{"op": "acquire", "ent": "L", "who": "r1", "mode": "r"}], [{"op": "acquire", "ent": "L", "who": "r2", "mode": "r"}], [{"op": "acquire", "ent": "L", "who": "w2", "mode": "w"}]]},
+  {"tick": "2", "text": "步 2", "beats": [[{"op": "release", "ent": "L", "who": "w1"}]]},
+  {"tick": "3", "text": "步 3", "beats": [[{"op": "release", "ent": "L", "who": "r1"}]]},
+  {"tick": "4", "text": "步 4", "beats": [[{"op": "release", "ent": "L", "who": "r2"}]]},
+  {"tick": "5", "text": "步 5", "beats": [[{"op": "acquire", "ent": "L", "who": "r1", "mode": "r"}, {"op": "release", "ent": "L", "who": "w2"}, {"op": "release", "ent": "L", "who": "r1"}]]}
+]
+}

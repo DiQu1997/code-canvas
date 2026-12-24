@@ -1,0 +1,26 @@
+{
+"title": "链表、哈希表、跳表",
+"subtitle": "一拍里挪到头两次、插入又摘掉；探测、换值、同一个键找两次、扩容；一拍里找两次",
+"intro": "",
+"entities": [
+  {"id": "L", "type": "list", "title": "L", "x": 0, "y": 0, "w": 460, "h": 200, "nodes": [{"id": "a", "label": "a"}, {"id": "b", "label": "b"}, {"id": "c", "label": "c"}]},
+  {"id": "T", "type": "hashtable", "title": "T", "x": 0, "y": 240, "w": 460, "h": 330, "buckets": 5, "scheme": "probe", "entries": []},
+  {"id": "K", "type": "skiplist", "title": "K", "x": 520, "y": 0, "w": 460, "h": 300, "levels": 2, "nodes": [{"id": "a", "key": 1, "h": 1}, {"id": "b", "key": 3, "h": 2}, {"id": "c", "key": 5, "h": 1}]}
+],
+"wires": [],
+"items": {},
+"setup": [],
+"steps": [
+  {"tick": "1", "text": "步 1", "beats": [[{"op": "tofront", "ent": "L", "id": "c"}, {"op": "tofront", "ent": "L", "id": "b"}]]},
+  {"tick": "2", "text": "步 2", "beats": [[{"op": "insert", "ent": "L", "id": "z", "label": "z", "at": "head"}, {"op": "remove", "ent": "L", "id": "a"}]]},
+  {"tick": "3", "text": "步 3", "beats": [[{"op": "tofront", "ent": "L", "id": "z"}]]},
+  {"tick": "4", "text": "步 4", "beats": [[{"op": "insert", "ent": "T", "key": "k1", "value": "1", "hash": 1}, {"op": "insert", "ent": "T", "key": "k2", "value": "1", "hash": 6}, {"op": "insert", "ent": "T", "key": "k3", "value": "1", "hash": 1}]]},
+  {"tick": "5", "text": "步 5", "beats": [[{"op": "insert", "ent": "T", "key": "k2", "value": "2", "hash": 6}]]},
+  {"tick": "6", "text": "步 6", "beats": [[{"op": "find", "ent": "T", "key": "k3", "hash": 1}]]},
+  {"tick": "7", "text": "步 7", "beats": [[{"op": "find", "ent": "T", "key": "k3", "hash": 1}]]},
+  {"tick": "8", "text": "步 8", "beats": [[{"op": "rehash", "ent": "T", "buckets": 8}]]},
+  {"tick": "9", "text": "步 9", "beats": [[{"op": "find", "ent": "K", "key": 5, "expect": true}]]},
+  {"tick": "10", "text": "步 10", "beats": [[{"op": "find", "ent": "K", "key": 5, "expect": true}]]},
+  {"tick": "11", "text": "步 11", "beats": [[{"op": "find", "ent": "K", "key": 0, "expect": false}, {"op": "find", "ent": "K", "key": 3, "expect": true}]]}
+]
+}

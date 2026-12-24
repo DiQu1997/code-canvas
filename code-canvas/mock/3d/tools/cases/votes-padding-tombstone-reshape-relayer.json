@@ -1,0 +1,27 @@
+{
+"title": "投票、日志填充、墓碑、换形状、图换层",
+"subtitle": "示范页和别的用例里碰不到的五种事件：来一票、块尾放不下就填掉、探测法删除留下墓碑、reshape、加一条边让节点换层",
+"intro": "",
+"entities": [
+  {"id": "g", "type": "gate", "title": "g", "x": 0, "y": 0, "w": 360, "h": 200, "votes": {"of": 3, "need": 2}},
+  {"id": "a", "type": "thread", "title": "a", "x": 0, "y": 230, "w": 150, "h": 90, "state": "run"},
+  {"id": "b", "type": "thread", "title": "b", "x": 0, "y": 340, "w": 150, "h": 90, "state": "run"},
+  {"id": "c", "type": "thread", "title": "c", "x": 0, "y": 450, "w": 150, "h": 90, "state": "run"},
+  {"id": "G", "type": "log", "title": "G", "x": 400, "y": 0, "w": 560, "h": 220, "range": [0, 30], "blockSize": 10, "onFull": "pad"},
+  {"id": "T", "type": "hashtable", "title": "T", "x": 400, "y": 260, "w": 460, "h": 330, "buckets": 5, "scheme": "probe", "entries": []},
+  {"id": "A", "type": "tensor", "title": "A", "x": 1000, "y": 0, "w": 300, "h": 220, "shape": [2, 2], "values": [[1, 2], [3, 4]]},
+  {"id": "D", "type": "graph", "title": "D", "x": 1000, "y": 260, "w": 420, "h": 260, "nodes": [{"id": "c", "label": "c"}, {"id": "a", "label": "a"}, {"id": "b", "label": "b"}], "edges": [["a", "b"]]}
+],
+"wires": [],
+"items": {},
+"setup": [],
+"steps": [
+  {"tick": "1", "text": "步 1", "beats": [[{"op": "vote", "ent": "g", "who": "a", "yes": true}, {"op": "vote", "ent": "g", "who": "b", "yes": false}], [{"op": "vote", "ent": "g", "who": "c", "yes": true}]]},
+  {"tick": "2", "text": "步 2", "beats": [[{"op": "append", "ent": "G", "id": "r1", "size": 7, "label": "r1"}], [{"op": "append", "ent": "G", "id": "r2", "size": 5, "label": "r2"}]]},
+  {"tick": "3", "text": "步 3", "beats": [[{"op": "truncate", "ent": "G", "to": 10}]]},
+  {"tick": "4", "text": "步 4", "beats": [[{"op": "insert", "ent": "T", "key": "k1", "value": "1", "hash": 1}, {"op": "insert", "ent": "T", "key": "k2", "value": "2", "hash": 6}], [{"op": "remove", "ent": "T", "key": "k1"}]]},
+  {"tick": "5", "text": "步 5", "beats": [[{"op": "find", "ent": "T", "key": "k2", "hash": 6}]]},
+  {"tick": "6", "text": "步 6", "beats": [[{"op": "reshape", "ent": "A", "shape": [4]}]]},
+  {"tick": "7", "text": "步 7", "beats": [[{"op": "sort", "ent": "D"}], [{"op": "edge", "ent": "D", "from": "b", "to": "c"}]]}
+]
+}

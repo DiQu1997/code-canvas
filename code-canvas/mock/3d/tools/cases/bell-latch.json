@@ -1,0 +1,27 @@
+{
+"title": "铃和门闩",
+"subtitle": "铃已经响着时来等（不停）；没人等时摇铃；一拍里摇两次；门闩数到 0 打开",
+"intro": "",
+"entities": [
+  {"id": "B", "type": "bell", "title": "B", "x": 200, "y": 0, "w": 300, "h": 180, "kind": "event"},
+  {"id": "C", "type": "bell", "title": "C", "x": 200, "y": 220, "w": 300, "h": 180},
+  {"id": "D", "type": "bell", "title": "D", "x": 540, "y": 0, "w": 300, "h": 180, "kind": "latch", "count": 2},
+  {"id": "t1", "type": "thread", "title": "t1", "x": 0, "y": 0, "w": 150, "h": 90, "state": "run"},
+  {"id": "t2", "type": "thread", "title": "t2", "x": 0, "y": 110, "w": 150, "h": 90, "state": "idle"},
+  {"id": "t3", "type": "thread", "title": "t3", "x": 0, "y": 220, "w": 150, "h": 90, "state": "run"}
+],
+"wires": [],
+"items": {},
+"setup": [],
+"steps": [
+  {"tick": "1", "text": "步 1", "beats": [[{"op": "ring", "ent": "B"}]]},
+  {"tick": "2", "text": "步 2", "beats": [[{"op": "wait", "ent": "B", "who": "t1"}]]},
+  {"tick": "3", "text": "步 3", "beats": [[{"op": "wait", "ent": "B", "who": "t1"}, {"op": "wait", "ent": "B", "who": "t2"}]]},
+  {"tick": "4", "text": "步 4", "beats": [[{"op": "ring", "ent": "C"}]]},
+  {"tick": "5", "text": "步 5", "beats": [[{"op": "wait", "ent": "C", "who": "t1"}, {"op": "wait", "ent": "C", "who": "t2"}, {"op": "wait", "ent": "C", "who": "t3"}]]},
+  {"tick": "6", "text": "步 6", "beats": [[{"op": "ring", "ent": "C"}, {"op": "ring", "ent": "C"}]]},
+  {"tick": "7", "text": "步 7", "beats": [[{"op": "ring", "ent": "C"}]]},
+  {"tick": "8", "text": "步 8", "beats": [[{"op": "wait", "ent": "D", "who": "t1"}, {"op": "ring", "ent": "D"}]]},
+  {"tick": "9", "text": "步 9", "beats": [[{"op": "ring", "ent": "D"}, {"op": "wait", "ent": "D", "who": "t2"}]]}
+]
+}
