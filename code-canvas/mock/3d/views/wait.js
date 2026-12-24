@@ -374,11 +374,21 @@ OVERLAYS.push({
       if (o.play) o.play(1200, draw);
     }
     // Future 这一拍的事，一件接一件：有了结果，结果沿等待线传给等的人；挂着的回调成功了亮着飞起来，失败了变灰掉下去
-    const E = o.events.filter((q) => ['settled', 'called', 'dropped', 'awaited'].includes(q.ev) && (q.ev !== 'awaited' || q.ready)), turns = [...new Set(E.map((q) => q.op))], p = pace(o, 600 * turns.length + 900);
+    // 刚来等、同一拍就有了结果的：等待线先挂上，轮到出结果时再撤
+    const brief = (q) => q.ev === 'awaited' && !q.ready && !want[`await:${q.item}<${q.who}`];
+    const E = o.events.filter((q) => ['settled', 'called', 'dropped', 'awaited'].includes(q.ev) && (q.ev !== 'awaited' || q.ready || brief(q))), turns = [...new Set(E.map((q) => q.op))], p = pace(o, 600 * turns.length + 900);
     for (const q of E) {
       const r = rect(X, st, q.item), home = [homeOf(X, st, q.item)], t = 600 * turns.indexOf(q.op);
       if (!r) continue;
       const ok = q.ev === 'settled' ? q.ok : st.item[q.item].fut.s === 'ok', fx = (g) => { g.visible = false; g.userData.set = 'fx:wait'; g.userData.ends = home; G.add(g); return g; };
+      if (brief(q)) {
+        const c = awaitCurve(X, st, q.who, q.item), g = fx(new T.Group()), end = 600 * turns.indexOf(E.find((v) => v.ev === 'settled' && v.item === q.item && v.op > q.op).op);
+        g.userData.ends = [homeOf(X, st, q.who), ...home];
+        if (c) line(X, g, c, C.c5, 0.045, 0.2, 0.14, 0.13);
+        p.play(360, (k) => { g.visible = true; g.userData.fade = k; }, t, q);
+        p.play(320, (k) => { g.userData.fade = 1 - k; if (k === 1) drop(K, g); }, end);
+        continue;
+      }
       if (q.ev === 'settled') ripple(K, G, [r.x, r.y + 0.1, r.z], ok ? C.c6 : C.c5, as(p, q).play, t).userData.ends = home;
       for (const who of q.ev === 'settled' ? q.woken : q.ev === 'awaited' ? [q.who] : []) {
         const c = awaitCurve(X, st, who, q.item);

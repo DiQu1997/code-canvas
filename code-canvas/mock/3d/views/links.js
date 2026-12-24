@@ -83,7 +83,7 @@ VIEWS.list = {
     V.per = Math.max(1, Math.floor((V.W - 0.7 + GAP) / (V.nw + GAP)));
   },
   show(V, x, o) {
-    const { K, e } = V, w = V.nw, data = Object.fromEntries(x.nodes.map((n) => [n.id, n])), last = x.nodes.map((n) => n.id);
+    const { K, e } = V, w = V.nw, E = happened(V, o, 'linked', 'unlinked', 'movedFront'), data = Object.fromEntries([...E.filter((q) => q.ev === 'linked').map((q) => [q.id, o.beat[q.op]]), ...x.nodes.map((n) => [n.id, n])]), last = x.nodes.map((n) => n.id);
     const at = (ids) => Object.fromEntries(ids.map((id, i) => [id, { x: -V.W / 2 + 0.35 + w / 2 + (i % V.per) * (w + GAP), z: -V.D / 2 + top(e) + 0.1 + ND / 2 + Math.floor(i / V.per) * 1.85 }]));
     const draw = (ids, o, ev) => { // 按这个先后摆一遍；ev：是因为什么
       const P = at(ids);
@@ -110,7 +110,7 @@ VIEWS.list = {
       empty(V, !ids.length, o);
     };
     // 一拍里改了几次就摆几次：从最后的先后一件件倒推回去，再顺着放
-    const E = happened(V, o, 'linked', 'unlinked', 'movedFront'), orders = [last], has = new Set([...last, ...live(V, 'n:').map(name)]);
+    const orders = [last];
     for (const q of E.slice(1).reverse()) {
       const L = orders[0].filter((id) => id !== q.id);
       if (q.ev === 'unlinked') L.splice(q.prev === null ? 0 : L.indexOf(q.prev) + 1, 0, q.id);
@@ -119,7 +119,7 @@ VIEWS.list = {
     }
     const p = pace(o, 750 * orders.length);
     V.at = at(last);
-    orders.forEach((ids, i) => later(p, 750 * i, () => draw(ids.filter((id) => has.has(id)), p, E[i])));
+    orders.forEach((ids, i) => later(p, 750 * i, () => draw(ids, p, E[i])));
   },
   read(V) {
     const G = live(V, 'n:').sort((a, b) => (Math.abs(a.position.z - b.position.z) > 0.5 ? a.position.z - b.position.z : a.position.x - b.position.x));
@@ -307,15 +307,49 @@ VIEWS.hashtable = {
     V.ew = Math.max(1.4, ...all.map((q) => em(q.key) * 0.48 + em(q.value ?? '') * 0.353 + 0.55));
     if (V.probe) V.ew = Math.min(V.ew, V.W - BX - BW - 3.6); // 右边留给“本该在第几格”和“看第几格”
   },
-  show(V, x, o) {
-    const { K } = V, n = x.buckets, room = V.D - top(V.e) - 0.2, rh = Math.min(1.15, room / n), d = Math.min(0.85, rh - 0.1), X0 = -V.W / 2 + BX + BW, z = (i) => -V.D / 2 + top(V.e) + 0.1 + rh * (i + 0.5);
+  lay(V, x) { // 每一行多深、每一项落在哪
+    const n = x.buckets, room = V.D - top(V.e) - 0.2, rh = Math.min(1.15, room / n), d = Math.min(0.85, rh - 0.1), X0 = -V.W / 2 + BX + BW, z = (i) => -V.D / 2 + top(V.e) + 0.1 + rh * (i + 0.5);
     const chain = (i) => x.entries.filter((q) => q.hash % n === i), rowOf = (q) => (V.probe ? x.slots.findIndex((s) => s && s.key === q.key) : q.hash % n);
     const w = V.probe ? V.ew : Math.min(V.ew, (V.W - BX - BW - 0.2) / Math.max(1, ...Array.from({ length: n }, (_, i) => chain(i).length)) - EG);
+    return { n, d, w, X0, z, chain, rowOf, at: Object.fromEntries(x.entries.map((q) => { const i = rowOf(q); return [q.key, { x: V.probe ? X0 + 0.15 + w / 2 : X0 + EG + w / 2 + chain(i).indexOf(q) * (w + EG), z: z(i) }]; })) };
+  },
+  show(V, x, o) { // 一拍里几种事凑在一起：从现在画着的往后推，一段一段摆，一段放完再放下一段；同一种连着的几次算一段
+    const { w, d, at } = this.lay(V, x), R = [];
+    Object.assign(V, { w, d, at }); // 指针、别处来认位置的，看的都是最后的样子
+    o.beat.forEach((q, op) => {
+      if (q.ent !== V.e.id) return;
+      const ev = happened(V, o, 'placed', 'updated', 'tombstone', 'searched', 'rehashed').find((v) => v.op === op), kind = ev ? ev.ev : q.op, r = R[R.length - 1];
+      if (r && r.kind === kind && kind !== 'rehashed') r.acts.push([q, ev]); else R.push({ kind, acts: [[q, ev]] });
+    });
+    if (R.length < 2) return this.pose(V, x, o);
+    const span = ({ kind, acts }) => {
+      const sum = (f) => acts.reduce((a, [, ev]) => a + f(ev), 0);
+      if (kind === 'searched') return Math.min(2300, HOP * sum((ev) => ev.path.length + 1)) + 200;
+      if (kind === 'rehashed') return 850 + Math.min(1500, 420 * acts[0][1].moves.length);
+      return kind === 'placed' && V.probe ? Math.max(700, Math.min(2000, 420 * sum((ev) => ev.probes.length))) : 750;
+    };
+    const p = pace(o, R.reduce((a, r) => a + span(r), 0)), B = live(V, 'b:'), s = { buckets: B.length, entries: live(V, 'e:').map((g) => g.userData.entry), slots: null, found: null };
+    if (V.probe) { s.slots = []; for (const g of B) s.slots[+name(g)] = g.userData.slot; }
+    let t = 0;
+    R.forEach((r, k) => {
+      s.found = null;
+      for (const [q, ev] of r.acts) {
+        if (r.kind === 'placed') { s.entries = [...s.entries, { key: q.key, value: q.value, hash: q.hash }]; if (s.slots) s.slots[ev.slot] = { key: q.key }; }
+        if (r.kind === 'updated') s.entries = s.entries.map((m) => (m.key === q.key ? { ...m, value: q.value } : m));
+        if (q.op === 'remove') { s.entries = s.entries.filter((m) => m.key !== q.key); if (s.slots) s.slots[ev.slot] = { key: null }; }
+        if (r.kind === 'rehashed') { s.buckets = ev.to; if (s.slots) { s.slots = Array(ev.to).fill(null); for (const m of ev.moves) s.slots[m.to] = { key: m.key }; } }
+        if (r.kind === 'searched') s.found = { key: ev.key, path: ev.path, hit: ev.hit };
+      }
+      const now = k === R.length - 1 ? x : { ...s, slots: s.slots && [...s.slots] };
+      later(p, t, () => this.pose(V, now, { ...p, events: r.acts.flatMap(([, ev]) => ev || []) }));
+      t += span(r);
+    });
+  },
+  pose(V, x, o) { // 摆成 x；o.events 里只有同一种事件
+    const { K } = V, { n, d, w, z, rowOf, chain, at } = this.lay(V, x);
     // 路径上的第几处、是不是停在这里
     const seenBy = (f, hop, ev) => (k) => { const i = f ? f.path.indexOf(k) : -1; return i < 0 ? { how: '' } : { i, how: i < f.path.length - 1 ? 'seen' : f.hit ? 'hit' : 'miss', wait: hop * (i + 1), ev }; };
     const paint = (how, plain) => ({ '': plain, seen: mix(SEEN, '#ffffff', 0.45), hit: mix(HIT, '#ffffff', 0.35), miss: mix(MISS, '#ffffff', 0.35) }[how]);
-    V.w = w; V.d = d;
-    V.at = Object.fromEntries(x.entries.map((q) => { const i = rowOf(q); return [q.key, { x: V.probe ? X0 + 0.15 + w / 2 : X0 + EG + w / 2 + chain(i).indexOf(q) * (w + EG), z: z(i) }]; }));
     const bucket = (i, { wait, ev, ...s }) => {
       const dead = V.probe && x.slots[i] && x.slots[i].key === null;
       dress(V, B['b:' + i], JSON.stringify([d, w, s, dead]), () => {
@@ -341,13 +375,15 @@ VIEWS.hashtable = {
     };
     const B = {}, grown = happened(V, o, 'rehashed'), moves = grown.flatMap((q) => q.moves), put = happened(V, o, 'placed'), Y0 = V.h + 0.05;
     for (let i = 0; i < n; i++) B['b:' + i] = slide(V, 'b:' + i, [z(i)], moves.length ? o : as(o, grown[0]), () => new K.THREE.Group(), (q, [a]) => q.position.set(-V.W / 2 + BX + BW / 2, V.h, a));
+    if (V.probe) for (let i = 0; i < n; i++) B['b:' + i].userData.slot = x.slots[i];
     retire(V, 'b:', new Set(Object.keys(B)), o);
     const hop = Math.min(420, 2000 / Math.max(1, put.reduce((a, q) => a + q.probes.length, 0))), each = Math.min(420, 1500 / Math.max(1, moves.length));
     let busy = 700; // 东西挪多久：连线跟着重画
     for (const q of x.entries) {
-      const p = V.at[q.key], key = 'e:' + q.key, to = [p.x, p.z, Y0], m = moves.findIndex((v) => v.key === q.key), here = put.findIndex((v) => v.key === q.key);
+      const p = at[q.key], key = 'e:' + q.key, to = [p.x, p.z, Y0], m = moves.findIndex((v) => v.key === q.key), here = put.findIndex((v) => v.key === q.key);
       const set = (g, [a, b, y]) => g.position.set(a, y, b), old = live(V, key).find((g) => g.userData.key === key), was = old && old.position.clone();
       const g = B[key] = slide(V, key, to, old && m >= 0 ? { ...o, play: null } : !old && !V.probe ? as(o, put[here]) : o, () => new K.THREE.Group(), set, [p.x, p.z, V.h + 1.4]);
+      g.userData.entry = q;
       if (old && m >= 0) { // 扩容：先跟着原来的桶到新的一列里，再按重新放入的先后，换了桶的一个个跳过去
         const { from, to: dest } = moves[m], start = 650 + each * m, mid = [was.x, z(from), Y0];
         set(g, [was.x, was.z, Y0]);
@@ -415,7 +451,7 @@ OVERLAYS.push({
     const { K, S, V } = X, want = {};
     goals ??= [...new Set([...(S.setup || []), ...S.steps.flatMap((s) => (s.beats || []).flat())].filter((q) => q.op === 'point' && LINK(S, q)).map((q) => q.to.join('/')))];
     for (const p of Object.values(st.ptr)) if (LINK(S, p)) want[p.from.join('/')] = want[p.to.join('/')] = p.to.join('/');
-    for (const [id, g] of [...tabs(X, 'hashtable', 'e:'), ...tabs(X, 'list', 'n:')]) {
+    const stick = () => { for (const [id, g] of [...tabs(X, 'hashtable', 'e:'), ...tabs(X, 'list', 'n:')]) {
       const old = g.userData.tab, to = want[id], v = V[id.split('/')[0]], left = v.e.type === 'list', sig = to && JSON.stringify([to, v.w, v.d]);
       if (old && old.userData.sig === sig) continue;
       if (old) drop(K, old);
@@ -426,7 +462,10 @@ OVERLAYS.push({
       Object.assign(tab.userData, { sig, to });
       g.add(g.userData.tab = tab);
       if (o.play && !old) o.play(400, (k) => { tab.userData.fade = k; });
-    }
+    } };
+    stick();
+    const there = [...tabs(X, 'hashtable', 'e:'), ...tabs(X, 'list', 'n:')].map(([id]) => id);
+    if (Object.keys(want).some((id) => !there.includes(id))) o.play(2600, stick); // 一拍里几件事，要贴的那个还没轮到出来：等它出来再贴
   },
   read(X) { // 每一对：从哪一项到哪个节点，两头的颜色（调暗之前的）是不是一样
     const paint = (g) => { const m = g && g.userData.tab && g.userData.tab.material; return m && (m.userData.was || m).color.getHexString(); }, nodes = Object.fromEntries(tabs(X, 'list', 'n:'));

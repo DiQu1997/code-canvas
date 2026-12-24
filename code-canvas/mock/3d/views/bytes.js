@@ -1,6 +1,6 @@
 // 环、日志的记录、记录布局、调用栈：ring、log 的 append / truncate、record、callstack 的 3D 画法。只有画法，没有规矩：状态是构建时算好的。
 // 接口和共用的小工具见 ../scene_views.js 开头和 ../references/scene-player.md。
-import { VIEWS, CAPS, C, col, em, lerp, mix, text, texts, sync, slide, keyed, retire, slab, put, headIn, drop, cursors, bands, readBands, happened, as, later, pace, layer } from '../scene_views.js';
+import { VIEWS, CAPS, C, col, em, lerp, mix, text, texts, sync, slide, keyed, retire, slab, put, headIn, drop, cursors, bands, readBands, happened, as, later, pace, passing, layer } from '../scene_views.js';
 
 const HUES = ['c2', 'c1', 'c3', 'c4', 'c6', 'c5']; // 没有主人的记录、字段轮着用的颜色，次序和 2D 一样
 const PAPER = '#fffdf8';
@@ -20,12 +20,6 @@ function plate(K, s, size, color, { ink = '#ffffff', h = 0.2, max = 99, r = 0.1 
   g.add(K.box(w, h, size * 1.35, color, r), K.at(t, 0, h + 0.012, 0));
   g.userData.w = w;
   return g;
-}
-// 只在动画里出现、放完就没了的一样东西
-function passing(V, o, obj, ms, fn, delay = 0, ev) {
-  obj.visible = false;
-  V.dyn.add(obj);
-  o.play(ms, (k) => { obj.visible = true; obj.userData.fade = 1; fn(obj, k); if (k === 1) drop(V.K, obj); }, delay, ev);
 }
 
 // ───────────── ring：一张圆桌，格子围成一圈，0 号在最里面（画面的上边），顺时针数 ─────────────
@@ -95,23 +89,33 @@ VIEWS.ring = {
     V.group.add(table);
   },
   show(V, x, o) {
-    const { K, e, n, R, r, y } = V, cells = {}, wrote = happened(V, o, 'enqueued'), lost = happened(V, o, 'overwrote'), read = happened(V, o, 'dequeued'), hands = e.cursors || [];
-    [...new Set([...wrote.map((q) => q.slot), ...x.slots.keys()])].forEach((i) => { // 这一拍写进去的按先后落下
-      const q = x.slots[i];
-      if (!q) return;
-      cells['cell' + i] = [JSON.stringify(q), () => {
+    const { K, e, n, R, r, y } = V, wrote = happened(V, o, 'enqueued'), lost = happened(V, o, 'overwrote'), read = happened(V, o, 'dequeued'), hands = e.cursors || [];
+    const cells = (slots, ev) => Object.fromEntries(slots.flatMap((q, i) => (q ? [['cell' + i, [JSON.stringify(q), () => {
         const g = new K.THREE.Group(), item = V.isItem(q.who), [cx, cz] = onRing(V, i, R - CELL / 2), wide = Math.min(CELL * 1.3, 2 * (R - CELL / 2) * Math.sin(Math.PI / n)) - 0.06, by = q.who && !item && !V.fine;
         g.add(sector(K, V, i - 0.47, i + 0.47, r + 0.02, R - 0.02, 0.26, mix(item ? V.who(q.who) : C.c2, '#ffffff', 0.5)));
         if (!V.fine) g.add(K.at(text(K, q.v, 0.42, { max: wide }), cx, 0.272, cz - (by ? 0.12 : 0)));
         if (by) g.add(K.at(text(K, V.name(q.who), 0.24, { ink: C.muted, max: wide }), cx, 0.272, cz + 0.2));
-        Object.assign(g.userData, { v: String(q.v), who: q.who || null, cx, cz });
+        Object.assign(g.userData, { raw: q, v: String(q.v), who: q.who || null, cx, cz });
         return K.at(g, 0, y + 0.04, 0);
-      }, wrote.filter((v) => v.slot === i).pop()];
-    });
+      }, ev && ev.slot === i ? ev : undefined]]] : [])));
     // 被盖掉的（红）、读走的（绿）：从那一格里升起来走掉
-    const off = [...lost.map((q) => [q.slot, C.c5, q]), ...read.map((q) => [q.slot, C.c4, q])], beatOf = pace(o, 250 * Math.max(1, wrote.length + read.length) + 700);
-    off.forEach(([i, c, q], k) => passing(V, beatOf, sector(K, V, i - 0.47, i + 0.47, r + 0.02, R - 0.02, 0.1, c), 700, (g, t) => { g.position.y = y + 0.35 + 0.8 * t; g.userData.fade = 1 - t * t; }, 250 * k, q));
-    sync(V, cells, o.play ? { ...o, play: (ms, fn, d = 0, ev) => beatOf.play(ms, fn, d * 5, ev) } : o, 'fall');
+    const rise = (q, o) => passing(V, o, sector(K, V, q.slot - 0.47, q.slot + 0.47, r + 0.02, R - 0.02, 0.1, q.ev === 'overwrote' ? C.c5 : C.c4), 700, (g, t) => { g.position.y = y + 0.35 + 0.8 * t; g.userData.fade = 1 - t * t; }, 0, q);
+    // 一次写、一次读按先后来：从现在画着的往后推。下一件动的还是这一格，就让写进去的多留一会儿
+    const acts = happened(V, o, 'enqueued', 'dequeued'), over = (q) => lost.find((v) => v.op === q.op), wait = acts.map((q, k) => (q.ev === 'enqueued' && acts[k + 1] && acts[k + 1].slot === q.slot ? 600 : q.ev === 'enqueued' && !over(q) ? 225 : 250));
+    const p = pace(o, wait.reduce((a, b) => a + b, 0) + 700), slots = x.slots.map(() => null), drawn = () => keyed(V, 'cell').filter((g) => !g.userData.leaving);
+    for (const g of drawn()) slots[+g.userData.key.slice(4)] = g.userData.raw;
+    let t = 0;
+    acts.forEach((q, k) => {
+      const put = q.ev === 'enqueued', now = [...(k === acts.length - 1 ? x.slots : (slots[q.slot] = put ? { v: o.beat[q.op].v, who: o.beat[q.op].who } : null, slots))];
+      later(p, t, () => {
+        if (over(q)) rise(over(q), p);
+        if (!put) rise(q, p);
+        else for (const g of drawn()) if (g.userData.key === 'cell' + q.slot) g.userData.sig = null; // 写进来的和原来的一样，也是新的一份
+        sync(V, cells(now, put ? q : null), p, 'fall');
+      });
+      t += wait[k];
+    });
+    if (!acts.length) sync(V, cells(x.slots), o, 'fall');
 
     const want = {}, put = [];
     const used = V.fine ? [...new Set([...x.places.map((p) => p.at), ...Object.values(x.cur), ...(x.found ? [x.found.from] : []), ...(V.buffer ? [x.r, x.w] : []), 0, n / 4, n / 2, 3 * n / 4])].filter(Number.isInteger) : x.slots.map((_, i) => i);

@@ -163,8 +163,9 @@ VIEWS.gate = {
       sync(layer(V, 'votes'), want, o);
     };
     const light = (rule, r, o, ev) => { // 一条规则：两边的数和灯
-      const f = V.fs, off = 0.85 * f / 0.88;
-      sync(layer(V, 'rule:' + rule.id), { ['rule:' + rule.id]: [JSON.stringify(r || null), () => {
+      const f = V.fs, off = 0.85 * f / 0.88, L = layer(V, 'rule:' + rule.id), same = ev && L.dyn.children.find((g) => !g.userData.leaving && g.userData.sig === JSON.stringify(r));
+      if (same) { const { lamp } = same.userData; o.play(600, (k) => { const s = Math.sin(Math.PI * k); lamp.scale.setScalar(1 + 0.5 * s); lamp.userData.fade = 1 - 0.6 * Math.sin(2 * Math.PI * k) ** 2; }, 0, ev); } // 又比了一次，还是这个结果：灯闪一下
+      sync(L, { ['rule:' + rule.id]: [JSON.stringify(r || null), () => {
         const g = new T.Group(), side = (name, val, dir) => { // 名字淡、数深，都朝着比较符靠
           const a = text(K, name, f, { ink: C.muted, align: dir < 0 ? 'r' : 'l', bold: false }), b = text(K, val, f, { align: dir < 0 ? 'r' : 'l' }), first = dir < 0 ? b : a, next = dir < 0 ? a : b;
           g.add(K.at(a, 0, top, 0), K.at(b, 0, top, 0));
@@ -177,6 +178,7 @@ VIEWS.gate = {
         lamp.add(K.cyl(0.27, 0.1, '#495057', { edges: false }), K.at(ball(r && r.ok, 0.22), 0, 0.2, 0));
         if (r) lamp.add(mark(r.ok, 0.22, 0.44));
         g.add(K.at(lamp, V.left + 0.27, V.h, 0));
+        g.userData.lamp = lamp;
         return K.at(g, 0, 0, V.rz(e.rules.indexOf(rule)));
       }, ev] }, o);
     };
@@ -252,38 +254,59 @@ VIEWS.version = {
       Object.assign(g.userData, { shown: sig, card });
     }
     // 抬一下：换下来的、换上去的、最后一个看它的人走了的（事件说的），改了字的（操作写明的）
-    const E = happened(V, o, 'replaced'), up = new Set([...E.flatMap((q) => [q.old, q.new]), ...happened(V, o, 'unpinned').filter((q) => !q.left).map((q) => q.id), ...o.beat.filter((q) => q.op === 'edit' && q.ent === V.e.id).map((q) => q.id)]);
-    for (const g of keyed(V, 'ver:')) if (up.has(g.userData.key.slice(4)) && !g.userData.leaving) { const { card } = g.userData; o.play(500, (k) => { card.position.y = 0.4 * Math.sin(Math.PI * k); }); }
-    const p = pace(o, 700 * E.length), flag = (id, o) => slide(V, 'flag', [V.at[id]], o, () => { // 一块带尖的牌子，尖头朝着卡
+    const E = happened(V, o, 'replaced'), up = new Set([...E.flatMap((q) => [q.old, q.new]), ...o.beat.filter((q) => q.op === 'edit' && q.ent === V.e.id).map((q) => q.id)]);
+    const lift = (id, o, delay) => { for (const g of keyed(V, 'ver:')) if (g.userData.key === 'ver:' + id && !g.userData.leaving) { const { card } = g.userData; o.play(500, (k) => { card.position.y = 0.4 * Math.sin(Math.PI * k); }, delay); } };
+    for (const id of up) lift(id, o, 0);
+    // 换版本和放开是一件接一件的：when = 每件从什么时候开始。这一拍里才挂上的牌子，先看得见再放开
+    const fresh = (q) => o.beat.slice(0, q.op).some((b) => b.op === 'pin' && b.ent === V.e.id && b.id === q.id && b.who === q.who), when = new Map();
+    let t = 0;
+    for (const q of happened(V, o, 'replaced', 'unpinned')) { if (q.ev === 'unpinned' && fresh(q)) t = Math.max(t, 600); when.set(q, t); t += q.ev === 'replaced' ? 700 : 300; }
+    const p = pace(o, t), flag = (id, o) => slide(V, 'flag', [V.at[id]], o, () => { // 一块带尖的牌子，尖头朝着卡
       const g = K.at(new T.Group(), 0, V.h + 0.24, V.cz - CARD / 2 - 0.02), t = text(K, '当前', 0.34, { ink: '#ffffff' }), tip = new T.Shape([[-0.18, 0.2], [0.18, 0.2], [0, 0]].map(([a, b]) => new T.Vector2(a, b)));
       const geo = new T.ExtrudeGeometry(tip, { depth: 0.16, bevelEnabled: false }); geo.rotateX(-Math.PI / 2);
       g.add(K.solid(geo, FLAG, { edges: false }), K.at(K.box(t.userData.w + 0.3, 0.16, 0.44, FLAG, 0.14), 0, 0, -0.38), K.at(t, 0, 0.172, -0.38));
       return g;
     }, (g, [px]) => { g.position.x = px; });
-    E.slice(0, -1).forEach((q, i) => { if (q.new in V.at) later(p, 700 * i, () => flag(q.new, as(p, q))); }); // 换了几次就滑几次
-    later(p, 700 * Math.max(0, E.length - 1), () => flag(seen.find((v) => v.s === 'cur').id, as(p, E[E.length - 1])));
+    E.slice(0, -1).forEach((q, i) => { if (q.new in V.at) later(p, when.get(q), () => flag(q.new, as(p, q))); }); // 换了几次就滑几次
+    later(p, when.get(E[E.length - 1]) || 0, () => flag(seen.find((v) => v.s === 'cur').id, as(p, E[E.length - 1])));
 
-    const pins = {}; // 牌子：一张卡前面一行排不下就折行，再放不下就一起缩小
-    for (const v of seen) {
-      const who = x.pins.filter((p) => p.id === v.id).map((p) => ({ who: p.who, w: em(V.name(p.who)) * 0.32 / 0.88 + 0.24 })), room = V.D / 2 - 0.03 - ROPE - (V.cz + CARD / 2);
-      for (let k = 1.25; who.length; k *= 0.93) {
-        const row = 0.44 * k;
-        let px = 0, line = 0, wide = 0;
-        for (const p of who) {
-          if (px && px + p.w * k > V.vw) { line++; px = 0; }
-          p.q = [V.at[v.id] - V.vw / 2 + px + p.w * k / 2, V.cz + CARD / 2 + ROPE + row * (line + 0.5), k];
-          px += p.w * k + 0.08; wide = Math.max(wide, px - 0.08);
+    const hold = (list, o, ev) => { // 牌子：一张卡前面一行排不下就折行，再放不下就一起缩小
+      const pins = {};
+      for (const v of seen) {
+        const who = list.filter((p) => p.id === v.id).map((p) => ({ who: p.who, w: em(V.name(p.who)) * 0.32 / 0.88 + 0.24 })), room = V.D / 2 - 0.03 - ROPE - (V.cz + CARD / 2);
+        for (let k = 1.25; who.length; k *= 0.93) {
+          const row = 0.44 * k;
+          let px = 0, line = 0, wide = 0;
+          for (const p of who) {
+            if (px && px + p.w * k > V.vw) { line++; px = 0; }
+            p.q = [V.at[v.id] - V.vw / 2 + px + p.w * k / 2, V.cz + CARD / 2 + ROPE + row * (line + 0.5), k];
+            px += p.w * k + 0.08; wide = Math.max(wide, px - 0.08);
+          }
+          if ((row * (line + 1) <= room && wide <= V.vw) || k < 0.2) break;
         }
-        if ((row * (line + 1) <= room && wide <= V.vw) || k < 0.2) break;
+        for (const p of who) pins[`pin:${v.id}@${p.who}`] = p;
       }
-      for (const p of who) pins[`pin:${v.id}@${p.who}`] = p;
-    }
-    retire(V, 'pin:', new Set(Object.keys(pins)), o, Object.fromEntries(happened(V, o, 'unpinned').map((q) => [`pin:${q.id}@${q.who}`, q])));
-    for (const [key, p] of Object.entries(pins)) slide(V, key, p.q, o, () => {
-      const g = new T.Group(), c = V.who(p.who);
-      g.add(K.box(p.w, 0.16, 0.4, c, 0.08), K.at(text(K, V.name(p.who), 0.32, { ink: '#ffffff' }), 0, 0.172, 0), K.at(K.box(0.07, 0.05, 0.16, '#495057', 0.01, { edges: false }), 0, 0.03, -0.27)); // 后面一小截是挂绳
-      return g;
-    }, (g, [px, pz, k]) => { g.position.set(px, V.h, pz); g.scale.setScalar(k); });
+      retire(V, 'pin:', new Set(Object.keys(pins)), o, ev ? { [`pin:${ev.id}@${ev.who}`]: ev } : {});
+      for (const [key, p] of Object.entries(pins)) slide(V, key, p.q, o, () => {
+        const g = new T.Group(), c = V.who(p.who);
+        g.userData.pin = { id: key.slice(4, key.lastIndexOf('@')), who: p.who };
+        g.add(K.box(p.w, 0.16, 0.4, c, 0.08), K.at(text(K, V.name(p.who), 0.32, { ink: '#ffffff' }), 0, 0.172, 0), K.at(K.box(0.07, 0.05, 0.16, '#495057', 0.01, { edges: false }), 0, 0.03, -0.27)); // 后面一小截是挂绳
+        return g;
+      }, (g, [px, pz, k]) => { g.position.set(px, V.h, pz); g.scale.setScalar(k); });
+    };
+    const off = [...when.keys()].filter((q) => q.ev === 'unpinned');
+    let list = keyed(V, 'pin:').filter((g) => !g.userData.leaving).map((g) => g.userData.pin); // 从现在挂着的往后推
+    if (!off.length) hold(x.pins, o);
+    o.beat.forEach((b, op) => {
+      if (b.ent !== V.e.id) return;
+      if (b.op === 'pin') list = [...list, { id: b.id, who: b.who }];
+      if (b.op !== 'unpin') return;
+      const q = off.find((v) => v.op === op), t = when.get(q);
+      if (q === off[0] && t) hold(list, p);
+      list = list.filter((m) => m.id !== b.id || m.who !== b.who);
+      const now = q === off[off.length - 1] ? x.pins : list;
+      later(p, t, () => { if (!q.left) lift(q.id, p, 0); hold(now, p, q); }); // 最后一个看它的人走了：卡抬一下
+    });
   },
   read(V) {
     const cards = keyed(V, 'ver:').sort((a, b) => a.position.x - b.position.x), under = (px) => cards.find((g) => Math.abs(px - g.position.x) <= V.vw / 2 + 0.01)?.userData.key.slice(4);

@@ -63,7 +63,7 @@ node tests/toolbox_parity.mjs                           # 39 PASS（对拍，在
 node tests/scene_core.mjs                               # 26 PASS（状态核心：模板里圈出来的 sceneCore 在没有 DOM 的 Node 里能跑；十个场景 Node 重放和页面重放深度相等；页面播放时画面上读到的状态和快照一致）
 node tests/scene_events.mjs                             # 56 PASS（状态核心的事件，只用 Node：34 个写死的小场景，产出的事件序列整条相等；71 种事件每种都被用到，并且和 scene-core.md 的表对得上）
 node tests/scene_events_fuzz.mjs                        # 17 PASS（事件只有一份实现，没有第二份可对拍：用对拍的那批随机场景，拿每条事件去对它前后的两个状态，说发生了的必须是状态显示的）
-mock/3d/tools/walk_cases.sh                             # 24 个场景逐行全过（改 3D 的播放器或视图时跑；要二三十分钟）：七个示范场景、三个原有场景、tools/cases/ 里 14 个专考“一拍里几件事”的小场景，逐步核对“画面 = 状态”和“该演的事件都演了、先后对”；最后打出 73 种事件各演没演过
+mock/3d/tools/walk_cases.sh                             # 29 个场景逐行全过（改 3D 的播放器或视图时跑；要半小时上下）：七个示范场景、三个原有场景、tools/cases/ 里 19 个专考“一拍里几件事”的小场景，逐步核对“画面 = 状态”和“该演的事件都演了、先后对”；最后打出 73 种事件各演没演过
 ```
 
 ## 工具链（code-canvas/）

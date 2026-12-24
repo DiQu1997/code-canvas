@@ -99,6 +99,12 @@ export const as = (o, ev) => (o.play && ev ? { ...o, play: (ms, fn, delay, e = e
 export const later = (o, ms, fn, ev) => (o.play && ms ? o.play(1, (k) => { if (k === 1) fn(); }, ms, ev) : fn());
 // 一条条演完一共要 all 毫秒，太长就整个放快，压到两秒多
 export const pace = (o, all) => { const k = Math.min(1, 2300 / all); return o.play && k < 1 ? { ...o, play: (ms, fn, delay = 0, ev) => o.play(ms * k, fn, delay * k, ev) } : o; };
+// 只在动画里出现、放完就没了的一样东西
+export function passing(V, o, obj, ms, fn, delay = 0, ev) {
+  obj.visible = false;
+  V.dyn.add(obj);
+  o.play(ms, (k) => { obj.visible = true; obj.userData.fade = 1; fn(obj, k); if (k === 1) drop(V.K, obj); }, delay, ev);
+}
 // 没有自己的动画的事件：{ '实体类型.事件名': 为什么 }。没有 ent 的：带 item 的算 future，只有 who 的算 thread。
 // 一种事件要么在这里，要么每次出现都有动画声明在演它（o.play 的第四个参数），走查逐条核对。该演而没演的不许写进来
 export const QUIET = {
@@ -294,7 +300,31 @@ VIEWS.array = {
     (names || []).forEach((l, i) => put(V, text(K, l, 0.27, { ink: C.muted, max: V.cw }), V.cell(i).x, V.h + 0.012, lz(V, 6)));
     (e.rowLabels || []).forEach((l, i) => put(V, text(K, l, 0.32, { ink: '#495057', align: 'l' }), -V.W / 2 + 0.02, V.h + 0.012, V.cell(i * e.cols).z));
   },
-  show(V, x, o) {
+  show(V, x, o) { // 一拍里又分、又打标记、又放：从现在画着的往后推，一段一段摆，同一种连着的几次算一段
+    const R = [];
+    for (const q of happened(V, o, 'allocated', 'hashed', 'freed')) (R.length && R[R.length - 1][0].ev === q.ev ? R[R.length - 1] : R[R.push([]) - 1]).push(q);
+    const span = (r) => ({ allocated: 450, hashed: 800, freed: 500 }[r[0].ev] + (r.some((q) => q.evicted && q.evicted.length) ? 500 : 0) + 45 * r.flatMap((q) => q.cells).length), p = R.length > 1 ? pace(o, R.reduce((a, r) => a + span(r), 0)) : o;
+    const s = { cells: x.cells.map(() => null), vals: x.vals.map(() => null), hash: x.hash.map(() => false) };
+    for (const g of keyed(V, 'cell')) { const i = +g.userData.key.slice(4); [s.vals[i], s.cells[i], s.hash[i]] = g.userData.raw; }
+    let t = 0;
+    if (!R.length) this.pose(V, x, o);
+    R.forEach((r, k) => {
+      for (const q of r) for (const i of q.cells) {
+        const op = o.beat[q.op];
+        if (q.ev !== 'hashed') s.cells[i] = q.ev === 'allocated' ? q.who : null;
+        if (q.ev !== 'freed') s.hash[i] = q.ev === 'hashed' || !!(op.hash || op.hashed); else if (op.dropHash) s.hash[i] = false;
+      }
+      const now = k === R.length - 1 ? x : { cells: [...s.cells], vals: s.vals, hash: [...s.hash] };
+      later(p, t, () => this.pose(V, now, { ...p, events: r }));
+      t += span(r);
+    });
+    cursors(V, x, o, (at, up) => { const c = V.cell(cellAt(V.e, at)); return [c.x, c.z + (up ? -1 : 1) * (V.ch / 2 - 0.02)]; }, V.h + 0.3);
+    bands(V, x, o, (s) => {
+      const a = V.cell((s.row || 0) * V.e.cols + s.from), b = V.cell((s.row || 0) * V.e.cols + s.to);
+      return [a.x - V.cw / 2, b.x + V.cw / 2, a.z - V.ch / 2, a.z + V.ch / 2, a.span];
+    }, V.h, 0.3);
+  },
+  pose(V, x, o) { // 格子摆成 x；o.events 里只有同一种事件
     const { K, e } = V, want = {}, SZ = [V.cw - 0.07, V.ch - 0.07];
     let used = 0;
     x.cells.forEach((owner, i) => {
@@ -310,7 +340,7 @@ VIEWS.array = {
           line.rotation.y = Math.PI / 4;
           g.add(K.at(line, 0, val || who ? 0.24 : 0.05, 0));
         }
-        Object.assign(g.userData, { who: who || null, v: val ? String(val.v) : null });
+        Object.assign(g.userData, { who: who || null, v: val ? String(val.v) : null, raw: [val, owner, x.hash[i]] });
         return K.at(g, c.x, V.h + 0.02, c.z);
       }];
     });
@@ -330,11 +360,6 @@ VIEWS.array = {
     for (const q of happened(V, o, 'freed')) glint(q.cells, C.faint, 0.7, 0, () => q);
     for (const q of happened(V, o, 'hashed')) glint(q.cells, C.c1, 0, 300, () => q);
     sync(V, e.count === false ? {} : tally(V, `空闲 ${x.cells.length - used} 格`), o);
-    cursors(V, x, o, (at, up) => { const c = V.cell(cellAt(e, at)); return [c.x, c.z + (up ? -1 : 1) * (V.ch / 2 - 0.02)]; }, V.h + 0.3);
-    bands(V, x, o, (s) => {
-      const a = V.cell((s.row || 0) * e.cols + s.from), b = V.cell((s.row || 0) * e.cols + s.to);
-      return [a.x - V.cw / 2, b.x + V.cw / 2, a.z - V.ch / 2, a.z + V.ch / 2, a.span];
-    }, V.h, 0.3);
   },
   read(V) {
     const vals = {}, who = {}, add = (m, i, v) => { if (v !== null) m[i] = i in m ? `${m[i]}|${v}` : v; };

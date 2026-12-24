@@ -1,0 +1,17 @@
+{
+"title": "链表：接进来又摘掉",
+"subtitle": "节点接进来、同一拍就摘掉（在头上、在中间）；一拍里接两个，后一个马上被哈希表指着",
+"intro": "",
+"entities": [
+  {"id": "L", "type": "list", "title": "L", "x": 0, "y": 0, "w": 460, "h": 200, "nodes": [{"id": "a", "label": "a"}, {"id": "b", "label": "b"}]},
+  {"id": "T", "type": "hashtable", "title": "T", "x": 0, "y": 260, "w": 460, "h": 330, "buckets": 4, "entries": []}
+],
+"wires": [],
+"items": {},
+"setup": [],
+"steps": [
+  {"tick": "1", "text": "在头上接一个，马上摘掉", "beats": [[{"op": "insert", "ent": "L", "id": "z", "label": "z", "at": "head"}, {"op": "remove", "ent": "L", "id": "z"}]]},
+  {"tick": "2", "text": "在中间接一个，马上摘掉", "beats": [[{"op": "insert", "ent": "L", "id": "y", "label": "y", "after": "a"}, {"op": "remove", "ent": "L", "id": "y"}]]},
+  {"tick": "3", "text": "查不到，插入，接两个节点，指着后一个", "beats": [[{"op": "find", "ent": "T", "key": "k", "hash": 1}, {"op": "insert", "ent": "T", "key": "k", "value": "1", "hash": 1}, {"op": "insert", "ent": "L", "id": "c", "label": "c", "at": "tail"}, {"op": "insert", "ent": "L", "id": "d", "label": "d", "at": "tail"}, {"op": "point", "id": "p", "from": ["T", "k"], "to": ["L", "d"]}]]}
+]
+}

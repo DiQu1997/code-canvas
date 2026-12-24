@@ -1,0 +1,25 @@
+{
+"title": "再做一遍，结论还是原来的",
+"subtitle": "一个也没去掉的 cut；同样的数再 check；没改图再 sort、再 find（没有环、有环）：每次都要看得出又做了一遍",
+"intro": "",
+"entities": [
+  {"id": "S", "type": "dist", "title": "S", "x": 0, "y": 0, "w": 360, "h": 300, "items": [{"id": "a", "label": "a", "v": 3}, {"id": "b", "label": "b", "v": 2}, {"id": "c", "label": "c", "v": 1}]},
+  {"id": "g", "type": "gate", "title": "g", "x": 400, "y": 0, "w": 360, "h": 180, "rules": [{"id": "m", "a": "x", "b": "y", "cmp": "<"}]},
+  {"id": "D", "type": "graph", "title": "D", "x": 800, "y": 0, "w": 420, "h": 260, "cyclic": true, "nodes": [{"id": "a", "label": "a"}, {"id": "b", "label": "b"}, {"id": "c", "label": "c"}], "edges": [["a", "b"], ["b", "c"]]}
+],
+"wires": [],
+"items": {},
+"setup": [],
+"steps": [
+  {"tick": "1", "text": "算成概率", "beats": [[{"op": "softmax", "ent": "S"}]]},
+  {"tick": "2", "text": "最多留五个：一个也没去掉", "beats": [[{"op": "cut", "ent": "S", "top": 5}]]},
+  {"tick": "3", "text": "没去掉，再去掉一个，再挑", "beats": [[{"op": "cut", "ent": "S", "top": 3}, {"op": "cut", "ent": "S", "top": 2}, {"op": "pick", "ent": "S", "how": "max"}]]},
+  {"tick": "4", "text": "比一次", "beats": [[{"op": "check", "ent": "g", "rule": "m", "a": 1, "b": 2}]]},
+  {"tick": "5", "text": "同样的数再比一次", "beats": [[{"op": "check", "ent": "g", "rule": "m", "a": 1, "b": 2}]]},
+  {"tick": "6", "text": "排序", "beats": [[{"op": "sort", "ent": "D"}]]},
+  {"tick": "7", "text": "没改图，再排一次", "beats": [[{"op": "sort", "ent": "D"}]]},
+  {"tick": "8", "text": "找环", "beats": [[{"op": "find", "ent": "D", "cycle": true}]]},
+  {"tick": "9", "text": "没改图，再找一次", "beats": [[{"op": "find", "ent": "D", "cycle": true}]]},
+  {"tick": "10", "text": "加一条回边，找环，再找一次", "beats": [[{"op": "edge", "ent": "D", "from": "c", "to": "a"}, {"op": "find", "ent": "D", "cycle": true}, {"op": "find", "ent": "D", "cycle": true}]]}
+]
+}

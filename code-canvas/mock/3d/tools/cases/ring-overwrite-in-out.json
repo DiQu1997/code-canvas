@@ -1,0 +1,19 @@
+{
+"title": "环形缓冲：连着覆盖、写进又读走",
+"subtitle": "写满后一拍里连着覆盖三个，先盖掉再写进；写进来的同一拍就被读走；盖上去的值和原来一样",
+"intro": "",
+"entities": [
+  {"id": "R", "type": "ring", "title": "R", "x": 0, "y": 0, "w": 360, "h": 360, "slots": 4, "full": "overwrite"},
+  {"id": "Q", "type": "ring", "title": "Q", "x": 400, "y": 0, "w": 360, "h": 360, "slots": 4, "full": "overwrite"}
+],
+"wires": [],
+"items": {},
+"setup": [],
+"steps": [
+  {"tick": "1", "text": "R 写满", "beats": [[{"op": "enq", "ent": "R", "v": "x"}, {"op": "enq", "ent": "R", "v": "y"}, {"op": "enq", "ent": "R", "v": "z"}, {"op": "enq", "ent": "R", "v": "u"}]]},
+  {"tick": "2", "text": "R 一拍里连着覆盖三个", "beats": [[{"op": "enq", "ent": "R", "v": "a"}, {"op": "enq", "ent": "R", "v": "b"}, {"op": "enq", "ent": "R", "v": "c"}]]},
+  {"tick": "3", "text": "R 再盖一个，然后全部读走", "beats": [[{"op": "enq", "ent": "R", "v": "q"}, {"op": "deq", "ent": "R"}, {"op": "deq", "ent": "R"}, {"op": "deq", "ent": "R"}, {"op": "deq", "ent": "R"}]]},
+  {"tick": "4", "text": "Q 写进一个，马上读走", "beats": [[{"op": "enq", "ent": "Q", "v": "m"}, {"op": "deq", "ent": "Q"}]]},
+  {"tick": "5", "text": "Q 写进五个一样的，最后一个盖掉第一个", "beats": [[{"op": "enq", "ent": "Q", "v": "s"}, {"op": "enq", "ent": "Q", "v": "s"}, {"op": "enq", "ent": "Q", "v": "s"}, {"op": "enq", "ent": "Q", "v": "s"}, {"op": "enq", "ent": "Q", "v": "s"}]]}
+]
+}

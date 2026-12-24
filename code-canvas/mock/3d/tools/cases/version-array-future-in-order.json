@@ -1,0 +1,24 @@
+{
+"title": "版本、格子、Future：一件接一件",
+"subtitle": "换两次版本再放开旧的；看一眼就放开；分到、打标记、放掉；分到又放掉；刚来等就有了结果",
+"intro": "",
+"entities": [
+  {"id": "v", "type": "version", "title": "v", "x": 0, "y": 0, "w": 500, "h": 170, "versions": [{"id": "v1", "label": "1"}], "current": "v1"},
+  {"id": "t", "type": "thread", "title": "t", "x": 540, "y": 0, "w": 150, "h": 90, "state": "run"},
+  {"id": "u", "type": "thread", "title": "u", "x": 720, "y": 0, "w": 150, "h": 90, "state": "run"},
+  {"id": "p", "type": "array", "title": "p", "x": 0, "y": 220, "w": 240, "h": 150, "cols": 4, "rowsN": 2},
+  {"id": "ext", "type": "external", "title": "ext", "x": 540, "y": 220, "w": 320, "h": 110}
+],
+"wires": [],
+"items": {"A": {"label": "A", "color": "c1"}, "B": {"label": "B", "color": "c2"}, "F": {"label": "F", "kind": "future", "color": "c2"}, "G": {"label": "G", "kind": "future", "color": "c3"}},
+"setup": [{"op": "spawn", "item": "F", "at": ["ext"]}, {"op": "spawn", "item": "G", "at": ["ext"]}],
+"steps": [
+  {"tick": "1", "text": "分出 2 和 3，t 看着 1", "beats": [[{"op": "fork", "ent": "v", "id": "v2", "label": "2", "from": "v1"}, {"op": "fork", "ent": "v", "id": "v3", "label": "3", "from": "v1"}, {"op": "pin", "ent": "v", "id": "v1", "who": "t"}]]},
+  {"tick": "2", "text": "换到 2，换到 3，再放开 1", "beats": [[{"op": "swap", "ent": "v", "to": "v2"}, {"op": "swap", "ent": "v", "to": "v3"}, {"op": "unpin", "ent": "v", "id": "v1", "who": "t"}]]},
+  {"tick": "3", "text": "u 看一眼 3 就放开", "beats": [[{"op": "pin", "ent": "v", "id": "v3", "who": "u"}, {"op": "unpin", "ent": "v", "id": "v3", "who": "u"}]]},
+  {"tick": "4", "text": "A 分到六格、打标记、放掉", "beats": [[{"op": "alloc", "ent": "p", "who": "A", "n": 6}, {"op": "hash", "ent": "p", "who": "A"}, {"op": "free", "ent": "p", "who": "A"}]]},
+  {"tick": "5", "text": "B 分到两格又放掉", "beats": [[{"op": "alloc", "ent": "p", "who": "B", "n": 2}, {"op": "free", "ent": "p", "who": "B"}]]},
+  {"tick": "6", "text": "t 等 F，同一拍 F 就有了结果", "beats": [[{"op": "await", "item": "F", "who": "t"}, {"op": "resolve", "item": "F", "v": "1"}]]},
+  {"tick": "7", "text": "t 和 u 都等 G，同一拍 G 失败", "beats": [[{"op": "await", "item": "G", "who": "t"}, {"op": "await", "item": "G", "who": "u"}, {"op": "reject", "item": "G", "v": "err"}]]}
+]
+}

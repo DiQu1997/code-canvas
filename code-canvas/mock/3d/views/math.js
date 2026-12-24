@@ -1,6 +1,6 @@
 // 张量、分布、分档、图：tensor、dist、buckets、graph 的 3D 画法。只有画法，没有规矩：状态是构建时算好的。
 // 接口和共用的小工具见 ../scene_views.js 开头和 ../references/scene-player.md。
-import { VIEWS, U, C, col, mix, em, text, texts, sync, slide, keyed, retire, slab, put, drop, happened, as, later, pace, layer } from '../scene_views.js';
+import { VIEWS, U, C, col, mix, em, text, texts, sync, slide, keyed, retire, slab, put, drop, happened, as, later, pace, passing, layer } from '../scene_views.js';
 
 const num3 = (v) => (Math.abs(v) < 1e-9 ? '0' : String(+v.toPrecision(3))), pct = (v) => num3(v * 100) + '%';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -210,9 +210,12 @@ VIEWS.dist = {
     const { K, W } = V, T = K.THREE, zero = V.at(0, x.prob), pick = x.pick, soon = delayed(o, waits(o)), cuts = happened(V, o, 'cut'), whole = happened(V, o, 'normalized').pop(), text3 = (q) => (x.prob ? pct(q.v) : num3(q.v));
     sync(layer(V, 'unit'), { unit: [String(x.prob), () => corner(V, x.prob ? '概率 %' : '分数' + (V.e.unit ? `（${V.e.unit}）` : ''), 0.32, C.muted)] }, o);
     slide(V, 'zero', [zero], o, () => K.solid(new T.BoxGeometry(V.lying ? 0.05 : W - 0.4, 0.05, V.lying ? V.line(x.bars.length - 1) - V.line(0) + V.bw : 0.05), '#868e96', { edges: false }), (g, [a]) => (V.lying ? g.position.set(a, V.h + 0.03, (V.line(0) + V.line(x.bars.length - 1)) / 2) : g.position.set(0, a + 0.02, V.zb + V.deep / 2 + 0.05)));
+    // 一个也没去掉的那一刀：一片薄板从头扫到尾，谁也没碰倒。后面的事等它扫完
+    const swept = cuts.filter((q) => !q.dropped.length), at = (q) => 800 * swept.filter((v) => cuts.indexOf(v) < cuts.indexOf(q)).length, n = x.bars.length, edge = [V.line(0) - V.bw * 0.8, V.line(n - 1) + V.bw * 0.8];
+    for (const q of swept) passing(V, soon, V.lying ? K.box(V.len + 0.2, 0.5, 0.16, C.c5, 0.02, { edges: false, opacity: 0.6 }) : K.box(0.16, V.len + 0.3, V.deep + 0.7, C.c5, 0.02, { edges: false, opacity: 0.6 }), 800, (g, k) => { const s = edge[0] + (edge[1] - edge[0]) * k; if (V.lying) g.position.set(V.from + V.len / 2, V.h, s); else g.position.set(s, V.h, V.zb); g.userData.fade = Math.min(1, 8 * k, 8 - 8 * k); }, at(q), q);
     x.bars.forEach((q, i) => {
       const a = V.at(q.v, x.prob), to = q.cut ? [zero, zero + 0.1] : [zero, a], hue = q.cut ? '#b4bac2' : V.hue[q.id];
-      const g = slide(V, 'bar:' + q.id, to, as(soon, q.cut ? cuts.find((v) => v.dropped.includes(q.id)) : whole), () => { const obj = new T.Group(); obj.add(new T.Group(), new T.Group()); return obj; }, (obj, [z, b]) => {
+      const g = slide(V, 'bar:' + q.id, to, as(delayed(soon, cuts.length ? at(cuts[cuts.length - 1]) : 0), q.cut ? cuts.find((v) => v.dropped.includes(q.id)) : whole), () => { const obj = new T.Group(); obj.add(new T.Group(), new T.Group()); return obj; }, (obj, [z, b]) => {
         const lo = Math.min(z, b), len = Math.max(0.03, Math.abs(b - z)), [bar, val] = obj.children;
         if (V.lying) { obj.position.set(0, V.h, V.line(i)); bar.position.set(lo + len / 2, 0.16, 0); bar.scale.set(len, 0.32, V.bw); val.position.set(lo + len + 0.1, 0.2, 0); }
         else { obj.position.set(V.line(i), 0, V.zb); bar.position.set(0, lo + len / 2, 0); bar.scale.set(V.bw, len, V.deep); val.position.set(0, lo + len + 0.32, -V.deep / 2); }
@@ -239,7 +242,7 @@ VIEWS.dist = {
     }, got ? ev : undefined]]; })), o, drawn);
     // 一拍里抽了几次就演几次；按 u 抽的，先看 u 落在哪，再亮抽中的
     const E = happened(V, o, 'picked'), span = (q) => (q.how === 'u' ? 1500 : 500), p = pace(o, E.reduce((a, q) => a + span(q), 0));
-    let t = 0;
+    let t = cuts.length ? at(cuts[cuts.length - 1]) + waits(o) : 0;
     for (const [i, q] of E.entries()) {
       const pick = i === E.length - 1 ? x.pick : { id: q.id, u: o.beat[q.op].u ?? null };
       later(p, t, () => { const drawn = q.how === 'u'; V.nth++; name(pick, p, drawn ? 1150 : 0, drawn ? undefined : q); if (V.belt) pinTo(pick, p, drawn, q); });
@@ -425,7 +428,7 @@ VIEWS.graph = {
     const lift = {}, why = {}, E = happened(V, o, 'visited', 'sorted', 'cycle'), named = E.flatMap((q) => (q.ev === 'visited' ? [q.id] : q.ev === 'sorted' ? q.order : q.ids || []).map((id) => [id, q])), each = Math.min(260, 1500 / Math.max(1, named.length));
     named.forEach(([id, q], i) => { lift[id] ??= each * i; why[id] ??= q; });
     for (const q of o.beat) if (q.ent === V.e.id) for (const id of q.op === 'mark' ? q.ids || [] : q.op === 'node' ? [q.id] : []) lift[id] ??= 0;
-    const done = named.length > 1 ? each * named.length : 0;
+    const done = named.length > 1 ? each * named.length : 0, told = new Set(), turn = (q) => { const n = named.filter(([, v]) => E.indexOf(v) < E.indexOf(q)).length; return n === named.length ? done : each * n; }; // turn：这件事从什么时候开始
     V.nodes = L.B;
     const inCycle = (q) => cyc.some((a, i) => q.from === a && q.to === cyc[(i + 1) % cyc.length]);
     swap(layer(V, 'edges'), Object.fromEntries(L.E.map(({ q, back, p }) => {
@@ -449,6 +452,7 @@ VIEWS.graph = {
       const c = m ? col(m.color) : n.color ? col(n.color) : null, h = b.h = walked ? 0.42 : 0.18, sig = JSON.stringify([n, m, been[n.id], hot, i, b.w]); // 走过的变厚、变实
       if (g.userData.shown === sig) continue;
       g.userData.shown = sig;
+      if (g.userData.card) told.add(why[n.id]);
       later(o, g.userData.card ? lift[n.id] || 0 : 0, () => {
         const old = g.userData.card;
         if (old) drop(K, old);
@@ -474,7 +478,18 @@ VIEWS.graph = {
     const legend = [...new Map(Object.values(x.marks).filter((m) => m.label).map((m) => [m.label, m.color]))].map(([l, c]) => ({ c, t: text(K, '■ ' + l, 0.31, { ink: mix(col(c), '#000000', 0.1), align: 'l' }) }));
     sync(layer(V, 'legend'), Object.fromEntries(legend.map(({ c, t }, i) => ['leg' + t.userData.text, [c + i, () => K.at(t, -V.W / 2 + 0.25 + legend.slice(0, i).reduce((a, q) => a + q.t.userData.w + 0.4, 0), V.h + 0.012, V.legZ)]])), o);
     const said = !x.found ? '' : cyc.length ? `有环 · ${cyc.length} 个节点` : '没有环';
-    swap(layer(V, 'found'), said ? { found: [said, () => corner(V, said, 0.36, cyc.length ? C.c5 : C.c6), E.find((q) => q.ev === 'cycle' && !q.ids)] } : {}, o, done);
+    const F = layer(V, 'found'), was = keyed(F, 'found').find((g) => !g.userData.leaving), none = E.filter((q) => q.ev === 'cycle' && !q.ids), first = said === '没有环' && !(was && was.userData.sig === said) ? none[0] : null;
+    swap(F, said ? { found: [said, () => corner(V, said, 0.36, cyc.length ? C.c5 : C.c6), first] } : {}, o, first ? turn(first) : done);
+    // 又做了一遍、结论还是原来的：排出的、环上的节点照样一个个抬一下；没有环的，沿着边再找一圈，然后“没有环”亮一下
+    named.forEach(([id, q], i) => { if (!told.has(q) && keep.has('node:' + id)) { const g = keyed(V, 'node:').find((g) => g.userData.key === 'node:' + id); o.play(500, (k) => { if (g.userData.card) g.userData.card.position.y = 0.4 * Math.sin(Math.PI * k); }, each * i, q); } });
+    let free = first ? turn(first) + 400 : 0;
+    for (const q of none) if (q !== first) {
+      const step = Math.min(300, 1200 / Math.max(1, L.E.length)), t = Math.max(free, turn(q));
+      free = t + step * L.E.length + 600;
+      L.E.forEach((d, i) => { const curve = edgeCurve(T, d, L.lr, V.h + 0.3); passing(V, o, K.solid(new T.SphereGeometry(0.17, 18, 12), C.c6, { edges: false, glow: 0.4 }), step, (m, k) => m.position.copy(curve.getPoint(k)), t + step * i, q); });
+      const label = said === '没有环' ? keyed(F, 'found').find((g) => !g.userData.leaving) : null, blink = (g, k) => { g.scale.setScalar(1 + 0.25 * Math.sin(Math.PI * k)); g.userData.fade = 1 - 0.7 * Math.sin(2 * Math.PI * k) ** 2; };
+      if (label) o.play(600, (k) => blink(label, k), t + step * L.E.length, q); else if (!said) passing(V, o, corner(V, '没有环', 0.36, C.c6), 900, (g, k) => { g.userData.fade = Math.min(1, 5 * k, 5 - 5 * k); }, t + step * L.E.length, q);
+    }
   },
   read(V) {
     const nodes = {}, say = (t) => (t ? t.userData.text : null);
