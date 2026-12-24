@@ -1,27 +1,21 @@
 // 张量、分布、分档、图：tensor、dist、buckets、graph 的 3D 画法。只有画法，没有规矩：状态是构建时算好的。
 // 接口和共用的小工具见 ../scene_views.js 开头和 ../references/scene-player.md。
-import { VIEWS, U, C, col, mix, em, text, texts, sync, slide, keyed, retire, slab, put, drop } from '../scene_views.js';
+import { VIEWS, U, C, col, mix, em, text, texts, sync, slide, keyed, retire, slab, put, drop, happened, later, pace, layer } from '../scene_views.js';
 
 const num3 = (v) => (Math.abs(v) < 1e-9 ? '0' : String(+v.toPrecision(3))), pct = (v) => num3(v * 100) + '%';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const LEAN = Math.PI / 2 - 0.98; // 默认镜头从 0.98 弧度往下看：字仰起这么多就正对着人
 const RISE = Math.cos(0.98) / Math.sin(0.98); // 高 1 在画面上等于往后退这么多
 const stand = (K, t) => { const g = new K.THREE.Group(); g.rotation.x = LEAN; g.add(t); return g; };
-// V.dyn 里单独的一层：sync 会拿掉同一层里不在名单上的，几样东西各自增删就各用一层
-function on(V, name) {
-  let g = V.dyn.children.find((c) => c.userData.key === '@' + name);
-  if (!g) { g = new V.K.THREE.Group(); g.userData.key = '@' + name; V.dyn.add(g); }
-  return { ...V, dyn: g };
-}
-const later = (o, ms) => (o.play && ms ? { ...o, play: (t, f, d = 0) => o.play(t, f, d + ms) } : o);
+const delayed = (o, ms) => (o.play && ms ? { ...o, play: (t, f, d = 0) => o.play(t, f, d + ms) } : o);
 const together = (o, spread = 400) => (o.play ? { ...o, play: (t, f, d = 0) => o.play(t, f, Math.min(d, spread)) } : o); // 几十格一起出来，不一格格等
 // 过一会儿才换的：新的那个先藏着。全透明的东西照样会挡住它后面的旧字
 function swap(L, want, o, ms, spread = 0) {
-  sync(L, want, together(later(o, ms), spread));
-  if (o.play && ms) for (const g of L.dyn.children) if (g.userData.fade === 0) { g.visible = false; o.play(1, () => { g.visible = true; }, ms); }
+  sync(L, want, together(delayed(o, ms), spread));
+  if (o.play && ms) for (const g of L.dyn.children) if (g.userData.fade === 0) { g.visible = false; later(o, ms, () => { g.visible = true; }); }
 }
 const waits = (o) => (o.beat.some((q) => q.op === 'pulse') ? 600 : 0); // 连线上有亮点在走：到了再变
-const shownIn = (V, name) => on(V, name).dyn.children.flatMap(texts);
+const shownIn = (V, name) => layer(V, name).dyn.children.flatMap(texts);
 // 标题一行：小字类别 + 标题，右边留 room；返回标题下面从哪开始（离后沿多远）
 function head(V, kind, room, z = -V.D / 2 + 0.38) {
   const { K, e } = V, y = V.h + 0.012, k = text(K, kind, 0.27, { ink: C.muted, align: 'l' }), x = -V.W / 2 + 0.25;
@@ -62,16 +56,10 @@ function parts(G, dim, a, b) {
   const [l0, l1] = of(G.L, -3), [r0, r1] = of(G.R, -2), [c0, c1] = of(G.C, -1);
   return G.L.map((_, l) => l).filter((l) => l >= l0 && l <= l1).map((l) => { const p = G.at(l, r0, c0), q = G.at(l, r1, c1); return [p[0] - G.cw / 2, q[0] + G.cw / 2, p[2] - G.ch / 2, q[2] + G.ch / 2, p[1]]; });
 }
-// 这一拍里飞到张量 id 的块：[从哪个张量, 那边的哪一片, 落在这边的哪一片]
-function flights(id, beat) {
-  const size = (t, d) => TENSORS[t].shape[d], out = [], cut = (o, list) => { let at = 0; return list.map((t) => { const n = size(t, o.dim); at += n; return [t, [o.dim, at - n, at - 1]]; }); };
-  for (const o of beat) {
-    if (o.op === 'take' && o.into === id) out.push([o.ent, [o.dim, o.index, o.index], []]);
-    if (o.op === 'split') for (const [t, q] of cut(o, o.into)) if (t === id) out.push([o.ent, q, []]);
-    if (o.op === 'concat' && o.ent === id) for (const [t, q] of cut(o, o.from)) out.push([t, [], q]);
-    if ((o.op === 'add' || o.op === 'matmul') && o.ent === id) for (const t of o.from) if (t !== id) out.push([t, [], []]);
-  }
-  return out;
+// 这一拍里飞到这个张量的块：[从哪个张量, 那边的哪一片, 落在这边的哪一片]。切开、拼起来切在哪看事件；相加、相乘是整块飞，从哪来操作里写着（只有形状、没算出数时也飞）
+function flights(id, o) {
+  const cut = o.events.filter((q) => q.ev === 'moved' && q.to === id).map((q) => { const part = [q.dim, q.range[0], q.range[1] - 1]; return q.ent === q.from ? [q.from, part, []] : [q.from, [], part]; });
+  return [...cut, ...o.beat.filter((q) => (q.op === 'add' || q.op === 'matmul') && q.ent === id).flatMap((q) => q.from.filter((t) => t !== id).map((t) => [t, [], []]))];
 }
 VIEWS.tensor = {
   make(V) {
@@ -87,10 +75,9 @@ VIEWS.tensor = {
   },
   show(V, x, o) {
     const { K, e } = V, T = K.THREE, s = x.shape, n = s.length, G = V.G = grid(V, s), top = V.base - 0.05;
-    V.shape = s;
     const named = e.dims && String(s) === String(e.shape), name = (i) => (named ? e.dims[i] + ' ' : '') + s[i]; // 换过形状，原来各维的名字就不作数了
     // 板子、下标、各维的名字：形状变了才换
-    sync(on(V, 'board'), {
+    sync(layer(V, 'board'), {
       ['board' + s]: ['', () => {
         const g = new T.Group(), say = (str, size, X, Y, Z, opt) => { const t = text(K, str, size, { ink: C.muted, ...opt }); t.userData.text = undefined; g.add(K.at(t, X, Y, Z)); };
         G.L.forEach((l, a) => {
@@ -112,20 +99,21 @@ VIEWS.tensor = {
     }, o);
     const dz = V.flip ? V.headZ - 0.45 : V.headZ + (e.sub ? 0.42 : 0) + 0.42, gap = 0.4;
     const labs = (n < 2 ? [name(0) + ' →'] : [...(n > 2 ? [name(0) + ' 层'] : []), name(n - 2) + ' ↓', name(n - 1) + ' →']).map((t) => text(K, t, 0.31, { ink: '#495057', align: 'l' }));
-    sync(on(V, 'dims'), Object.fromEntries(labs.map((t, i) => ['dim' + i, [String(s) + i, () => K.at(t, -V.W / 2 + 0.25 + labs.slice(0, i).reduce((a, q) => a + q.userData.w + gap, 0), top + 0.012, dz)]])), o);
-    sync(on(V, 'shape'), { shape: [String(s), () => K.at(corner(V, s.join(' × '), 0.36, '#495057'), V.W / 2 - 0.2, top + 0.012, V.headZ)] }, o);
+    sync(layer(V, 'dims'), Object.fromEntries(labs.map((t, i) => ['dim' + i, [String(s) + i, () => K.at(t, -V.W / 2 + 0.25 + labs.slice(0, i).reduce((a, q) => a + q.userData.w + gap, 0), top + 0.012, dz)]])), o);
+    sync(layer(V, 'shape'), { shape: [String(s), () => K.at(corner(V, s.join(' × '), 0.36, '#495057'), V.W / 2 - 0.2, top + 0.012, V.headZ)] }, o);
     // 飞过来的块落地了，数才出来
-    const come = o.play ? flights(e.id, o.beat) : [], late = come.length ? 850 : waits(o);
-    for (const [from, a, b] of come) {
+    const come = o.play ? flights(e.id, o) : [], step = Math.min(250, 1200 / Math.max(1, come.length)), late = come.length ? 850 + step * (come.length - 1) : waits(o);
+    for (const [i, [from, a, b]] of come.entries()) { // 几块按先后动身
       const A = TENSORS[from], hull = (v, q) => { const P = parts(v.G, ...q), at = v.group.position, f = P[0], l = P[P.length - 1]; return [(f[0] + l[1]) / 2 + at.x, (f[4] + l[4]) / 2 + 0.25, (l[2] + f[3]) / 2 + at.z, l[1] - f[0], l[4] - f[4] + 0.2, f[3] - l[2]]; };
       const p = hull(A, a), q = hull(V, b), g = K.solid(new T.BoxGeometry(1, 1, 1), C.c1, { opacity: 0.55 }), lift = 0.6 + 0.12 * Math.hypot(q[0] - p[0], q[2] - p[2]), me = V.group.position;
-      V.dyn.add(g);
+      g.visible = false; V.dyn.add(g);
       o.play(1000, (k) => {
+        g.visible = true;
         const m = p.map((v, i) => v + (q[i] - v) * k);
         g.position.set(m[0] - me.x, m[1] + lift * Math.sin(Math.PI * k), m[2] - me.z); g.scale.set(m[3], m[4], m[5]);
         g.userData.fade = k < 0.85 ? 1 : (1 - k) / 0.15;
         if (k === 1) drop(K, g);
-      });
+      }, step * i);
     }
     // 格子
     const all = cellsIn(G), nums = Object.values(x.vals), lo = Math.min(...nums), hi = Math.max(...nums), seen = all.filter((q) => !q.gap && x.vals[q.i] !== undefined).map((q) => num3(x.vals[q.i]));
@@ -144,9 +132,9 @@ VIEWS.tensor = {
         return K.at(g, ...p);
       }];
     });
-    swap(on(V, 'cells'), want, o, late, 400);
+    swap(layer(V, 'cells'), want, o, late, 400);
     // 框出来的一片：每一层上各一圈
-    const S = on(V, 'slices'), keep = new Set(), caps = Object.entries(x.slices).filter(([, q]) => q.label);
+    const S = layer(V, 'slices'), keep = new Set(), caps = Object.entries(x.slices).filter(([, q]) => q.label);
     for (const [id, q] of Object.entries(x.slices)) parts(G, q.dim, q.from, q.to).forEach((to, k) => {
       const key = `slice:${k}:${id}`, tall = 0.2;
       keep.add(key);
@@ -162,25 +150,25 @@ VIEWS.tensor = {
     });
     retire(S, 'slice:', keep, o);
     const lab = caps.map(([, q]) => text(K, q.label, 0.33, { ink: mix(col(q.color), '#000000', 0.2), align: 'l' }));
-    sync(on(V, 'caps'), Object.fromEntries(caps.map(([id, q], i) => ['cap:' + id, [q.label + q.color + i, () => K.at(lab[i], -V.W / 2 + G.left + lab.slice(0, i).reduce((a, t) => a + t.userData.w + 0.4, 0), top + 0.012, V.flip ? V.headZ - 0.87 : V.D / 2 - 0.25)]])), o);
+    sync(layer(V, 'caps'), Object.fromEntries(caps.map(([id, q], i) => ['cap:' + id, [q.label + q.color + i, () => K.at(lab[i], -V.W / 2 + G.left + lab.slice(0, i).reduce((a, t) => a + t.userData.w + 0.4, 0), top + 0.012, V.flip ? V.headZ - 0.87 : V.D / 2 - 0.25)]])), o);
   },
   read(V) {
     const cells = {}, tall = {}, slices = {}, say = {};
     let drawn = 0;
-    for (const g of on(V, 'cells').dyn.children) {
+    for (const g of layer(V, 'cells').dyn.children) {
       drawn++;
       if (!g.userData.has) continue;
       const i = cellOf(V, g.position.x, g.position.y, g.position.z);
       cells[i] = i in cells ? cells[i] + '|' + texts(g).join('') : texts(g).join('');
       if (V.e.heat) tall[i] = +((g.userData.h - CELL) / HOT / Math.min(1, V.G.ch) + 1e-9).toFixed(2);
     }
-    for (const g of on(V, 'caps').dyn.children) say[g.userData.key.slice(4)] = texts(g).join('');
-    for (const g of keyed(on(V, 'slices'), 'slice:')) { // 从框的两个角反查圈住了哪几格
+    for (const g of layer(V, 'caps').dyn.children) say[g.userData.key.slice(4)] = texts(g).join('');
+    for (const g of keyed(layer(V, 'slices'), 'slice:')) { // 从框的两个角反查圈住了哪几格
       const id = g.userData.key.split(':').slice(2).join(':'), [a, b, z0, z1, y] = g.userData.q, d = g.userData.dim;
       const p = cellOf(V, a + 0.05, y, z0 + 0.05)[d], q = cellOf(V, b - 0.05, y, z1 - 0.05)[d], was = slices[id];
       slices[id] = [d, was ? was[1] : p, q, say[id] || ''];
     }
-    return { shape: shownIn(V, 'shape').join('|'), dims: on(V, 'dims').dyn.children.flatMap(texts), cells, drawn, slices, ...(V.e.heat ? { tall } : {}) };
+    return { shape: shownIn(V, 'shape').join('|'), dims: layer(V, 'dims').dyn.children.flatMap(texts), cells, drawn, slices, ...(V.e.heat ? { tall } : {}) };
   },
   // 落在格子的右上角，不压着数；几层隔得开，靠这个点反查得回来
   spot(V, at) { if (at === undefined) return [0, V.h, 0]; const G = V.G, i = [0, 0, ...at].slice(-3), p = G.at(G.n > 2 ? slot(G.L, i[0]) : 0, slot(G.R, i[1]), slot(G.C, i[2])); return [p[0] + G.cw * 0.32, p[1] + 0.16, p[2] - G.ch * 0.3]; },
@@ -219,9 +207,8 @@ VIEWS.dist = {
     if (V.belt) put(V, K.box(W - 0.4, 0.05, 0.62, '#eceae2', 0.05, { edges: false }), 0, V.h, V.zs);
   },
   show(V, x, o) {
-    const { K, W } = V, T = K.THREE, zero = V.at(0, x.prob), pick = x.pick, soon = later(o, waits(o)), text3 = (q) => (x.prob ? pct(q.v) : num3(q.v));
-    const drawn = o.play && o.beat.some((q) => q.op === 'pick' && q.ent === V.e.id && q.u !== undefined) ? 1150 : 0; // 先看 u 落在哪，再亮抽中的
-    sync(on(V, 'unit'), { unit: [String(x.prob), () => corner(V, x.prob ? '概率 %' : '分数' + (V.e.unit ? `（${V.e.unit}）` : ''), 0.32, C.muted)] }, o);
+    const { K, W } = V, T = K.THREE, zero = V.at(0, x.prob), pick = x.pick, soon = delayed(o, waits(o)), text3 = (q) => (x.prob ? pct(q.v) : num3(q.v));
+    sync(layer(V, 'unit'), { unit: [String(x.prob), () => corner(V, x.prob ? '概率 %' : '分数' + (V.e.unit ? `（${V.e.unit}）` : ''), 0.32, C.muted)] }, o);
     slide(V, 'zero', [zero], o, () => K.solid(new T.BoxGeometry(V.lying ? 0.05 : W - 0.4, 0.05, V.lying ? V.line(x.bars.length - 1) - V.line(0) + V.bw : 0.05), '#868e96', { edges: false }), (g, [a]) => (V.lying ? g.position.set(a, V.h + 0.03, (V.line(0) + V.line(x.bars.length - 1)) / 2) : g.position.set(0, a + 0.02, V.zb + V.deep / 2 + 0.05)));
     x.bars.forEach((q, i) => {
       const a = V.at(q.v, x.prob), to = q.cut ? [zero, zero + 0.1] : [zero, a], hue = q.cut ? '#b4bac2' : V.hue[q.id];
@@ -238,8 +225,7 @@ VIEWS.dist = {
       val.add(stand(K, text(K, s, V.lying ? V.fit : 0.44, { ink: q.cut ? C.muted : C.ink, align: V.lying ? 'l' : 'c', max: V.lying ? 1.2 : V.st - 0.08 })));
     });
     // 名字；挑中的那根：名字换成绿牌子，脚下一圈绿边
-    const names = on(V, 'names');
-    swap(names, Object.fromEntries(x.bars.map((q, i) => { const got = !!pick && pick.id === q.id; return ['name:' + q.id, [`${got}${q.cut}${zero}`, () => {
+    const name = (pick, o, drawn) => swap(layer(V, 'names'), Object.fromEntries(x.bars.map((q, i) => { const got = !!pick && pick.id === q.id; return ['name:' + q.id, [`${got}${q.cut}${zero}`, () => {
       const g = new T.Group(), t = text(K, q.label, V.fit, { ink: got ? '#ffffff' : q.cut ? C.muted : C.ink, max: V.lying ? V.from + W / 2 - 0.4 : V.st });
       const w = t.userData.w + 0.16, d = V.lying ? V.bw : 0.52;
       if (got) {
@@ -251,9 +237,18 @@ VIEWS.dist = {
       g.userData.got = got;
       return V.lying ? K.at(g, V.from - 0.1 - w / 2, V.h, V.line(i)) : K.at(g, V.line(i), V.h, V.zl);
     }]]; })), o, drawn);
+    // 一拍里抽了几次就演几次；按 u 抽的，先看 u 落在哪，再亮抽中的
+    const E = happened(V, o, 'picked'), span = (q) => (q.how === 'u' ? 1500 : 500), p = pace(o, E.reduce((a, q) => a + span(q), 0));
+    let t = 0;
+    for (const [i, q] of E.entries()) {
+      const pick = i === E.length - 1 ? x.pick : { id: q.id, u: o.beat[q.op].u ?? null };
+      later(p, t, () => { name(pick, p, q.how === 'u' ? 1150 : 0); if (V.belt) pinTo(pick, p, q.how === 'u'); });
+      t += span(q);
+    }
+    if (!E.length) { name(pick, o, 0); if (V.belt) pinTo(pick, o, false); }
     if (!V.belt) return;
     // 累加的带子：留下的几段首尾相接，一共 100%
-    const B = on(V, 'belt'), keep = new Set(), long = W - 0.4;
+    const B = layer(V, 'belt'), keep = new Set(), long = W - 0.4;
     let sum = 0;
     if (x.prob) for (const q of x.bars) if (!q.cut) {
       const key = 'seg:' + q.id, w = long * q.v, to = [-long / 2 + long * sum, w];
@@ -263,21 +258,22 @@ VIEWS.dist = {
       if (w >= em(q.label) * 0.36 + 0.1) { const t = text(K, q.label, 0.32); t.userData.text = undefined; g.add(K.at(t, 0, 0.092, 0)); }
     }
     retire(B, 'seg:', keep, o);
-    const u = pick && pick.u != null ? pick.u : null, P = on(V, 'pin');
-    if (u === null) { retire(P, 'u', new Set(), o); return; }
-    const to = [-long / 2 + long * u];
-    const pin = slide(P, 'u', to, drawn ? { ...o, play: (t, f, d) => o.play(1000, f, d) } : o, () => {
-      const g = new T.Group(), tip = new T.ConeGeometry(0.15, 0.36, 16);
-      tip.rotateX(Math.PI);
-      g.add(K.at(K.solid(tip, C.c5, { edges: false }), 0, 0.42, 0), K.at(K.box(0.04, 0.3, 0.6, C.c5, 0.01, { edges: false }), 0, 0, 0));
-      const s = text(K, 'u = ' + num3(u), 0.38, { ink: C.c5, align: u > 0.75 ? 'r' : 'l' });
-      g.add(K.at(stand(K, s), u > 0.75 ? -0.25 : 0.25, 0.48, -0.32));
-      return g;
-    }, (g, [a]) => g.position.set(a, V.h + 0.02, V.zs), [-long / 2]);
-    pin.userData.mark = true;
+    function pinTo(pick, o, drawn) {
+      const u = pick && pick.u != null ? pick.u : null, P = layer(V, 'pin'), key = 'u:' + u, far = V.W - 0.4;
+      retire(P, 'u:', new Set([key]), o);
+      if (u === null) return;
+      slide(P, key, [-far / 2 + far * u], drawn ? { ...o, play: (t, f, d) => o.play(1000, f, d) } : o, () => {
+        const g = new T.Group(), tip = new T.ConeGeometry(0.15, 0.36, 16);
+        tip.rotateX(Math.PI);
+        g.add(K.at(K.solid(tip, C.c5, { edges: false }), 0, 0.42, 0), K.at(K.box(0.04, 0.3, 0.6, C.c5, 0.01, { edges: false }), 0, 0, 0));
+        const s = text(K, 'u = ' + num3(u), 0.38, { ink: C.c5, align: u > 0.75 ? 'r' : 'l' });
+        g.add(K.at(stand(K, s), u > 0.75 ? -0.25 : 0.25, 0.48, -0.32));
+        return g;
+      }, (g, [a]) => g.position.set(a, V.h + 0.02, V.zs), [-far / 2]);
+    }
   },
   read(V) {
-    const long = V.W - 0.4, names = Object.fromEntries(keyed(on(V, 'names'), 'name:').map((g) => [g.userData.key.slice(5), g])), zero = V.dyn.children.find((c) => c.userData.key === 'zero');
+    const long = V.W - 0.4, names = Object.fromEntries(keyed(layer(V, 'names'), 'name:').map((g) => [g.userData.key.slice(5), g])), zero = V.dyn.children.find((c) => c.userData.key === 'zero');
     const base = V.lying ? zero.position.x : zero.position.y - 0.02;
     const len = (g) => { const b = g.children[0], c = V.lying ? b.position.x : b.position.y, l = V.lying ? b.scale.x : b.scale.y; return l <= 0.03 ? 0 : c > base ? l : -l; };
     const bars = keyed(V, 'bar:').sort((a, b) => (V.lying ? a.position.z - b.position.z : a.position.x - b.position.x)), most = Math.max(1e-9, ...bars.filter((g) => !g.userData.cut).map((g) => Math.abs(len(g))));
@@ -287,8 +283,8 @@ VIEWS.dist = {
       got: Object.keys(names).filter((id) => names[id].userData.got),
     };
     if (V.belt) {
-      const pin = keyed(on(V, 'pin'), 'u')[0];
-      out.belt = keyed(on(V, 'belt'), 'seg:').sort((a, b) => a.position.x - b.position.x).map((g) => [g.userData.key.slice(4), +(g.userData.q[1] / long + 1e-9).toFixed(3)]);
+      const pin = keyed(layer(V, 'pin'), 'u:')[0];
+      out.belt = keyed(layer(V, 'belt'), 'seg:').sort((a, b) => a.position.x - b.position.x).map((g) => [g.userData.key.slice(4), +(g.userData.q[1] / long + 1e-9).toFixed(3)]);
       out.u = pin ? [+((pin.position.x + long / 2) / long + 1e-9).toFixed(3), texts(pin).join('')] : null;
     }
     return out;
@@ -316,49 +312,54 @@ VIEWS.buckets = {
     V.y = V.h + 0.16;
   },
   show(V, x, o) {
-    const { K, e, W } = V, T = K.THREE, unit = e.unit ? ' ' + e.unit : '', late = o.beat.some((q) => q.op === 'land' && q.ent === e.id) ? 700 : 0, soon = later(o, waits(o));
-    const got = x.drops.filter((q) => q.ok).map((q) => q.mark);
-    swap(on(V, 'ticks'), Object.fromEntries(e.marks.map((m) => ['tick:' + m, [String(got.includes(m)), () => { // 用上的那一档：绿牌子
-      const g = new T.Group(), on_ = got.includes(m);
-      g.add(K.at(K.box(0.07, on_ ? 0.16 : 0.06, 0.36, on_ ? C.c6 : '#495057', 0.01, { edges: false }), 0, 0.16, 0));
-      const t = text(K, m, 0.38, { ink: on_ ? '#ffffff' : C.ink });
-      if (on_) g.add(K.at(K.box(t.userData.w + 0.24, 0.06, 0.46, C.c6, 0.1, { edges: false }), 0, 0, 0.45));
-      g.add(K.at(t, 0, 0.072, 0.45));
-      g.userData.got = on_;
-      return K.at(g, V.at(m), V.h, V.zr);
-    }]])), o, late);
-    const was = new Set(keyed(on(V, 'drops'), 'drop:').map((g) => g.userData.key));
-    sync(on(V, 'drops'), Object.fromEntries(x.drops.map((q, i) => ['drop:' + q.id, [JSON.stringify([i, q]), () => {
-      const g = new T.Group(), c = q.ok ? V.hue[q.id] : C.c5, a = V.at(q.v), b = q.mark === null ? null : V.at(q.mark), H = 0.3 + V.step * (i + 1), near = e.marks.some((m) => Math.abs(V.at(m) - a) < 0.3), row = V.zr + 0.92 + 0.42 * i;
-      const place = (t, X, y, z, up) => { const w = t.userData.w / 2 + 0.1; g.add(K.at(up ? stand(K, t) : t, clamp(X, -W / 2 + w, W / 2 - w), y, z)); };
-      g.add(K.at(K.solid(new T.SphereGeometry(0.17, 20, 14), c, { edges: false }), a, V.y + 0.15, V.zr));
-      const s0 = V.zr + (near ? 0.7 : 0.18), s1 = row - 0.2; // 牵到前面名字上的一根线；正好在刻度边上的从刻度的数下面起，不划过那个数
-      if (s1 > s0) g.add(K.at(K.box(0.05, 0.03, s1 - s0, c, 0.01, { edges: false }), a, V.h, (s0 + s1) / 2));
-      if (b === null || b === a) g.add(K.at(K.box(0.04, H - 0.1, 0.04, c, 0.01, { edges: false }), a, V.y + 0.2, V.zr));
-      if (b !== null && b !== a) {
-        const curve = new T.QuadraticBezierCurve3(new T.Vector3(a, V.y + 0.2, V.zr), new T.Vector3((a + b) / 2, V.y + 2 * H - 0.2, V.zr), new T.Vector3(b, V.y + 0.08, V.zr));
-        const tip = new T.ConeGeometry(0.13, 0.32, 14); tip.translate(0, -0.16, 0);
-        const cone = K.solid(tip, c, { edges: false }); cone.position.copy(curve.getPoint(1)); cone.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), curve.getTangent(1));
-        g.add(K.solid(new T.TubeGeometry(curve, 30, 0.045, 8), c, { edges: false }), cone);
-        g.userData.curve = curve;
+    const { K, e, W } = V, T = K.THREE, unit = e.unit ? ' ' + e.unit : '', E = happened(V, o, 'landed', 'rejected').filter((q) => x.drops.some((d) => d.id === q.id));
+    const pose = (drops, o, ev) => { // ev：刚落下的那个
+      const late = ev ? 700 + waits(o) : 0, soon = delayed(o, waits(o)), got = drops.filter((q) => q.ok).map((q) => q.mark);
+      swap(layer(V, 'ticks'), Object.fromEntries(e.marks.map((m) => ['tick:' + m, [String(got.includes(m)), () => { // 用上的那一档：绿牌子
+        const g = new T.Group(), on_ = got.includes(m);
+        g.add(K.at(K.box(0.07, on_ ? 0.16 : 0.06, 0.36, on_ ? C.c6 : '#495057', 0.01, { edges: false }), 0, 0.16, 0));
+        const t = text(K, m, 0.38, { ink: on_ ? '#ffffff' : C.ink });
+        if (on_) g.add(K.at(K.box(t.userData.w + 0.24, 0.06, 0.46, C.c6, 0.1, { edges: false }), 0, 0, 0.45));
+        g.add(K.at(t, 0, 0.072, 0.45));
+        g.userData.got = on_;
+        return K.at(g, V.at(m), V.h, V.zr);
+      }]])), o, late);
+      sync(layer(V, 'drops'), Object.fromEntries(drops.map((q, i) => ['drop:' + q.id, [JSON.stringify([i, q]), () => {
+        const g = new T.Group(), c = q.ok ? V.hue[q.id] : C.c5, a = V.at(q.v), b = q.mark === null ? null : V.at(q.mark), H = 0.3 + V.step * (i + 1), near = e.marks.some((m) => Math.abs(V.at(m) - a) < 0.3), row = V.zr + 0.92 + 0.42 * i;
+        const place = (t, X, y, z, up) => { const w = t.userData.w / 2 + 0.1; g.add(K.at(up ? stand(K, t) : t, clamp(X, -W / 2 + w, W / 2 - w), y, z)); };
+        g.add(K.at(K.solid(new T.SphereGeometry(0.17, 20, 14), c, { edges: false }), a, V.y + 0.15, V.zr));
+        const s0 = V.zr + (near ? 0.7 : 0.18), s1 = row - 0.2; // 牵到前面名字上的一根线；正好在刻度边上的从刻度的数下面起，不划过那个数
+        if (s1 > s0) g.add(K.at(K.box(0.05, 0.03, s1 - s0, c, 0.01, { edges: false }), a, V.h, (s0 + s1) / 2));
+        if (b === null || b === a) g.add(K.at(K.box(0.04, H - 0.1, 0.04, c, 0.01, { edges: false }), a, V.y + 0.2, V.zr));
+        if (b !== null && b !== a) {
+          const curve = new T.QuadraticBezierCurve3(new T.Vector3(a, V.y + 0.2, V.zr), new T.Vector3((a + b) / 2, V.y + 2 * H - 0.2, V.zr), new T.Vector3(b, V.y + 0.08, V.zr));
+          const tip = new T.ConeGeometry(0.13, 0.32, 14); tip.translate(0, -0.16, 0);
+          const cone = K.solid(tip, c, { edges: false }); cone.position.copy(curve.getPoint(1)); cone.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), curve.getTangent(1));
+          g.add(K.solid(new T.TubeGeometry(curve, 30, 0.045, 8), c, { edges: false }), cone);
+          g.userData.curve = curve;
+        }
+        const pad = num3(Math.abs((q.mark ?? 0) - q.v)), says = q.mark === null ? '没有合适的档' : +pad === 0 ? '正好' : e.mode === 'down' ? `多出 ${pad}${unit}` : `补 ${pad}${unit}`;
+        place(text(K, q.label ?? q.v + unit, 0.34, { ink: mix(c, '#000000', 0.2), max: W - 0.4 }), a, V.h + 0.02, row);
+        place(text(K, q.mark !== null && !q.ok ? `要${says}，补得太多，不用这一档` : says, 0.36, { ink: q.ok ? C.ink : C.c5, max: W - 0.4 }), b === null ? a : (a + b) / 2, V.y + H + 0.28, V.zr, true);
+        Object.assign(g.userData, { red: !q.ok, x: a, end: b === null ? null : b });
+        return g;
+      }]])), soon);
+      const g = ev && keyed(layer(V, 'drops'), 'drop:').find((d) => !d.userData.leaving && d.userData.key === 'drop:' + ev.id);
+      if (g && g.userData.curve) { // 一颗珠子顺着弧滚到那一档；补得太多的滚到了又退回来
+        const ok = ev.ev === 'landed', m = K.solid(new T.SphereGeometry(0.14, 16, 12), ok ? C.c6 : C.c5, { edges: false });
+        m.visible = false; V.dyn.add(m);
+        soon.play(ok ? 800 : 1200, (k) => { m.visible = true; m.position.copy(g.userData.curve.getPoint(ok ? k : k < 0.6 ? k / 0.6 : (1 - k) / 0.4)); if (k === 1) drop(K, m); }, 250);
       }
-      const pad = num3(Math.abs((q.mark ?? 0) - q.v)), says = q.mark === null ? '没有合适的档' : +pad === 0 ? '正好' : e.mode === 'down' ? `多出 ${pad}${unit}` : `补 ${pad}${unit}`;
-      place(text(K, q.label ?? q.v + unit, 0.34, { ink: mix(c, '#000000', 0.2), max: W - 0.4 }), a, V.h + 0.02, row);
-      place(text(K, q.mark !== null && !q.ok ? `要${says}，补得太多，不用这一档` : says, 0.36, { ink: q.ok ? C.ink : C.c5, max: W - 0.4 }), b === null ? a : (a + b) / 2, V.y + H + 0.28, V.zr, true);
-      Object.assign(g.userData, { red: !q.ok, x: a, end: b === null ? null : b });
-      return g;
-    }]])), soon);
-    if (o.play) for (const g of keyed(on(V, 'drops'), 'drop:')) if (!was.has(g.userData.key) && g.userData.curve) { // 一颗珠子顺着弧滚到那一档
-      const m = K.solid(new T.SphereGeometry(0.14, 16, 12), C.c6, { edges: false });
-      m.userData.fade = 0; V.dyn.add(m);
-      soon.play(800, (k) => { m.userData.fade = 1; m.position.copy(g.userData.curve.getPoint(k)); if (k === 1) drop(K, m); }, 250);
-    }
+    };
+    const p = pace(o, 1450 * E.length); // 一拍里来了几个就一个一个落
+    E.forEach((q, i) => later(p, 1450 * i, () => pose(x.drops.filter((d) => !E.slice(i + 1).some((v) => v.id === d.id)), p, q)));
+    if (!E.length) pose(x.drops, o);
   },
   read(V) {
-    const T = keyed(on(V, 'ticks'), 'tick:'), name = (g) => texts(g).join('');
+    const T = keyed(layer(V, 'ticks'), 'tick:'), name = (g) => texts(g).join('');
     return {
       marks: [...T].sort((a, b) => a.position.x - b.position.x).map(name), got: T.filter((g) => g.userData.got).map(name),
-      drops: Object.fromEntries(keyed(on(V, 'drops'), 'drop:').map((g) => {
+      drops: Object.fromEntries(keyed(layer(V, 'drops'), 'drop:').map((g) => {
         const { end, red, x } = g.userData, to = g.userData.curve ? g.userData.curve.getPoint(1).x : end;
         return [g.userData.key.slice(5), [V.val(x), to === null ? null : name(T.find((t) => Math.abs(t.position.x - to) < 0.01)), red, ...texts(g)]];
       })),
@@ -420,9 +421,14 @@ VIEWS.graph = {
   },
   show(V, x, o) {
     const { K } = V, T = K.THREE, L = layout(V, x), been = Object.fromEntries(x.visited.map((q) => [q.id, q.n])), cyc = (x.found && x.found.cycle) || [], keep = new Set();
+    // 哪些节点因为什么变：走到的、排出的、在环上的按先后一个个亮起来（抬一下）；操作点名改的马上抬；次序和结论作废的只是换掉
+    const lift = {}, E = happened(V, o, 'visited', 'sorted', 'cycle'), named = E.flatMap((q) => (q.ev === 'visited' ? [q.id] : q.ev === 'sorted' ? q.order : q.ids || [])), each = Math.min(260, 1500 / Math.max(1, named.length));
+    named.forEach((id, i) => { lift[id] ??= each * i; });
+    for (const q of o.beat) if (q.ent === V.e.id) for (const id of q.op === 'mark' ? q.ids || [] : q.op === 'node' ? [q.id] : []) lift[id] ??= 0;
+    const done = named.length > 1 ? each * named.length : 0;
     V.nodes = L.B;
     const inCycle = (q) => cyc.some((a, i) => q.from === a && q.to === cyc[(i + 1) % cyc.length]);
-    sync(on(V, 'edges'), Object.fromEntries(L.E.map(({ q, back, p }) => {
+    swap(layer(V, 'edges'), Object.fromEntries(L.E.map(({ q, back, p }) => {
       const kind = inCycle(q) ? 'loop' : q.from in been && q.to in been ? 'been' : '';
       return [`edge:${q.from}>${q.to}`, [JSON.stringify([p, kind, q.label]), () => {
         const g = new T.Group(), c = kind === 'loop' ? C.c5 : kind === 'been' ? '#343a40' : back ? C.c3 : '#9aa2ad', r = kind ? 0.06 : 0.045, curve = edgeCurve(T, { p, back }, L.lr, V.h + 0.12);
@@ -435,42 +441,46 @@ VIEWS.graph = {
         Object.assign(g.userData, { ends: [[a.x, a.z], [b.x, b.z]], loop: kind === 'loop' });
         return g;
       }]];
-    })), together(o));
+    })), o, done, 400);
     for (const n of x.nodes) {
       const b = L.B[n.id], key = 'node:' + n.id, m = x.marks[n.id], walked = n.id in been, hot = cyc.includes(n.id), i = x.order ? x.order.indexOf(n.id) + 1 : 0;
       keep.add(key);
       const g = slide(V, key, [b.x, b.z], o, () => new T.Group(), (obj, q) => obj.position.set(q[0], V.h, q[1]));
       const c = m ? col(m.color) : n.color ? col(n.color) : null, h = b.h = walked ? 0.42 : 0.18, sig = JSON.stringify([n, m, been[n.id], hot, i, b.w]); // 走过的变厚、变实
       if (g.userData.shown === sig) continue;
-      if (g.userData.card) drop(K, g.userData.card);
-      const card = new T.Group(), fill = c ? mix(c, '#ffffff', m || walked ? 0.45 : 0.75) : walked ? '#a9c8ee' : '#f1f3f5', parts = {}, w = b.w, d = b.d;
-      if (hot) card.add(K.box(w + 0.2, 0.1, d + 0.2, C.c5, 0.24, { edges: false }));
-      card.add(K.box(w, h, d, fill, 0.2));
-      const say = (k, s, size, X, Z, opt) => card.add(parts[k] = K.at(text(K, s, size, opt), X, h + 0.012, Z));
-      say('label', n.label, 0.4, 0, n.note ? -0.13 : 0, { max: w - 0.16 });
-      if (n.note) say('note', n.note, 0.28, 0, 0.22, { ink: C.muted, max: w - 0.16 });
-      const badge = (k, s, X, Z, back, ink) => { // 角上的小圆牌
-        const t = text(K, s, 0.3, { ink }), r = Math.max(0.24, t.userData.w / 2 + 0.08);
-        card.add(K.at(K.cyl(r, 0.14, back), X, h - 0.02, Z), K.at(t, X, h + 0.132, Z)); parts[k] = t;
-      };
-      if (walked) badge('n', been[n.id], -w / 2, -d / 2, '#343a40', '#ffffff');
-      if (i) badge('order', i, -w / 2, d / 2, '#ffffff', C.ink);
-      if (n.tag) { const t = text(K, n.tag, 0.27, { ink: '#ffffff' }), W = t.userData.w + 0.16; card.add(K.at(K.box(W, 0.12, 0.34, '#5b6470', 0.08), w / 2 + 0.1 - W / 2, h - 0.02, d / 2), K.at(t, w / 2 + 0.1 - W / 2, h + 0.112, d / 2)); parts.tag = t; }
-      if (o.play && g.userData.shown) o.play(500, (k) => { card.position.y = 0.4 * Math.sin(Math.PI * k); });
-      g.add(card);
-      Object.assign(g.userData, { shown: sig, card, parts, h, hot, mark: m ? m.color || '' : null });
+      g.userData.shown = sig;
+      later(o, g.userData.card ? lift[n.id] || 0 : 0, () => {
+        const old = g.userData.card;
+        if (old) drop(K, old);
+        const card = new T.Group(), fill = c ? mix(c, '#ffffff', m || walked ? 0.45 : 0.75) : walked ? '#a9c8ee' : '#f1f3f5', parts = {}, w = b.w, d = b.d;
+        if (hot) card.add(K.box(w + 0.2, 0.1, d + 0.2, C.c5, 0.24, { edges: false }));
+        card.add(K.box(w, h, d, fill, 0.2));
+        const say = (k, s, size, X, Z, opt) => card.add(parts[k] = K.at(text(K, s, size, opt), X, h + 0.012, Z));
+        say('label', n.label, 0.4, 0, n.note ? -0.13 : 0, { max: w - 0.16 });
+        if (n.note) say('note', n.note, 0.28, 0, 0.22, { ink: C.muted, max: w - 0.16 });
+        const badge = (k, s, X, Z, back, ink) => { // 角上的小圆牌
+          const t = text(K, s, 0.3, { ink }), r = Math.max(0.24, t.userData.w / 2 + 0.08);
+          card.add(K.at(K.cyl(r, 0.14, back), X, h - 0.02, Z), K.at(t, X, h + 0.132, Z)); parts[k] = t;
+        };
+        if (walked) badge('n', been[n.id], -w / 2, -d / 2, '#343a40', '#ffffff');
+        if (i) badge('order', i, -w / 2, d / 2, '#ffffff', C.ink);
+        if (n.tag) { const t = text(K, n.tag, 0.27, { ink: '#ffffff' }), W = t.userData.w + 0.16; card.add(K.at(K.box(W, 0.12, 0.34, '#5b6470', 0.08), w / 2 + 0.1 - W / 2, h - 0.02, d / 2), K.at(t, w / 2 + 0.1 - W / 2, h + 0.112, d / 2)); parts.tag = t; }
+        if (o.play && old && n.id in lift) o.play(500, (k) => { card.position.y = 0.4 * Math.sin(Math.PI * k); });
+        g.add(card);
+        Object.assign(g.userData, { card, parts, h, hot, mark: m ? m.color || '' : null });
+      });
     }
     retire(V, 'node:', keep, o);
     const legend = [...new Map(Object.values(x.marks).filter((m) => m.label).map((m) => [m.label, m.color]))].map(([l, c]) => ({ c, t: text(K, '■ ' + l, 0.31, { ink: mix(col(c), '#000000', 0.1), align: 'l' }) }));
-    sync(on(V, 'legend'), Object.fromEntries(legend.map(({ c, t }, i) => ['leg' + t.userData.text, [c + i, () => K.at(t, -V.W / 2 + 0.25 + legend.slice(0, i).reduce((a, q) => a + q.t.userData.w + 0.4, 0), V.h + 0.012, V.legZ)]])), o);
+    sync(layer(V, 'legend'), Object.fromEntries(legend.map(({ c, t }, i) => ['leg' + t.userData.text, [c + i, () => K.at(t, -V.W / 2 + 0.25 + legend.slice(0, i).reduce((a, q) => a + q.t.userData.w + 0.4, 0), V.h + 0.012, V.legZ)]])), o);
     const said = !x.found ? '' : cyc.length ? `有环 · ${cyc.length} 个节点` : '没有环';
-    sync(on(V, 'found'), said ? { found: [said, () => corner(V, said, 0.36, cyc.length ? C.c5 : C.c6)] } : {}, o);
+    swap(layer(V, 'found'), said ? { found: [said, () => corner(V, said, 0.36, cyc.length ? C.c5 : C.c6)] } : {}, o, done);
   },
   read(V) {
     const nodes = {}, say = (t) => (t ? t.userData.text : null);
     for (const g of keyed(V, 'node:')) { const { parts: p, h, hot, mark } = g.userData; nodes[g.userData.key.slice(5)] = { label: say(p.label), note: say(p.note), tag: say(p.tag), n: say(p.n), order: say(p.order), solid: h > 0.3, mark, hot }; }
     return {
-      nodes, edges: Object.fromEntries(keyed(on(V, 'edges'), 'edge:').map((g) => [g.userData.ends.map(([x, z]) => VIEWS.graph.find(V, x, z)).join('>'), [texts(g).join(''), g.userData.loop]])),
+      nodes, edges: Object.fromEntries(keyed(layer(V, 'edges'), 'edge:').map((g) => [g.userData.ends.map(([x, z]) => VIEWS.graph.find(V, x, z)).join('>'), [texts(g).join(''), g.userData.loop]])),
       legend: shownIn(V, 'legend'), found: shownIn(V, 'found').join('|'),
     };
   },

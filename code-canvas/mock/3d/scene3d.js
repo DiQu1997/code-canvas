@@ -44,7 +44,7 @@ function runTweens(now) {
   for (const t of [...tweens]) {
     if (now < t.t0) continue;
     const k = Math.min(1, (now - t.t0) / t.ms);
-    t.fn(k < 0.5 ? 2 * k * k : 1 - 2 * (1 - k) * (1 - k));
+    try { t.fn(k < 0.5 ? 2 * k * k : 1 - 2 * (1 - k) * (1 - k)); } catch (e) { errors.push(String(e && e.message || e)); tweens.splice(tweens.indexOf(t), 1); continue; } // 一段动画出错：记下来、丢掉它，别让整页定住（不然这一步永远"没放完"）
     if (k >= 1) tweens.splice(tweens.indexOf(t), 1);
   }
   if (!tweens.length) release();
@@ -111,7 +111,26 @@ const idsIn = (st, id) => Object.entries(st.loc).filter(([k]) => k.split('/')[0]
 
 // 一个 Item 此刻长什么样：声明 + 状态；它的种类另有状态（Future 有没有值）就并进来
 const itemDef = (st, id) => { const d = { label: id, ...st.item[id] }, k = SV.ITEMS[d.kind]; return k && k.state ? { ...d, ...k.state(st, id) } : d; };
+// 事件里点了名的 Item 这一拍怎么走，按先后。pts：路过哪些点（空的 = 平着滑过去，null = 照常跳过去）。
+// 通道的沿两头的连线走，中间穿过管子；流水线里一拍走了几段的，每一段都到一下
+function routes(st, events) {
+  const out = new Map(), was = {};
+  for (const q of events) {
+    const ends = { delivered: ['<' + q.from, '>' + q.to], buffered: ['<' + q.from], stopped: ['<' + q.who], received: ['>' + q.who], refilled: [] }[q.ev];
+    if (!st.item[q.item] || !(ends || q.ev === 'routed' || q.ev === 'advanced')) continue;
+    const r = out.get(q.item) || { pts: null, turn: out.size };
+    out.set(q.item, r);
+    if (ends) (r.pts ??= []).push(...ends.map((s) => WIRES[q.ent + s]).filter(Boolean).flatMap((w) => w.curve.getSpacedPoints(16).map((p) => p.setY(0.6))));
+    if (q.ev === 'advanced') {
+      const p = was[q.item], v = V[q.ent];
+      if (p) (r.pts ??= []).push(toWorld(v, v.kit.seat(v, `${p.dir}.${p.to}`, 0, [SV.itemSize(itemDef(st, q.item))])));
+      was[q.item] = q;
+    }
+  }
+  return out;
+}
 function showItems(st, o) {
+  const plan = routes(st, o.events), wait = SV.gap(plan.size);
   const have = Object.fromEntries(itemG.children.filter((g) => !g.userData.leaving).map((g) => [g.userData.id, g])), seen = new Set();
   const via = Object.fromEntries(o.beat.filter((q) => q.op === 'move' && q.via).map((q) => [q.item, q]));
   for (const [loc, ids] of Object.entries(st.loc)) {
@@ -131,12 +150,18 @@ function showItems(st, o) {
       g.userData.ent = ent;
       if (g.userData.front) g.userData.front.visible = ENT[ent].type === 'stack' && i < ids.length - 1;
       if (!o.play) return;
-      if (!old) { g.userData.fade = 0; play(450, (k) => { g.userData.fade = Math.min(1, 2 * k); g.position.y = to.y + 1.2 * (1 - k); g.scale.setScalar(0.6 + 0.4 * k); }); return; }
+      const route = plan.get(id), delay = route ? route.turn * wait : 0;
+      if (!old && route && route.pts && route.pts.length) { g.position.copy(route.pts[0]); g.visible = false; play(250, (k) => { g.visible = true; g.userData.fade = k; }, delay); }
+      else if (!old) { g.visible = false; play(450, (k) => { g.visible = true; g.userData.fade = Math.min(1, 2 * k); g.position.y = to.y + 1.2 * (1 - k); g.scale.setScalar(0.6 + 0.4 * k); }, delay); return; }
       const from = g.position.clone(), far = from.distanceTo(to);
       if (far < 0.01) { if (old !== g) play(450, (k) => { g.position.y = to.y + 0.4 * Math.sin(Math.PI * k); }); return; }
       g.userData.moving = true;
       const hop = via[id], w = hop && WIRES[hop.via], end = (k) => { if (k === 1) { g.position.copy(to); g.userData.moving = false; } };
-      if (w) { // 沿着连线走：先到线头，走完，再落座
+      if (route && route.pts) {
+        const path = new THREE.CurvePath(), stops = [from, ...route.pts, to];
+        stops.slice(1).forEach((p, i) => { if (p.distanceTo(stops[i]) > 1e-3) path.add(new THREE.LineCurve3(stops[i], p)); });
+        play(Math.min(1800, 500 + 110 * path.getLength()), (k) => { g.position.copy(path.getPointAt(k)); end(k); }, delay);
+      } else if (w) { // 沿着连线走：先到线头，走完，再落座
         const at = (t) => w.curve.getPointAt(hop.rev ? 1 - t : t), a = at(0), b = at(1), high = Math.max(from.y, to.y) + 0.7;
         play(1150, (k) => {
           const p = at(k);
@@ -144,7 +169,7 @@ function showItems(st, o) {
           g.position.y = k < 0.2 ? from.y + (high - from.y) * k * 5 : k > 0.8 ? high + (to.y - high) * (k - 0.8) * 5 : high;
           end(k);
         });
-      } else play(Math.min(1000, 450 + far * 60), (k) => { g.position.lerpVectors(from, to, k); g.position.y += Math.min(2, 0.3 + far * 0.15) * Math.sin(Math.PI * k); end(k); });
+      } else play(Math.min(1000, 450 + far * 60), (k) => { g.position.lerpVectors(from, to, k); g.position.y += Math.min(2, 0.3 + far * 0.15) * Math.sin(Math.PI * k); end(k); }, delay);
     });
   }
   for (const id in have) if (!seen.has(id)) { const g = have[id]; g.userData.leaving = true; SV.leave(K, g, o.play); }
@@ -207,8 +232,8 @@ function showWires(st, o) {
   }
 }
 
-// 只在动画里出现、放完不留下的：这些看两个状态的差看不出来，得看这一拍的操作
-function effects(st, beat) {
+// 只在动画里出现、放完不留下的：这些看两个状态的差看不出来：操作写明的看这一拍的操作，cas 成没成看事件
+function effects(beat, events) {
   const glow = (id, at, c, delay = 0) => { // 一格（或整个实体）亮一下
     const v = V[id], p = refSpot([id, at], [id, at]), cell = at !== undefined && v.cell;
     const m = K.solid(new THREE.BoxGeometry(cell ? v.cw : 1, 0.5, cell ? v.ch : 0.9), c, { edges: false, opacity: 0.6 });
@@ -216,11 +241,11 @@ function effects(st, beat) {
     fxG.add(m);
     play(800, (k) => { m.userData.fade = 1 - k; if (k === 1) SV.drop(K, m); }, delay);
   };
-  const ring = (id, c) => { // 整个实体的一圈亮边
+  const ring = (id, c, delay = 0) => { // 整个实体的一圈亮边
     const v = V[id], g = K.at(new THREE.Group(), v.group.position.x, 0.1, v.group.position.z), w = v.W + 0.5, d = v.D + 0.5;
     for (const s of [-1, 1]) g.add(K.at(K.box(w, 0.25, 0.14, c, 0.05, { edges: false }), 0, 0, s * d / 2), K.at(K.box(0.14, 0.25, d, c, 0.05, { edges: false }), s * w / 2, 0, 0));
-    fxG.add(g);
-    play(1000, (k) => { g.scale.setScalar(1 + 0.06 * k); g.userData.fade = 1 - k * k; if (k === 1) SV.drop(K, g); });
+    g.userData.fade = 0; fxG.add(g);
+    play(1000, (k) => { g.scale.setScalar(1 + 0.06 * k); g.userData.fade = 1 - k * k; if (k === 1) SV.drop(K, g); }, delay);
   };
   const bead = (c) => { const m = K.solid(new THREE.SphereGeometry(0.2, 20, 14), c, { edges: false, glow: 0.5 }); m.userData.fade = 0; fxG.add(m); return m; };
   for (const o of beat) {
@@ -245,24 +270,25 @@ function effects(st, beat) {
       play(1000, (k) => { g.position.lerpVectors(p, q, k); g.position.y += 1.4 * Math.sin(Math.PI * k); if (k === 1) SV.drop(K, g); });
     }
     if (o.op === 'flash') ring(o.ent, o.color ? SV.col(o.color) : SV.C.c1);
-    if (o.op === 'cas') ring(o.ent, st.ent[o.ent].cas.ok ? SV.C.c6 : SV.C.c5);
     if (o.op === 'run') { // GPU 在跑：一道光扫过去
       const v = V[o.ent], m = K.solid(new THREE.BoxGeometry(0.35, 0.6, v.D), SV.C.ink, { edges: false, opacity: 0.3 });
       fxG.add(m);
       play(1000, (k) => { m.position.set(v.group.position.x + (k - 0.5) * (v.W - 0.35), 0.4, v.group.position.z); if (k === 1) SV.drop(K, m); });
     }
   }
+  for (const id in V) { const all = events.filter((q) => q.ev === 'cas' && q.ent === id); all.forEach((q, i) => ring(id, q.ok ? SV.C.c6 : SV.C.c5, i * SV.gap(all.length))); }
 }
 
 // 跨实体的东西画在 overG 上；itemAt：一个 Item 现在在哪（还没出现就是 null）
 const OVER = { K, V, S, ENT, group: overG, play, toWorld, itemAt: (id) => { const g = itemG.children.find((q) => q.userData.id === id && !q.userData.leaving); return g ? g.position : null; } };
+const slotsOf = (st, id) => Object.fromEntries(Object.entries(st.loc).filter(([k]) => k.split('/')[0] === id).map(([k, ids]) => [k.split('/')[1], ids.map((i) => ({ id: i, ...SV.itemSize(itemDef(st, i)) }))]));
 function render(k, beat) { // beat 有值：从现在的画面过渡到 states[k]；没有：瞬间摆成 states[k]
   const st = states[k], o = { play: beat && play, beat: beat || [], events: beat ? events[k] : [] };
   if (!beat) { cancel(); for (const g of [itemG, ptrG, fxG, overG]) SV.clear(K, g); }
-  for (const e of S.entities) SV.show(V[e.id], st.ent[e.id], { ...o, ids: idsIn(st, e.id) });
+  for (const e of S.entities) { const slots = slotsOf(st, e.id); SV.show(V[e.id], st.ent[e.id], { ...o, slots, ids: Object.values(slots).flat().map((q) => q.id) }); }
   showItems(st, o); showWires(st, o); showPtrs(st, o);
   for (const ov of SV.OVERLAYS) ov.show(OVER, st, o);
-  if (beat) effects(st, beat);
+  if (beat) effects(beat, o.events);
   dirty = true;
 }
 

@@ -1,10 +1,9 @@
 // 等待和同步：lock、bell、channel、timer，以及 Item 的种类 future 的 3D 画法。只有画法，没有规矩：状态是构建时算好的。
 // 接口和共用的小工具见 ../scene_views.js 开头和 ../references/scene-player.md。
-import { VIEWS, ITEMS, ORDER, OVERLAYS, CAPS, C, em, col, mix, lerp, text, texts, sync, slide, keyed, slab, put, tally, headOut, drop, leave, arrive, lz, item, itemSize } from '../scene_views.js';
+import { VIEWS, ITEMS, ORDER, OVERLAYS, CAPS, C, em, col, mix, lerp, text, texts, sync, slide, keyed, slab, put, tally, headOut, drop, leave, arrive, lz, item, itemSize, happened, later, pace, layer } from '../scene_views.js';
 
 const live = (V, prefix) => keyed(V, prefix).filter((g) => !g.userData.leaving);
 const word = (V, prefix) => keyed(V, prefix).flatMap(texts).join('|');
-const did = (V, o, op) => o.beat.filter((q) => q.op === op && q.ent === V.e.id);
 // 斜立着的一块面：前沿在 z0，抬起 tilt。u = 从前沿往上走多远，up = 离面多高
 const onFace = (z0, tilt, u, up) => [V_TOP + u * Math.sin(tilt) + up * Math.cos(tilt), z0 - u * Math.cos(tilt) + up * Math.sin(tilt)];
 const V_TOP = 0.18; // 底板多高
@@ -12,9 +11,9 @@ const V_TOP = 0.18; // 底板多高
 function ripple(K, parent, at, color, play, delay = 0, far = 3) {
   const geo = new K.THREE.TorusGeometry(0.5, 0.045, 8, 48); geo.rotateX(Math.PI / 2);
   const g = K.at(K.solid(geo, color, { edges: false, opacity: 0.99 }), ...at);
-  Object.assign(g.userData, { fade: 0, set: 'fx:wait' });
+  g.visible = false; g.userData.set = 'fx:wait';
   parent.add(g);
-  play(800, (k) => { g.userData.fade = 1 - k; g.scale.set(1 + (far - 1) * k, 1, 1 + (far - 1) * k); if (k === 1) drop(K, g); }, delay);
+  play(800, (k) => { g.visible = true; g.userData.fade = 1 - k; g.scale.set(1 + (far - 1) * k, 1, 1 + (far - 1) * k); if (k === 1) drop(K, g); }, delay);
   return g;
 }
 
@@ -45,33 +44,36 @@ function plate(V, p) {
   return g;
 }
 const plateW = (V, p) => { const g = plate(V, p), w = g.userData.w; drop(V.K, g); return w; };
-// list 的每一项另有 q = [x, y, z, 斜多少, 缩放]。同一个人换了地方（排队 → 拿到）就是同一块牌子走过去；走掉的先亮绿再升起来淡掉
-function plates(V, list, o) {
+const green = (V, g) => g.add(V.K.at(V.K.box(g.userData.w + 0.14, 0.08, PLATE + 0.08, C.c6, 0.12, { edges: false }), 0, -0.02, 0)); // 四周露出一圈绿：放行
+const readList = (V, role) => live(V, 'pl:').filter((g) => g.userData.role === role).sort((a, b) => a.userData.i - b.userData.i).map((g) => ({ who: g.userData.who, mode: g.userData.mode })); // 现在画着的几块，按先后
+// list 的每一项另有 q = [x, y, z, 斜多少, 缩放]。free：这一下被放行的人（事件说的）：还在名单上的跳到新的地方，不在的亮绿、一个接一个升起来走掉；别的走掉的只是淡掉
+function plates(V, list, o, free = []) {
   const { K } = V, keep = new Set(list.map((p) => 'pl:' + p.who)), pose = (g, q) => { g.position.set(q[0], q[1], q[2]); g.rotation.x = q[3]; g.scale.setScalar(q[4]); };
   const gone = live(V, 'pl:').filter((g) => !keep.has(g.userData.key));
   for (const g of gone) {
     g.userData.leaving = true;
     if (!o.play) { drop(K, g); continue; }
-    const y = g.position.y;
-    g.add(K.at(K.box(g.userData.w + 0.14, 0.08, PLATE + 0.08, C.c6, 0.12, { edges: false }), 0, -0.02, 0));
-    o.play(750, (k) => { g.position.y = y + 0.9 * k * k; g.userData.fade = Math.min(1, 2 - 2 * k); if (k === 1) drop(K, g); });
+    const y = g.position.y, k = free.indexOf(g.userData.who);
+    if (k >= 0) green(V, g);
+    o.play(k >= 0 ? 750 : 400, (t) => { g.position.y = y + 0.9 * t * t; g.userData.fade = Math.min(1, 2 - 2 * t); if (t === 1) drop(K, g); }, k > 0 ? 180 * k : 0);
   }
-  for (const p of list) {
+  list.forEach((p, i) => {
     const key = 'pl:' + p.who, sig = JSON.stringify([p.n, p.mode, p.spin]);
     let g = live(V, key).find((h) => h.userData.key === key);
-    const was = g && g.userData;
-    if (!g || was.sig !== sig) {
-      if (g) drop(K, g);
+    const old = g;
+    if (!g || g.userData.sig !== sig) {
       g = plate(V, p);
-      Object.assign(g.userData, { key, sig, who: p.who });
+      Object.assign(g.userData, { key, sig, who: p.who, mode: p.mode });
+      if (old) { g.position.copy(old.position); g.rotation.copy(old.rotation); g.scale.copy(old.scale); drop(K, old); }
       V.dyn.add(g);
     }
-    Object.assign(g.userData, { role: p.role, q: p.q });
-    if (!o.play || (was && String(was.q) === String(p.q))) pose(g, p.q);
-    else if (!was) { pose(g, p.q); g.userData.fade = 0; arrive.fall(g, o.play, 0); }
-    else { const a = [...was.q], hop = was.role !== p.role; pose(g, a); o.play(650, (k) => { pose(g, k === 1 ? p.q : a.map((v, i) => lerp(v, p.q[i], k))); if (hop) g.position.y += 0.7 * Math.sin(Math.PI * k); }, gone.length ? 350 : 0); }
+    const run = {}, from = [...g.position.toArray(), g.rotation.x, g.scale.x], hop = free.includes(p.who);
+    Object.assign(g.userData, { role: p.role, i, run }); // run：后一段接手，前一段没走完的就不再动它
+    if (!o.play || (old && from.every((v, j) => Math.abs(v - p.q[j]) < 1e-6))) pose(g, p.q);
+    else if (!old) { pose(g, p.q); g.userData.fade = 0; arrive.fall(g, o.play, 0); }
+    else o.play(650, (k) => { if (g.userData.run !== run) return; pose(g, k === 1 ? p.q : from.map((v, j) => lerp(v, p.q[j], k))); if (hop) g.position.y += 0.7 * Math.sin(Math.PI * k); }, gone.length ? 250 : 0);
     if (g.userData.spin && o.play) o.play(900, (k) => { g.userData.spin.rotation.y = -4 * Math.PI * k; });
-  }
+  });
 }
 // 一列牌子：左边对齐（align 0）或居中，放不下就一起缩小。at(第几块的中心离列头多远) → [y, z, 斜多少]
 function column(V, q, role, x, room, len, at, more = {}) {
@@ -91,7 +93,20 @@ VIEWS.lock = {
     slab(V, V_TOP - 0.02, '#fffdf8');
     put(V, text(K, e.title, 0.42, { align: 'l', max: W / 2 - V.rx - 0.1 }), V.rx, V_TOP, lz(V, 33));
   },
-  show(V, x, o) {
+  show(V, x, o) { // 一拍里几次拿锁放锁：从现在画着的名单往后，一次一次摆
+    const acts = o.beat.flatMap((q, op) => (q.ent === V.e.id && (q.op === 'acquire' || q.op === 'release') ? [[q, happened(V, o, 'granted', 'queued', 'handed').find((v) => v.op === op)]] : []));
+    if (acts.length < 2) return this.pose(V, x, o, acts.length && acts[0][1] ? acts[0][1].to : []);
+    const span = (q) => (q.op === 'release' ? 1000 : 450), p = pace(o, acts.reduce((a, [q]) => a + span(q), 0));
+    let held = readList(V, 'hold'), waitq = readList(V, 'wait'), t = 0;
+    acts.forEach(([q, ev], i) => {
+      if (q.op === 'acquire') (ev.ev === 'granted' ? held : waitq).push({ who: q.who, mode: q.mode });
+      else { const to = ev ? ev.to : []; held = [...held.filter((m) => m.who !== q.who), ...waitq.filter((m) => to.includes(m.who))]; waitq = waitq.filter((m) => !to.includes(m.who)); }
+      const now = i === acts.length - 1 ? x : { held: [...held], waitq: [...waitq] };
+      later(p, t, () => this.pose(V, now, p, ev && ev.to));
+      t += span(q);
+    });
+  },
+  pose(V, x, o, to = []) { // to：锁交给了谁
     const { K, e, D, tilt, bw, bh, cx, rx } = V, T = K.THREE, n = x.held.length, face = (u, up) => onFace(V.z0, tilt, u, up);
     const kind = e.permits ? `已用 ${n} / ${e.permits}` : { rw: 'rw lock', spin: 'spin lock' }[e.kind] || 'mutex';
     const tilted = (obj, u, up) => { const [y, z] = face(u, up); obj.rotation.x = tilt; return K.at(obj, cx, y, z); };
@@ -109,11 +124,11 @@ VIEWS.lock = {
       g.add(arm);
       return tilted(g, bh, 0.17);
     }, draw);
-    if (o.play && n && did(V, o, 'release').length) o.play(700, (k) => draw(sh, [Math.sin(Math.PI * k) * (k < 1)])); // 换手：弹开一下又扣上
+    if (o.play && to.length) o.play(700, (k) => draw(sh, [Math.sin(Math.PI * k) * (k < 1)])); // 换手：弹开一下又扣上
     plates(V, [
       ...column(V, x.held, 'hold', cx, bw - 0.2, bh - 0.2, (d, all) => [...face(bh / 2 + all / 2 - d, 0.35), tilt], { center: true }),
       ...column(V, x.waitq, 'wait', rx, V.W / 2 - rx - 0.1, D / 2 - lz(V, 49), (d) => [V_TOP, lz(V, 49) + d, 0], { spin: e.kind === 'spin' }),
-    ], o);
+    ], o, to);
   },
   read: (V) => ({ kind: word(V, 'kind'), open: live(V, 'shackle').map((g) => g.children[0].rotation.y < -0.1).join('|'), free: word(V, 'free'), held: readPlates(V, 'hold'), waiting: readPlates(V, 'wait') }),
 };
@@ -128,7 +143,20 @@ VIEWS.bell = {
     put(V, K.solid(new T.TorusGeometry(0.1, 0.035, 8, 24), '#868e96', { edges: false }), bx, V.by + 0.06, bz);
     put(V, text(K, e.title, 0.42, { align: 'l', max: W / 2 - V.tx - (e.kind === 'latch' ? 0.85 : 0.15) }), V.tx, V_TOP, lz(V, 33));
   },
-  show(V, x, o) {
+  show(V, x, o) { // 一拍里几次等铃、摇铃：一次一次演
+    const E = happened(V, o, 'passed', 'queued', 'rang');
+    if (!E.length) return this.pose(V, x, o);
+    const span = (q) => (q.ev === 'queued' ? 450 : 1000), p = pace(o, E.reduce((a, q) => a + span(q), 0)), rung = E.findIndex((q) => q.ev === 'rang'), was = live(V, 'bell')[0].userData.rung;
+    let waitq = readList(V, 'wait'), left = live(V, 'left').map((g) => +texts(g)[0])[0], t = 0;
+    E.forEach((q, i) => {
+      if (q.ev === 'queued') waitq.push({ who: q.who });
+      if (q.ev === 'rang') { waitq = waitq.filter((m) => !q.woken.includes(m.who)); left = q.left; }
+      const now = i === E.length - 1 ? x : { waitq: [...waitq], left, rung: rung >= 0 && i >= rung ? x.rung : was };
+      later(p, t, () => this.pose(V, now, p, q));
+      t += span(q);
+    });
+  },
+  pose(V, x, o, q) { // q：这一下发生的事
     const { K, e, W, D } = V, T = K.THREE, latch = e.kind === 'latch', on = x.rung || x.left === 0;
     const kind = (e.kind || 'cond') + (x.rung ? ' · 响着' : latch ? (on ? ' · 放行' : ' · 还差') : '');
     sync(V, {
@@ -137,7 +165,7 @@ VIEWS.bell = {
       bell: [String(on), () => {
         const g = new T.Group(), cup = new T.LatheGeometry([[0.001, 0], [0.14, -0.02], [0.25, -0.14], [0.29, -0.42], [0.35, -0.6], [0.47, -0.74], [0.47, -0.8], [0.4, -0.8]].map(([a, b]) => new T.Vector2(a, b)).reverse(), 32), c = on ? '#ffb000' : '#c3c9d0'; // 从下往上转出来，面才朝外
         g.add(K.solid(cup, c, { edges: false, glow: on ? 0.45 : 0 }), K.at(K.solid(new T.SphereGeometry(0.11, 16, 12), on ? '#e8590c' : '#868e96', { edges: false }), 0, -0.84, 0));
-        g.rotation.x = -0.85;
+        g.rotation.x = -0.85; g.userData.rung = x.rung;
         return K.at(g, V.bx, V.by, V.bz);
       }],
       ...(x.waitq.length ? {} : { none: ['', () => K.at(text(K, '没人在等', 0.32, { ink: C.muted, align: 'l' }), -W / 2 + 0.25, V_TOP, lz(V, 52) + 0.3)] }),
@@ -149,14 +177,18 @@ VIEWS.bell = {
       list.forEach((p, i) => { const w = Math.min(ws[i] * s, W - 0.4), k = w / ws[i]; if (px > left && px + w > W / 2 - 0.15) { px = left; row++; } p.q = [px + w / 2, V_TOP, top + (row + 0.5) * (PLATE + 0.04) * s, 0, k]; px += w + 0.1; });
       if (top + (row + 1) * (PLATE + 0.04) * s <= D / 2 || s < 0.3) break;
     }
-    plates(V, list, o);
-    if (!o.play) return;
-    if (did(V, o, 'ring').length) {
-      const b = live(V, 'bell')[0];
+    plates(V, list, o, q && q.woken);
+    if (!q) return;
+    if (q.ev === 'rang') { // 没叫到人：波纹是灰的
+      const b = live(V, 'bell')[0], hit = q.woken.length || q.left === 0;
       o.play(1000, (k) => { b.rotation.z = 0.5 * Math.sin(6 * Math.PI * k) * (1 - k); });
-      for (const d of [0, 200]) ripple(K, V.dyn, [V.bx, V.by - 0.3, V.bz + 0.4], C.c1, o.play, d);
+      for (const d of [0, 200]) ripple(K, V.dyn, [V.bx, V.by - 0.3, V.bz + 0.4], hit ? C.c1 : C.faint, o.play, d);
     }
-    if (did(V, o, 'wait').some((q) => !x.waitq.some((m) => m.who === q.who))) ripple(K, V.dyn, [0, V_TOP + 0.05, top + 0.3], C.c4, o.play); // 不用等，直接过
+    if (q.ev === 'passed') { // 来的时候已经响着：牌子亮着绿从前面走过去，不停
+      const g = plate(V, { who: q.who }), z = top + 0.5 * PLATE, w = g.userData.w;
+      green(V, g); g.userData.set = 'fx:wait'; g.visible = false; V.dyn.add(g);
+      o.play(1000, (k) => { g.visible = true; g.position.set(lerp(-W / 2 + w / 2, W / 2 - w / 2, k), V_TOP + 0.1, z); g.userData.fade = Math.min(1, 5 * k, 4 - 4 * k); if (k === 1) drop(K, g); });
+    }
   },
   read: (V) => ({ kind: word(V, 'kind'), left: word(V, 'left'), on: live(V, 'bell').map((g) => g.children[0].userData.glow).join('|'), none: word(V, 'none'), waiting: readPlates(V, 'wait', (p) => Math.round(p.z * 10) * 100 + p.x) }),
 };
@@ -202,7 +234,7 @@ VIEWS.channel = {
     plates(V, [
       ...x.sendq.map((m, i) => { const p = { who: m.who, role: 'send' }, w = plateW(V, p); /* 靠后一点，让开进来的连线 */ return { ...p, q: [-W / 2 + 0.06 - w / 2, FLOOR, inZ(i, k) - 0.5, 0, 1] }; }),
       ...column(V, x.recvq, 'recv', W / 2 - 0.62, 1.3, D, (d, all) => [0.14, d - all / 2, 0], { center: true }),
-    ], o);
+    ], o, happened(V, o, 'delivered', 'received', 'refilled', 'closed').flatMap((q) => ({ delivered: [q.to], closed: q.woken }[q.ev] || [q.from]))); // 等到了的：交到手里的接收者、Item 进去了的发送者、关闭时放走的
   },
   seat(V, slot, i, sizes) {
     if (slot === 'in') return [-W2(V) + V.inW / 2 - 0.04, FLOOR, inZ(i, sizes.length)];
@@ -230,12 +262,13 @@ VIEWS.timer = {
     V.group.add(V.pose(g, 0));
   },
   show(V, x, o) {
-    const { K, e, R } = V, T = K.THREE, fired = o.play && did(V, o, 'fire').length, late = fired ? 550 : 0, s = x.armed ? String(x.for) : '空闲';
+    const { K, e, R } = V, T = K.THREE, E = happened(V, o, 'fired'), p = pace(o, 1400 * E.length), late = E.length ? 1400 * (E.length - 1) + 550 : 0, s = x.armed ? String(x.for) : '空闲';
     sync(V, {
       dial: [String(x.armed), () => { const g = new T.Group(); g.add(K.cyl(R, 0.14, x.armed ? '#ffffff' : '#dcdfe3', { seg: 48 })); g.userData.armed = x.armed; return V.pose(g, 0); }],
       face: [s, () => { const g = new T.Group(); g.add(text(K, s, 0.44, { ink: x.armed ? C.ink : C.muted, max: 2 * R - 0.3 })); return V.pose(g, 0.16); }],
-      ...(e.kind === 'every' ? { fired: [String(x.fired), () => K.at(text(K, '×' + x.fired, 0.42, { ink: C.muted, align: 'l', max: V.W / 2 - R - 0.2 }), R + 0.16, V_TOP, V.z0 - R)] } : {}),
-    }, o, 'fade', late);
+    }, p, 'fade', late);
+    const times = (n, wait) => sync(layer(V, 'times'), { fired: [String(n), () => K.at(text(K, '×' + n, 0.42, { ink: C.muted, align: 'l', max: V.W / 2 - R - 0.2 }), R + 0.16, V_TOP, V.z0 - R)] }, p, 'fade', wait);
+    if (e.kind === 'every' && !E.length) times(x.fired, 0);
     const draw = (g, v) => { // 从十二点起顺时针，剩多少就亮多少
       for (const ch of [...g.children]) drop(K, ch);
       const ring = (part, r, c) => { const t = new T.TorusGeometry(R - 0.05, r, 10, Math.max(3, Math.ceil(56 * part)), 2 * Math.PI * part); t.rotateZ(Math.PI / 2 - 2 * Math.PI * part); t.rotateX(-Math.PI / 2); g.add(K.solid(t, c, { edges: false })); };
@@ -245,17 +278,19 @@ VIEWS.timer = {
     };
     let g = live(V, 'arc')[0];
     if (!g) { g = V.pose(new T.Group(), 0.14); g.userData = { key: 'arc', v: x.left }; V.dyn.add(g); draw(g, x.left); }
-    const was = g.userData.v, run = (a, b, ms, delay) => o.play(ms, (k) => draw(g, k === 1 ? b : lerp(a, b, k)), delay);
-    if (fired) { // 走到头，响一下；周期的自己再上满
-      run(was, 0, 500, 0);
-      const [y, z] = onFace(V.z0, V.tilt, R, 0.3);
-      for (const d of [0, 180]) ripple(K, V.dyn, [0, y, z], C.c5, o.play, 500 + d, 3.6);
-      if (x.left) run(0, x.left, 500, 900);
-    } else if (was !== x.left) { if (o.play) run(was, x.left, 650, 0); else draw(g, x.left); }
+    const was = g.userData.v, run = (a, b, ms, delay) => p.play(ms, (k) => draw(g, k === 1 ? b : lerp(a, b, k)), delay);
+    E.forEach((q, i) => { // 走到头，响一下；又重新开始计时的再上满
+      const t = 1400 * i, [y, z] = onFace(V.z0, V.tilt, R, 0.3), full = i < E.length - 1 ? +q.rearmed : x.left;
+      run(i ? +E[i - 1].rearmed : was, 0, 500, t);
+      for (const d of [0, 180]) ripple(K, V.dyn, [0, y, z], C.c5, p.play, t + 500 + d, 3.6);
+      if (full) run(0, full, 500, t + 900);
+      if (e.kind === 'every') later(p, t + 550, () => times(q.count, 0));
+    });
+    if (!E.length && was !== x.left) { if (o.play) run(was, x.left, 650, 0); else draw(g, x.left); }
   },
   read(V) {
     const arcs = live(V, 'arc'), left = arcs.map((g) => (g.children[1] ? +(g.children[1].children.length ? 0 : g.children[1].geometry.parameters.arc / 2 / Math.PI).toFixed(3) : 0));
-    return { armed: live(V, 'dial').map((g) => g.userData.armed).join('|'), left: left.length === 1 ? left[0] : left, face: word(V, 'face'), fired: word(V, 'fired') };
+    return { armed: live(V, 'dial').map((g) => g.userData.armed).join('|'), left: left.length === 1 ? left[0] : left, face: word(V, 'face'), fired: word(layer(V, 'times'), 'fired') };
   },
 };
 
@@ -263,9 +298,9 @@ VIEWS.timer = {
 CAPS.future = true;
 const futText = (d) => (d.fut.s === 'wait' ? `${d.label} …` : `${d.label} ${d.fut.s === 'ok' ? '=' : '✕'} ${d.fut.v}`);
 const futColor = (d) => (d.fut.s === 'err' ? 'c5' : d.color);
-function thenChip(K, label) { // 挂着的回调
+function thenChip(K, label, dead) { // 挂着的回调；dead：不会再被调用了
   const g = new K.THREE.Group(), t = text(K, 'λ ' + label, 0.32, { ink: '#ffffff' }), w = t.userData.w + 0.14;
-  g.add(K.box(w, 0.14, 0.4, C.c3, 0.12), K.at(t, 0, 0.152, 0));
+  g.add(K.box(w, 0.14, 0.4, dead ? C.faint : C.c3, 0.12), K.at(t, 0, 0.152, 0));
   g.userData.w = w;
   return g;
 }
@@ -321,7 +356,6 @@ function awaitCurve(X, st, who, fut) {
   const chips = st.item[fut].fut.then.reduce((n, l) => n + em('λ ' + l) * 0.37 + 0.2, 0); // 挂着回调就再往右绕，不从标签底下钻
   return bez(a, v(chips ? Math.max(a.x, b.x + chips + 0.3) : a.x, y, a.z + s * gz * 0.7), v(b.x + 1.3 + chips * 0.7, y, b.z - (chips ? 0 : s * 0.5)), b);
 }
-let hung = {}; // 上一个状态里每个 Future 挂着的回调：有值的那一拍它们已经从状态里拿掉了
 OVERLAYS.push({
   show(X, st, o) {
     const { K } = X, T = K.THREE, G = X.group, find = (key) => G.children.find((g) => g.userData.key === key && !g.userData.leaving);
@@ -339,21 +373,30 @@ OVERLAYS.push({
       draw();
       if (o.play) o.play(1200, draw);
     }
-    if (o.play) for (const q of o.beat) { // 有值 / 失败的那一下；挂着的回调亮着飞起来
-      if (!['resolve', 'reject', 'await', 'then'].includes(q.op)) continue;
-      const f = st.item[q.item].fut, r = rect(X, st, q.item), ok = f.s === 'ok', home = [homeOf(X, st, q.item)];
-      if (f.s === 'wait' || !r) continue;
-      const ring = ripple(K, G, [r.x, r.y + 0.1, r.z], ok ? C.c6 : C.c5, o.play);
-      ring.userData.ends = home;
-      const called = q.op === 'resolve' ? hung[q.item] || [] : q.op === 'then' && ok ? [q.label] : [];
-      for (const chip of chipAt(K, called.map((l) => thenChip(K, l)), itemSize({ ...st.item[q.item] }))) {
-        const y = chip.position.y + r.y;
-        chip.position.add(new T.Vector3(r.x, r.y, r.z));
-        chip.userData.set = 'fx:wait'; chip.userData.ends = home; G.add(chip);
-        o.play(1200, (k) => { chip.position.y = y + 1.1 * k; chip.scale.setScalar(1 + 0.25 * Math.sin(Math.PI * k)); chip.userData.fade = Math.min(1, 2.5 - 2.5 * k); if (k === 1) drop(K, chip); });
+    // Future 这一拍的事，一件接一件：有了结果，结果沿等待线传给等的人；挂着的回调成功了亮着飞起来，失败了变灰掉下去
+    const E = o.events.filter((q) => ['settled', 'called', 'dropped', 'awaited'].includes(q.ev) && (q.ev !== 'awaited' || q.ready)), turns = [...new Set(E.map((q) => q.op))], p = pace(o, 600 * turns.length + 900);
+    for (const q of E) {
+      const r = rect(X, st, q.item), home = [homeOf(X, st, q.item)], t = 600 * turns.indexOf(q.op);
+      if (!r) continue;
+      const ok = q.ev === 'settled' ? q.ok : st.item[q.item].fut.s === 'ok', fx = (g) => { g.visible = false; g.userData.set = 'fx:wait'; g.userData.ends = home; G.add(g); return g; };
+      if (q.ev === 'settled') ripple(K, G, [r.x, r.y + 0.1, r.z], ok ? C.c6 : C.c5, p.play, t).userData.ends = home;
+      for (const who of q.ev === 'settled' ? q.woken : q.ev === 'awaited' ? [q.who] : []) {
+        const c = awaitCurve(X, st, who, q.item);
+        if (!c) continue;
+        const m = fx(K.solid(new T.SphereGeometry(0.16, 20, 14), ok ? C.c6 : C.c5, { edges: false, glow: 0.4 }));
+        p.play(800, (k) => { m.visible = true; m.position.copy(c.getPoint(1 - k)); if (k === 1) drop(K, m); }, t + 200);
+      }
+      if (q.labels) for (const chip of chipAt(K, q.labels.map((l) => thenChip(K, l, q.ev === 'dropped')), itemSize({ ...st.item[q.item] }))) {
+        const y = chip.position.y + r.y, called = q.ev === 'called';
+        chip.position.add(new T.Vector3(r.x, r.y, r.z)); const x = chip.position.x, z = chip.position.z;
+        fx(chip);
+        p.play(1200, (k) => {
+          chip.visible = true; chip.userData.fade = Math.min(1, 2.5 - 2.5 * k);
+          if (called) { chip.position.y = y + 1.1 * k; chip.scale.setScalar(1 + 0.25 * Math.sin(Math.PI * k)); } else { chip.position.set(x + 0.5 * k, y + 0.3 * k - 0.9 * k * k, z + 0.9 * k); chip.rotation.x = 0.9 * k; }
+          if (k === 1) drop(K, chip);
+        }, t);
       }
     }
-    hung = Object.fromEntries(Object.entries(st.item).filter(([, d]) => d.fut).map(([id, d]) => [id, d.fut.then]));
   },
   // 线的两头落在谁身上：从曲线的端点反推
   read(X) {

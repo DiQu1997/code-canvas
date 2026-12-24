@@ -1,6 +1,6 @@
 // 环、日志的记录、记录布局、调用栈：ring、log 的 append / truncate、record、callstack 的 3D 画法。只有画法，没有规矩：状态是构建时算好的。
 // 接口和共用的小工具见 ../scene_views.js 开头和 ../references/scene-player.md。
-import { VIEWS, CAPS, C, col, em, lerp, mix, text, texts, sync, slide, keyed, retire, slab, put, headIn, drop, cursors, bands, readBands } from '../scene_views.js';
+import { VIEWS, CAPS, C, col, em, lerp, mix, text, texts, sync, slide, keyed, retire, slab, put, headIn, drop, cursors, bands, readBands, happened, later, pace, layer } from '../scene_views.js';
 
 const HUES = ['c2', 'c1', 'c3', 'c4', 'c6', 'c5']; // 没有主人的记录、字段轮着用的颜色，次序和 2D 一样
 const PAPER = '#fffdf8';
@@ -23,9 +23,9 @@ function plate(K, s, size, color, { ink = '#ffffff', h = 0.2, max = 99, r = 0.1 
 }
 // 只在动画里出现、放完就没了的一样东西
 function passing(V, o, obj, ms, fn, delay = 0) {
-  obj.userData.fade = 0;
+  obj.visible = false;
   V.dyn.add(obj);
-  o.play(ms, (k) => { obj.userData.fade = 1; fn(obj, k); if (k === 1) drop(V.K, obj); }, delay);
+  o.play(ms, (k) => { obj.visible = true; obj.userData.fade = 1; fn(obj, k); if (k === 1) drop(V.K, obj); }, delay);
 }
 
 // ───────────── ring：一张圆桌，格子围成一圈，0 号在最里面（画面的上边），顺时针数 ─────────────
@@ -61,10 +61,10 @@ function tip(K, color, len, h) {
   return K.solid(geo, color, { edges: false });
 }
 const point = (V, obj, v, r, y, out = false) => { const [x, z] = onRing(V, v, r); obj.position.set(x, y, z); obj.rotation.y = -angle(V.n, v) + (out ? Math.PI : 0); };
-// 游标和读写位置只会顺时针走：从 6 到 1 要经过 7 和 0。所以记的是一直累加的位置
-function clockwise(V, key, to, o, make, draw) {
-  const was = V.dyn.children.find((c) => c.userData.key === key), from = was && was.userData.q ? was.userData.q[0] : to;
-  return slide(V, key, [from + ((to - from) % V.n + V.n) % V.n], o, make, (g, [v]) => draw(g, v));
+// 游标和读写位置只会顺时针走：从 6 到 1 要经过 7 和 0。所以记的是一直累加的位置。n：往前走几格
+function clockwise(V, key, to, n, o, make, draw) {
+  const was = V.dyn.children.find((c) => c.userData.key === key), q = was && was.userData.q;
+  return slide(V, key, [q ? q[0] + n(q[0]) : to], o, make, (g, [v]) => draw(g, v));
 }
 
 VIEWS.ring = {
@@ -95,8 +95,9 @@ VIEWS.ring = {
     V.group.add(table);
   },
   show(V, x, o) {
-    const { K, e, n, R, r, y } = V, cells = {}, f = x.found, hands = e.cursors || [];
-    x.slots.forEach((q, i) => {
+    const { K, e, n, R, r, y } = V, cells = {}, wrote = happened(V, o, 'enqueued'), lost = happened(V, o, 'overwrote'), read = happened(V, o, 'dequeued'), hands = e.cursors || [];
+    [...new Set([...wrote.map((q) => q.slot), ...x.slots.keys()])].forEach((i) => { // 这一拍写进去的按先后落下
+      const q = x.slots[i];
       if (!q) return;
       cells['cell' + i] = [JSON.stringify(q), () => {
         const g = new K.THREE.Group(), item = V.isItem(q.who), [cx, cz] = onRing(V, i, R - CELL / 2), wide = Math.min(CELL * 1.3, 2 * (R - CELL / 2) * Math.sin(Math.PI / n)) - 0.06, by = q.who && !item && !V.fine;
@@ -107,10 +108,13 @@ VIEWS.ring = {
         return K.at(g, 0, y + 0.04, 0);
       }];
     });
-    sync(V, cells, o, 'fall');
+    // 被盖掉的（红）、读走的（绿）：从那一格里升起来走掉
+    const off = [...lost.map((q) => [q.slot, C.c5]), ...read.map((q) => [q.slot, C.c4])], beatOf = pace(o, 250 * Math.max(1, wrote.length + read.length) + 700);
+    off.forEach(([i, c], k) => passing(V, beatOf, sector(K, V, i - 0.47, i + 0.47, r + 0.02, R - 0.02, 0.1, c), 700, (g, t) => { g.position.y = y + 0.35 + 0.8 * t; g.userData.fade = 1 - t * t; }, 250 * k));
+    sync(V, cells, o.play ? { ...o, play: (ms, fn, d = 0) => beatOf.play(ms, fn, d * 5) } : o, 'fall');
 
     const want = {}, put = [];
-    const used = V.fine ? [...new Set([...x.places.map((p) => p.at), ...Object.values(x.cur), ...(f ? [f.from] : []), ...(V.buffer ? [x.r, x.w] : []), 0, n / 4, n / 2, 3 * n / 4])].filter(Number.isInteger) : x.slots.map((_, i) => i);
+    const used = V.fine ? [...new Set([...x.places.map((p) => p.at), ...Object.values(x.cur), ...(x.found ? [x.found.from] : []), ...(V.buffer ? [x.r, x.w] : []), 0, n / 4, n / 2, 3 * n / 4])].filter(Number.isInteger) : x.slots.map((_, i) => i);
     for (const i of used) {
       const [px, pz] = onRing(V, i, r - 0.3);
       if (put.some((q) => Math.hypot(q[0] - px, q[1] - pz) < 0.36)) continue;
@@ -126,12 +130,7 @@ VIEWS.ring = {
       }
     }
     const spots = tagSpots(V, R, x.places);
-    if (f) {
-      const q = spots.find((t) => t.p.id === f.id);
-      want.hit = [JSON.stringify([f, q.x, q.z]), () => K.at(K.box(V.tagW + 0.26, 0.16, TAG + 0.26, C.c1, 0.16, { edges: false, glow: 0.35 }), q.x, y - 0.06, q.z)];
-      want.says = this.corner(V, `${f.from} → ${q.p.label}`, { ink: mix(C.c1, '#000000', 0.25) });
-    }
-    sync(V, want, o, 'fade', f && o.play ? 600 : 0);
+    sync(V, want, o);
 
     const tags = new Set();
     for (const { p, x: tx, z: tz } of spots) {
@@ -153,7 +152,7 @@ VIEWS.ring = {
 
     hands.forEach((c, i) => { // 指针：从圆心出来，尖头落在圈外（格子里有值时停在圈内，不压着值）
       const paint = col(c.color), end = V.buffer ? r - 0.42 : R + 0.14;
-      const g = clockwise(V, 'cur:' + c.id, x.cur[c.id], o, () => {
+      const g = clockwise(V, 'cur:' + c.id, x.cur[c.id], (q) => ((x.cur[c.id] - q) % n + n) % n, o, () => {
         const obj = new K.THREE.Group(), bar = stick(K, paint, 0.08, 0.11), arrow = tip(K, paint, 0.34, 0.2);
         obj.add(bar, arrow, K.at(K.cyl(0.16, 0.2, paint, { edges: false }), 0, y, 0));
         Object.assign(obj.userData, { bar, arrow });
@@ -172,8 +171,8 @@ VIEWS.ring = {
     });
 
     if (V.buffer) { // 读、写：同一格时一左一右
-      const off = Math.max(0.2, 0.3 * n / (2 * Math.PI * (R + 0.5)));
-      for (const [key, at, k, s, c] of [['pos:r', x.r, -off, '读', C.c4], ['pos:w', x.w, off, '写', C.c5]]) clockwise(V, key, at, o, () => {
+      const aside = Math.max(0.2, 0.3 * n / (2 * Math.PI * (R + 0.5)));
+      for (const [key, at, k, s, c, go] of [['pos:r', x.r, -aside, '读', C.c4, read.length + lost.length], ['pos:w', x.w, aside, '写', C.c5, wrote.length]]) clockwise(V, key, at, () => go, o, () => {
         const g = new K.THREE.Group(), arrow = tip(K, c, 0.28, 0.2), name = plate(K, s, 0.36, c);
         g.add(arrow, name);
         Object.assign(g.userData, { arrow, name, k });
@@ -181,26 +180,37 @@ VIEWS.ring = {
       }, (g, v) => { const [px, pz] = onRing(V, v + k, R + 0.64); point(V, g.userData.arrow, v + k, R + 0.12, V.h0 + 0.2); g.userData.name.position.set(px, V.h0 + 0.2, pz); });
     }
 
-    const key = f && `way:${f.from}:${f.at}:${f.id}`;
-    if (f) slide(V, key, [(f.at - f.from + n) % n], o, () => { // 找的路：从出发的位置顺时针到找到的那个
-      const g = new K.THREE.Group(), [px, pz] = onRing(V, f.from, R + 0.02);
-      g.add(K.at(K.solid(new K.THREE.SphereGeometry(0.17, 20, 14), C.c1, { edges: false }), px, y + 0.25, pz));
-      return g;
-    }, (g, [len]) => {
-      for (const ch of g.children.slice(1)) drop(K, ch);
-      if (len < 0.01) return;
-      const T = K.THREE, m = Math.max(2, Math.ceil(len / n * 64)), pts = Array.from({ length: m + 1 }, (_, i) => { const [px, pz] = onRing(V, f.from + len * i / m, R + 0.02); return new T.Vector3(px, y + 0.25, pz); });
-      const arrow = tip(K, C.c1, 0.34, 0.16), end = pts[m], back = pts[m - 1];
-      arrow.position.copy(end); arrow.position.y -= 0.08;
-      arrow.rotation.y = -Math.atan2(back.z - end.z, back.x - end.x);
-      g.add(K.solid(new T.TubeGeometry(new T.CatmullRomCurve3(pts), m * 2, 0.075, 8), C.c1, { edges: false }), arrow);
-    }, [0]);
-    retire(V, 'way:', new Set([key]), o);
+    // 找：从出发的位置顺时针走到找到的那个节点，走到了它才亮。一拍里找了几次就走几次
+    const seek = (f, o, fresh) => {
+      const L = layer(V, 'found'), key = f && `way:${f.from}:${f.at}:${f.id}`, q = f && spots.find((t) => t.p.id === f.id);
+      if (fresh) { retire(L, 'way:', new Set(), o); sync(L, {}, o); }
+      if (f) slide(L, key, [(f.at - f.from + n) % n], o, () => {
+        const g = new K.THREE.Group(), [px, pz] = onRing(V, f.from, R + 0.02);
+        g.add(K.at(K.solid(new K.THREE.SphereGeometry(0.17, 20, 14), C.c1, { edges: false }), px, y + 0.25, pz));
+        return g;
+      }, (g, [len]) => {
+        for (const ch of g.children.slice(1)) drop(K, ch);
+        if (len < 0.01) return;
+        const T = K.THREE, m = Math.max(2, Math.ceil(len / n * 64)), pts = Array.from({ length: m + 1 }, (_, i) => { const [px, pz] = onRing(V, f.from + len * i / m, R + 0.02); return new T.Vector3(px, y + 0.25, pz); });
+        const arrow = tip(K, C.c1, 0.34, 0.16), end = pts[m], back = pts[m - 1];
+        arrow.position.copy(end); arrow.position.y -= 0.08;
+        arrow.rotation.y = -Math.atan2(back.z - end.z, back.x - end.x);
+        g.add(K.solid(new T.TubeGeometry(new T.CatmullRomCurve3(pts), m * 2, 0.075, 8), C.c1, { edges: false }), arrow);
+      }, [0]);
+      retire(L, 'way:', new Set([key]), o);
+      later(o, fresh ? 600 : 0, () => sync(L, f ? {
+        hit: [JSON.stringify([f, q.x, q.z]), () => K.at(K.box(V.tagW + 0.26, 0.16, TAG + 0.26, C.c1, 0.16, { edges: false, glow: 0.35 }), q.x, y - 0.06, q.z)],
+        says: this.corner(V, `${f.from} → ${q.p.label}`, { ink: mix(C.c1, '#000000', 0.25) }),
+      } : {}, o));
+    };
+    const E = happened(V, o, 'found').filter((q) => spots.some((t) => t.p.id === q.id)), quick = pace(o, 1050 * E.length);
+    E.forEach((q, i) => later(quick, 1050 * i, () => seek({ from: q.from, at: q.at, id: q.id }, quick, true)));
+    if (!E.length) seek(x.found, o); else if (!x.found) later(quick, 1050 * E.length, () => seek(null, quick));
   },
   corner(V, s, opt) { const [sig, make] = corner(V, s, opt); return [sig, () => { const g = make(); g.position.z -= V.dyn.position.z; return g; }]; }, // corner 从实体的中心量，这里从圆心量
   read(V) {
     const at = (p) => slotAt(V, p.x, p.z), said = (k) => keyed(V, k).flatMap(texts).join('|'), own = (g, part) => g.position.clone().add(g.userData[part].position);
-    const cells = keyed(V, 'cell').map((g) => [at({ x: g.userData.cx, z: g.userData.cz }), g]), tags = keyed(V, 'tag:'), hit = keyed(V, 'hit')[0], way = keyed(V, 'way:')[0];
+    const cells = keyed(V, 'cell').map((g) => [at({ x: g.userData.cx, z: g.userData.cz }), g]), tags = keyed(V, 'tag:'), L = layer(V, 'found'), hit = keyed(L, 'hit')[0], way = keyed(L, 'way:')[0];
     const out = {
       vals: Object.fromEntries(cells.map(([i, g]) => [i, V.fine ? g.userData.v : texts(g)[0]])),
       who: Object.fromEntries(cells.filter(([, g]) => g.userData.who).map(([i, g]) => [i, g.userData.who])),
@@ -457,8 +467,22 @@ VIEWS.callstack = {
     V.front = V.D / 2 - 0.2;
   },
   show(V, x, o) {
-    const { K, W } = V, F = x.frames, n = F.length, hide = n > V.fit ? n - V.fit + 1 : 0, last = x.last, keep = new Set(F.slice(hide).map((f) => 'frm:' + f.id));
-    const levelAt = (l) => [V.h0 + RISE * l, V.front - TREAD * l], mine = o.beat.filter((q) => q.ent === V.e.id);
+    // 一拍里几次调用、返回、出错：从最后的样子照着操作和事件倒推出每一次之后栈里有谁，再一次一次演
+    const known = (id) => { const g = keyed(V, 'frm:').find((q) => q.userData.id === id), c = V.ops.find((q) => q.op === 'call' && q.id === id); return g ? g.userData.f : c ? { id, fn: c.fn, vars: { ...c.vars } } : { id, ...(V.e.frames || []).find((f) => f.id === id) }; };
+    const acts = [];
+    let F = x.frames;
+    for (const [q, op] of [...o.beat.entries()].map(([op, q]) => [q, op]).filter(([q]) => q.ent === V.e.id).reverse()) {
+      const ev = happened(V, o, 'returned', 'unwound').find((v) => v.op === op), gone = !ev ? [] : ev.ev === 'returned' ? [ev.frame] : ev.gone;
+      acts.unshift({ frames: F, gone, err: ev && ev.ev === 'unwound', lost: ev && ev.caughtBy === null, v: q.v, ms: gone.length ? gone.length * (ev.ev === 'unwound' ? 520 : 380) + (q.v == null ? 400 : 1000) : 650 });
+      F = q.op === 'call' ? F.slice(0, -1) : [...F, ...[...gone].reverse().map(known)];
+    }
+    if (acts.length < 2) return this.pose(V, x.frames, acts[0] || { gone: [], lost: x.last && x.last.op === 'throw' && !x.last.catch, v: x.last && x.last.v }, o);
+    const p = pace(o, acts.reduce((a, q) => a + q.ms, 0));
+    acts.reduce((t, q) => { later(p, t, () => this.pose(V, q.frames, q, p)); return t + q.ms; }, 0);
+  },
+  pose(V, F, act, o) { // act：这一下弹掉了谁、是不是出错、带着什么值
+    const { K, W } = V, n = F.length, hide = n > V.fit ? n - V.fit + 1 : 0, keep = new Set(F.slice(hide).map((f) => 'frm:' + f.id));
+    const levelAt = (l) => [V.h0 + RISE * l, V.front - TREAD * l];
     const place = (g, [y, z]) => g.position.set(0, y, z);
     const room = W - 1.05, wide = (s, sz) => em(s) * sz / 0.88;
     const lineOf = (f, run) => { // 一帧上的两段字各占多宽：函数名在左，局部变量在右，挤的时候各让一点
@@ -477,16 +501,15 @@ VIEWS.callstack = {
       g.add(card);
       Object.assign(g.userData, { card, shown: sig, id: f.id, f, run });
     };
-    // 不在了的：从最上面一帧一帧弹掉
-    const thrown = mine.find((q) => q.op === 'throw'), back = mine.find((q) => q.op === 'return'), gap = thrown ? 520 : 380;
-    const gone = keyed(V, 'frm:').filter((g) => !g.userData.leaving && !keep.has(g.userData.key)).sort((a, b) => b.position.y - a.position.y);
-    const popped = gone.filter((g) => !F.some((f) => f.id === g.userData.id)), wait = popped.length * gap;
+    // 弹掉的（事件说的）：从最上面一帧一帧走
+    const gap = act.err ? 520 : 380, gone = keyed(V, 'frm:').filter((g) => !g.userData.leaving && !keep.has(g.userData.key));
+    const popped = act.gone.map((id) => gone.find((g) => g.userData.id === id)).filter(Boolean), wait = popped.length * gap;
     gone.forEach((g) => { g.userData.leaving = true; });
     popped.forEach((g, i) => {
       const from = g.position.clone();
       o.play(gap - 20, (k) => {
-        if (thrown) dress(g, g.userData.f, 'err');
-        g.position.set(from.x + (thrown ? 1.4 * k * k : 0), from.y + 0.9 * k, from.z);
+        if (act.err) dress(g, g.userData.f, 'err');
+        g.position.set(from.x + (act.err ? 1.4 * k * k : 0), from.y + 0.9 * k, from.z);
         g.userData.fade = 1 - k * k;
         if (k === 1) drop(K, g);
       }, i * gap);
@@ -499,23 +522,23 @@ VIEWS.callstack = {
       const g = slide(V, 'frm:' + f.id, to, o, () => { const obj = new K.THREE.Group(); dress(obj, f, how); return obj; }, place, [y + 1.3, z]);
       const { left, right } = lineOf(f, how === 'run'), free = room - left - right;
       g.userData.to = [free > 0.6 ? -W / 2 + 0.6 + left + free / 2 : -W / 2 + 0.42, y, z]; // 指针落在两段字中间的空处（不管它是不是还在路上）
-      if (wait) o.play(1, (k) => { if (k === 1) dress(g, f, how); }, wait); else dress(g, f, how);
+      later(o, wait, () => dress(g, f, how));
     });
-    const lost = last && last.op === 'throw' && !last.catch, want = { n: corner(V, `${n} 帧`) };
+    const lost = act.lost, want = { n: corner(V, `${n} 帧`) };
     const floor = (s, color, ink) => [s, () => { const g = K.at(new K.THREE.Group(), 0, V.h0, V.front); g.add(K.at(K.box(W - 0.5, RISE, DEEP, color, 0.08), 0, 0, -DEEP / 2), K.at(text(K, s, 0.4, { ink, max: W - 1 }), 0, RISE + 0.012, -TREAD / 2)); return g; }];
     if (hide) want.deep = floor(`…+${hide} 帧`, '#c3cad2', '#4a525c');
-    if (lost) want.lost = floor(`✕ ${last.v}：没人接`, C.c5, '#ffffff');
+    if (lost) want.lost = floor(`✕ ${act.v}：没人接`, C.c5, '#ffffff');
     if (!n && !lost) want.empty = ['', () => K.at(text(K, '空的', 0.36, { ink: C.faint }), 0, V.h0 + 0.012, V.front - TREAD / 2)];
     sync(V, want, o, 'fade', wait);
 
     if (!o.play || !n || !popped.length) return;
     const [y, z] = levelAt(hide ? n - hide : n - 1), say = (s, c) => plate(K, s, 0.38, c, { h: 0.24 });
     const flash = (c, delay) => passing(V, o, K.box(W - 0.2, RISE, DEEP + 0.3, c, 0.1, { edges: false }), 1000, (m, k) => { m.position.set(0, y + 0.04, z - DEEP / 2); m.userData.fade = 1 - k; }, delay); // 板子四周露出的一圈，不盖住字
-    if (thrown) {
-      passing(V, o, say(`${thrown.v}`, C.c5), wait + 200, (g, k) => g.position.set(0, lerp(y + RISE * popped.length, y, k) + 0.75, lerp(z - TREAD * popped.length, z, k) - TREAD / 2));
+    if (act.err) {
+      passing(V, o, say(`${act.v}`, C.c5), wait + 200, (g, k) => g.position.set(0, lerp(y + RISE * popped.length, y, k) + 0.75, lerp(z - TREAD * popped.length, z, k) - TREAD / 2));
       flash(C.c5, wait + 200);
-    } else if (back && back.v != null) { // 返回值落到下面那一帧上
-      passing(V, o, say(`返回 ${back.v}`, C.c6), 750, (g, k) => g.position.set(W / 2 - 1.8, y + lerp(1.6, 0.45, k), z - TREAD / 2), 150);
+    } else if (act.v != null) { // 返回值落到下面那一帧上
+      passing(V, o, say(`返回 ${act.v}`, C.c6), 750, (g, k) => g.position.set(W / 2 - 1.8, y + lerp(1.6, 0.45, k), z - TREAD / 2), 150);
       flash(C.c6, 900);
     }
   },

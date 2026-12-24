@@ -1,6 +1,6 @@
 // 时间和控制：timeline、gate、version 的 3D 画法。只有画法，没有规矩：状态是构建时算好的。
 // 接口和共用的小工具见 ../scene_views.js 开头和 ../references/scene-player.md。
-import { VIEWS, C, col, em, mix, pick, text, texts, sync, slide, keyed, retire, slab, put, headIn, headOut, drop, lz } from '../scene_views.js';
+import { VIEWS, C, col, em, mix, pick, text, texts, sync, slide, keyed, retire, slab, put, headIn, headOut, drop, lz, happened, later, pace, layer } from '../scene_views.js';
 
 const FLAG = '#e8590c'; // “现在”“当前”：和栈的“顶”同一个颜色
 const OK = C.c6, NO = C.c5, DIM = '#adb5bd';
@@ -144,13 +144,13 @@ VIEWS.gate = {
     V.rz = (i) => -D / 2 + top + step * (i + 0.5);
   },
   show(V, x, o) {
-    const { K, e } = V, T = K.THREE, want = {}, top = V.h + 0.012;
+    const { K, e } = V, T = K.THREE, top = V.h + 0.012;
     const ball = (state, r) => K.solid(new T.SphereGeometry(r, 24, 16), state === undefined ? DIM : state ? OK : NO, { edges: false, opacity: state === undefined ? 0.45 : 1 });
     const mark = (state, r, y) => K.at(text(K, state ? '✓' : '✕', r * 1.5, { ink: '#ffffff' }), 0, y, r * 0.2);
-    if (e.votes) {
-      const n = e.votes.of, pitch = Math.min(0.95, V.room / n), r = Math.min(0.27, pitch * 0.4), z = -V.D / 2 + 1.32;
+    const poll = (votes, o) => {
+      const n = e.votes.of, pitch = Math.min(0.95, V.room / n), r = Math.min(0.27, pitch * 0.4), z = -V.D / 2 + 1.32, want = {};
       for (let i = 0; i < n; i++) {
-        const v = x.votes[i];
+        const v = votes[i];
         want['vote:' + i] = [JSON.stringify(v || null), () => {
           const g = new T.Group(), b = K.at(ball(v && v.yes, r), 0, r, 0);
           g.add(b);
@@ -158,11 +158,13 @@ VIEWS.gate = {
           return K.at(g, V.left + pitch * (i + 0.5), V.h, z);
         }];
       }
-      const s = `赞成 ${x.votes.filter((v) => v.yes).length} · 需要 ${e.votes.need}`;
+      const s = `赞成 ${votes.filter((v) => v.yes).length} · 需要 ${e.votes.need}`;
       want.sum = [s, () => K.at(text(K, s, 0.36, { align: 'l', max: V.room }), V.left, top, V.D / 2 - 0.34)];
-    } else e.rules.forEach((rule, i) => {
-      const r = x.res[rule.id], f = V.fs, off = 0.85 * f / 0.88;
-      want['rule:' + rule.id] = [JSON.stringify(r || null), () => {
+      sync(layer(V, 'votes'), want, o);
+    };
+    const light = (rule, r, o) => { // 一条规则：两边的数和灯
+      const f = V.fs, off = 0.85 * f / 0.88;
+      sync(layer(V, 'rule:' + rule.id), { ['rule:' + rule.id]: [JSON.stringify(r || null), () => {
         const g = new T.Group(), side = (name, val, dir) => { // 名字淡、数深，都朝着比较符靠
           const a = text(K, name, f, { ink: C.muted, align: dir < 0 ? 'r' : 'l', bold: false }), b = text(K, val, f, { align: dir < 0 ? 'r' : 'l' }), first = dir < 0 ? b : a, next = dir < 0 ? a : b;
           g.add(K.at(a, 0, top, 0), K.at(b, 0, top, 0));
@@ -175,33 +177,40 @@ VIEWS.gate = {
         lamp.add(K.cyl(0.27, 0.1, '#495057', { edges: false }), K.at(ball(r && r.ok, 0.22), 0, 0.2, 0));
         if (r) lamp.add(mark(r.ok, 0.22, 0.44));
         g.add(K.at(lamp, V.left + 0.27, V.h, 0));
-        return K.at(g, 0, 0, V.rz(i));
-      }];
-    });
-    const v = x.verdict, c = { open: OK, shut: NO, wait: '#868e96' }[v], s = { open: '通过', shut: '不通过', wait: e.votes ? '还在数' : '还没查完' }[v];
-    want.verdict = [v, () => {
-      const t = text(K, s, 0.34, { ink: '#ffffff' }), w = t.userData.w + 0.3, g = new T.Group();
-      g.add(K.box(w, 0.14, 0.46, c, 0.12), K.at(t, 0, 0.152, 0));
-      return K.at(g, V.W / 2 - 0.2 - w / 2, V.h, V.D / 2 - 0.28);
-    }];
-    sync(V, want, o);
-    // 栏杆：绕着柱子顶上转
-    slide(V, 'arm', [ANGLE[v]], o, () => {
-      return K.at(new T.Group(), ...V.pivot);
-    }, (g, [deg]) => {
-      g.rotation.z = -deg * Math.PI / 180;
-      if (g.userData.shown === v) return;
-      g.userData.shown = v; // 换了结论：换一根那个颜色的
-      for (const ch of [...g.children]) drop(K, ch);
-      for (let i = 0, n = 5; i < n; i++) g.add(K.at(K.solid(new T.BoxGeometry(V.arm / n, 0.19, 0.17), i % 2 ? '#ffffff' : c, { edges: false }), -V.arm * (i + 0.5) / n, 0, 0));
-    });
+        return K.at(g, 0, 0, V.rz(e.rules.indexOf(rule)));
+      }] }, o);
+    };
+    const swing = (v, o) => { // 结论：牌子换字，栏杆换成那个颜色、绕着柱子顶上转
+      const c = { open: OK, shut: NO, wait: '#868e96' }[v], s = { open: '通过', shut: '不通过', wait: e.votes ? '还在数' : '还没查完' }[v];
+      sync(layer(V, 'sign'), { verdict: [v, () => {
+        const t = text(K, s, 0.34, { ink: '#ffffff' }), w = t.userData.w + 0.3, g = new T.Group();
+        g.add(K.box(w, 0.14, 0.46, c, 0.12), K.at(t, 0, 0.152, 0));
+        return K.at(g, V.W / 2 - 0.2 - w / 2, V.h, V.D / 2 - 0.28);
+      }] }, o);
+      const arm = slide(V, 'arm', [ANGLE[v]], o, () => K.at(new T.Group(), ...V.pivot), (g, [deg]) => { g.rotation.z = -deg * Math.PI / 180; });
+      for (const ch of [...arm.children]) drop(K, ch);
+      for (let i = 0, n = 5; i < n; i++) arm.add(K.at(K.solid(new T.BoxGeometry(V.arm / n, 0.19, 0.17), i % 2 ? '#ffffff' : c, { edges: false }), -V.arm * (i + 0.5) / n, 0, 0));
+    };
+    // 一件一件演：灯一盏盏亮、票一张张来，结论变了栏杆才动
+    const E = happened(V, o, 'checked', 'voted', 'verdict'), span = (q) => (q.ev === 'verdict' ? 700 : 350), p = pace(o, E.reduce((a, q) => a + span(q), 0)), votes = E.filter((q) => q.ev === 'voted');
+    let t = 0;
+    for (const q of E) {
+      later(p, t, () => {
+        if (q.ev === 'checked') light(e.rules.find((r) => r.id === q.rule), { a: o.beat[q.op].a, b: o.beat[q.op].b, ok: q.ok }, p);
+        if (q.ev === 'voted') poll(x.votes.slice(0, x.votes.length - (votes.length - 1 - votes.indexOf(q))), p);
+        if (q.ev === 'verdict') swing(q.to, p);
+      });
+      t += span(q);
+    }
+    later(p, t, () => { if (e.votes) poll(x.votes, p); else for (const r of e.rules) light(r, x.res[r.id], p); if (!E.length || E[E.length - 1].to !== x.verdict) swing(x.verdict, p); });
   },
   read(V) {
     const hue = (m) => '#' + (m.userData.was ? m.userData.was.color : m.color).getHexString(); // 没被调暗时的颜色
-    const out = { arm: keyed(V, 'arm').map((g) => { const d = -g.rotation.z * 180 / Math.PI; return [d > 55 ? '抬起' : d > 15 ? '半抬' : '放下', { [OK]: '绿', [NO]: '红' }[hue(g.children[0].material)] || '灰']; }), says: keyed(V, 'verdict').flatMap(texts).join('|') };
-    if (V.e.votes) return { ...out, votes: keyed(V, 'vote:').sort((a, b) => a.position.x - b.position.x).map(texts), sum: keyed(V, 'sum').flatMap(texts).join('|') };
+    const out = { arm: keyed(V, 'arm').map((g) => { const d = -g.rotation.z * 180 / Math.PI; return [d > 55 ? '抬起' : d > 15 ? '半抬' : '放下', { [OK]: '绿', [NO]: '红' }[hue(g.children[0].material)] || '灰']; }), says: keyed(layer(V, 'sign'), 'verdict').flatMap(texts).join('|') };
+    const L = layer(V, 'votes');
+    if (V.e.votes) return { ...out, votes: keyed(L, 'vote:').sort((a, b) => a.position.x - b.position.x).map(texts), sum: keyed(L, 'sum').flatMap(texts).join('|') };
     const word = (g) => { const all = []; g.traverse((q) => { if (q.userData.text !== undefined) all.push(q); }); return all; };
-    return { ...out, rules: keyed(V, 'rule:').sort((a, b) => a.position.z - b.position.z).map((g) => { // 灯在最左边，其余从左到右念一遍
+    return { ...out, rules: V.e.rules.flatMap((r) => keyed(layer(V, 'rule:' + r.id), 'rule:')).sort((a, b) => a.position.z - b.position.z).map((g) => { // 灯在最左边，其余从左到右念一遍
       const all = word(g), lamp = all.filter((q) => ['✓', '✕'].includes(q.userData.text)), row = all.filter((q) => !lamp.includes(q)).sort((a, b) => a.position.x - b.position.x);
       return [lamp.map((q) => q.userData.text).join(''), ...row.map((q) => q.userData.text)];
     }) };
@@ -239,17 +248,20 @@ VIEWS.version = {
       if (v.note) card.add(K.at(text(K, v.note, 0.32, { ink: C.muted, max: V.vw - 0.2 }), 0, h + 0.014, 0.2));
       if (v.s !== 'cur') card.add(K.at(text(K, v.s === 'new' ? '在建' : '旧', 0.34, { ink: C.muted }), 0, h + 0.014, -CARD / 2 - 0.24));
       if (g.userData.card) drop(K, g.userData.card);
-      if (o.play && g.userData.shown) o.play(500, (k) => { card.position.y = 0.4 * Math.sin(Math.PI * k); }); // 改了字、换了身份：抬一下
       g.add(card);
       Object.assign(g.userData, { shown: sig, card });
     }
-    const cur = seen.find((v) => v.s === 'cur');
-    slide(V, 'flag', [V.at[cur.id]], o, () => { // 一块带尖的牌子，尖头朝着卡
+    // 抬一下：换下来的、换上去的、最后一个看它的人走了的（事件说的），改了字的（操作写明的）
+    const E = happened(V, o, 'replaced'), up = new Set([...E.flatMap((q) => [q.old, q.new]), ...happened(V, o, 'unpinned').filter((q) => !q.left).map((q) => q.id), ...o.beat.filter((q) => q.op === 'edit' && q.ent === V.e.id).map((q) => q.id)]);
+    for (const g of keyed(V, 'ver:')) if (up.has(g.userData.key.slice(4)) && !g.userData.leaving) { const { card } = g.userData; o.play(500, (k) => { card.position.y = 0.4 * Math.sin(Math.PI * k); }); }
+    const p = pace(o, 700 * E.length), flag = (id, o) => slide(V, 'flag', [V.at[id]], o, () => { // 一块带尖的牌子，尖头朝着卡
       const g = K.at(new T.Group(), 0, V.h + 0.24, V.cz - CARD / 2 - 0.02), t = text(K, '当前', 0.34, { ink: '#ffffff' }), tip = new T.Shape([[-0.18, 0.2], [0.18, 0.2], [0, 0]].map(([a, b]) => new T.Vector2(a, b)));
       const geo = new T.ExtrudeGeometry(tip, { depth: 0.16, bevelEnabled: false }); geo.rotateX(-Math.PI / 2);
       g.add(K.solid(geo, FLAG, { edges: false }), K.at(K.box(t.userData.w + 0.3, 0.16, 0.44, FLAG, 0.14), 0, 0, -0.38), K.at(t, 0, 0.172, -0.38));
       return g;
     }, (g, [px]) => { g.position.x = px; });
+    E.slice(0, -1).forEach((q, i) => { if (q.new in V.at) later(p, 700 * i, () => flag(q.new, p)); }); // 换了几次就滑几次
+    later(p, 700 * Math.max(0, E.length - 1), () => flag(seen.find((v) => v.s === 'cur').id, p));
 
     const pins = {}; // 牌子：一张卡前面一行排不下就折行，再放不下就一起缩小
     for (const v of seen) {

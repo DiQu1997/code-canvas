@@ -1,12 +1,11 @@
 // 链式结构和堆：list、skiplist、heap、hashtable 的 3D 画法。只有画法，没有规矩：状态是构建时算好的。
 // 接口和共用的小工具见 ../scene_views.js 开头和 ../references/scene-player.md。
-import { VIEWS, OVERLAYS, C, col, em, mix, text, texts, slide, keyed, retire, slab, put, headIn, drop, clear } from '../scene_views.js';
+import { VIEWS, OVERLAYS, C, col, em, mix, text, texts, slide, keyed, retire, slab, put, headIn, drop, clear, happened, later, pace } from '../scene_views.js';
 
 // ───────────── 这一组共用的 ─────────────
 const HIT = C.c6, MISS = C.c5, SEEN = C.c1, ROD = '#6c757d', HOP = 300; // HOP：找的时候每走一格多少毫秒
 const FACE = Math.PI / 2 - 0.98; // 把平躺的字仰起这么多，正好对着默认镜头
 const top = (e) => (e.sub ? 1.65 : 1.25); // 标题占掉的深度
-const mine = (V, o, ...ops) => o.beat.some((q) => q.ent === V.e.id && ops.includes(q.op));
 const live = (V, prefix) => keyed(V, prefix).filter((g) => !g.userData.leaving);
 const name = (g) => g.userData.key.slice(g.userData.key.indexOf(':') + 1);
 const nearest = (list, x, z) => list.reduce((a, b) => (a && Math.hypot(a.x - x, a.z - z) <= Math.hypot(b.x - x, b.z - z) ? a : b), null);
@@ -16,16 +15,24 @@ function dress(V, g, sig, make, o, delay = 0) {
   if (g.userData.shown === sig) return;
   g.userData.shown = sig;
   const go = () => { if (g.userData.card) drop(V.K, g.userData.card); g.add(g.userData.card = make()); };
-  if (o.play && delay) o.play(1, (k) => { if (k === 1) go(); }, delay); else go();
+  later(o, delay, go);
 }
 const still = (V, key, o) => slide(V, key, [0], o, () => new V.K.THREE.Group(), () => {});
 // 跟着别的东西走的线：别的东西滑动时每帧重画
-function follow(V, key, o, draw) {
+function follow(V, key, o, draw, ms = 700) {
   const g = still(V, key, o), again = () => { clear(V.K, g); draw(g); };
   again();
-  if (o.play) o.play(700, again);
+  if (o.play) o.play(ms, again);
 }
 const jumpUp = (g, o, y, high) => o.play(650, (k) => { g.position.y = y + high * Math.sin(Math.PI * k); });
+// 找：draw(f, hop) 把找的结果画上去，路每 hop 毫秒走一格（0 = 已经走完）。一拍里找了几次就走几次，每次先擦掉上一次的
+function searches(V, x, o, draw) {
+  const E = happened(V, o, 'searched'), hop = Math.min(HOP, 2300 / E.reduce((n, q) => n + q.path.length + 1, 0));
+  if (!E.length) return draw(x.found, 0);
+  let t = 0;
+  for (const { key, path, hit } of E) { later(o, t, () => { draw(null, 0); draw({ key, path, hit }, hop); }); t += hop * (path.length + 1); }
+  if (!x.found) later(o, t, () => draw(null, 0));
+}
 
 function rod(K, a, b, r, c) {
   const T = K.THREE, p = new T.Vector3(...a), d = new T.Vector3(...b).sub(p), m = K.solid(new T.CylinderGeometry(r, r, Math.max(0.01, d.length()), 10), c, { edges: false });
@@ -55,11 +62,11 @@ const block = (K, w, h, d, c, f) => { const g = new K.THREE.Group(); g.add(K.box
 // 右上角：几个 / 几项
 const count = (V, s, o) => dress(V, still(V, 'count', o), s, () => V.K.at(above(text(V.K, s, 0.32, { ink: C.muted, align: 'r' })), V.W / 2 - 0.25, (V.floor ?? V.h) + 0.014, -V.D / 2 + 0.35), o);
 // 标题后面：找的结果，等路走完再写（不放在右上角：指针从右边出去，会压着它）
-const verdict = (V, f, o) => dress(V, still(V, 'note', o), JSON.stringify(f), () => {
+const verdict = (V, f, o, hop) => dress(V, still(V, 'note', o), JSON.stringify(f), () => {
   if (!f) return new V.K.THREE.Group();
   const t = above(text(V.K, `${f.key} ${f.hit ? '✓ 找到' : '✕ 没有'}`, 0.4, { ink: f.hit ? HIT : MISS, align: 'l' }));
   return V.K.at(t, Math.min(-V.W / 2 + 0.75 + em(V.e.title) * 0.48, V.W / 2 - 0.2 - t.userData.w), (V.floor ?? V.h) + 0.014, -V.D / 2 + 0.825);
-}, o, f ? HOP * f.path.length : 0);
+}, o, f ? hop * f.path.length : 0);
 const says = (V, key) => live(V, key).flatMap(texts).join('|');
 const empty = (V, yes, o) => dress(V, still(V, 'empty', o), String(yes), () => V.K.at(yes ? text(V.K, '空的', 0.36, { ink: C.muted, align: 'l' }) : new V.K.THREE.Group(), -V.W / 2 + 0.3, (V.floor ?? V.h) + 0.014, -V.D / 2 + top(V.e) + 0.35), o);
 
@@ -76,29 +83,43 @@ VIEWS.list = {
     V.per = Math.max(1, Math.floor((V.W - 0.7 + GAP) / (V.nw + GAP)));
   },
   show(V, x, o) {
-    const { K, e } = V, w = V.nw, hopped = mine(V, o, 'tofront');
-    V.at = Object.fromEntries(x.nodes.map((n, i) => [n.id, { x: -V.W / 2 + 0.35 + w / 2 + (i % V.per) * (w + GAP), z: -V.D / 2 + top(e) + 0.1 + ND / 2 + Math.floor(i / V.per) * 1.85 }]));
-    x.nodes.forEach((n, i) => {
-      const p = V.at[n.id], g = slide(V, 'n:' + n.id, [p.x, p.z, V.h], o, () => new K.THREE.Group(), (q, [a, b, y]) => q.position.set(a, y, b), [p.x, p.z, V.h + 1.6]); // 新节点从上面落下来
-      dress(V, g, JSON.stringify([n.label, n.note, n.color]), () => block(K, w, NH, ND, n.color ? mix(col(n.color), '#ffffff', 0.6) : '#dce8fa', K.at(above(face(K, n.label, n.note, w - 0.35, ND - 0.1, true)), 0.12, 0, 0)), o);
-      if (hopped && i === 0) jumpUp(g, o, V.h, 1.5); // 挪到头：抬起来越过别人
-    });
-    retire(V, 'n:', new Set(x.nodes.map((n) => 'n:' + n.id)), o);
-    const G = Object.fromEntries(live(V, 'n:').map((g) => [name(g), g]));
-    follow(V, 'links', o, (box) => x.nodes.slice(1).forEach((n, i) => {
-      const a = G[x.nodes[i].id].position, b = G[n.id].position, off = e.double ? 0.2 : 0, ya = a.y + NH / 2, yb = b.y + NH / 2, r = a.x + w / 2, l = b.x - w / 2, mid = V.at[x.nodes[i].id].z + ND / 2 + 0.62;
-      const wrap = V.at[n.id].z !== V.at[x.nodes[i].id].z; // 折行：右边出去，从两行中间绕回左边
-      const way = (s, z) => (wrap ? [[r, ya, a.z + s], [r + 0.3 - s / 2, ya, a.z + s], [r + 0.3 - s / 2, ya, mid + z], [l - 0.22 + s / 3, yb, mid + z], [l - 0.22 + s / 3, yb, b.z + s], [l, yb, b.z + s]] : [[r, ya, a.z + s], [l, yb, b.z + s]]);
-      arrow(K, box, way(-off, off / 2), ROD);
-      if (e.double) arrow(K, box, way(off, -off / 2).reverse(), ROD);
-    }));
-    const flag = (key, s, n, side, c) => { // HEAD / TAIL：节点前沿的一块牌子
-      if (!n) return retire(V, key, new Set(), o);
-      const p = V.at[n.id], g = slide(V, key, [p.x + side * (w / 2 - 0.45), p.z + ND / 2 + 0.24], o, () => new K.THREE.Group(), (q, [a, b]) => q.position.set(a, V.h, b));
-      dress(V, g, s, () => block(K, 0.9, 0.14, 0.36, c, text(K, s, 0.28, { ink: '#ffffff' })), o);
+    const { K, e } = V, w = V.nw, data = Object.fromEntries(x.nodes.map((n) => [n.id, n])), last = x.nodes.map((n) => n.id);
+    const at = (ids) => Object.fromEntries(ids.map((id, i) => [id, { x: -V.W / 2 + 0.35 + w / 2 + (i % V.per) * (w + GAP), z: -V.D / 2 + top(e) + 0.1 + ND / 2 + Math.floor(i / V.per) * 1.85 }]));
+    const draw = (ids, o, ev) => { // 按这个先后摆一遍；ev：是因为什么
+      const P = at(ids);
+      for (const id of ids) {
+        const n = data[id], p = P[id], g = slide(V, 'n:' + id, [p.x, p.z, V.h], o, () => new K.THREE.Group(), (q, [a, b, y]) => q.position.set(a, y, b), [p.x, p.z, V.h + 1.6]); // 新节点从上面落下来
+        if (n) dress(V, g, JSON.stringify([n.label, n.note, n.color]), () => block(K, w, NH, ND, n.color ? mix(col(n.color), '#ffffff', 0.6) : '#dce8fa', K.at(above(face(K, n.label, n.note, w - 0.35, ND - 0.1, true)), 0.12, 0, 0)), o);
+        if (ev && ev.ev === 'movedFront' && ev.id === id) jumpUp(g, o, V.h, 1.5); // 挪到头：抬起来越过别人
+      }
+      retire(V, 'n:', new Set(ids.map((id) => 'n:' + id)), o);
+      const G = Object.fromEntries(live(V, 'n:').map((g) => [name(g), g]));
+      follow(V, 'links', o, (box) => ids.slice(1).forEach((id, i) => {
+        const pre = ids[i], a = G[pre].position, b = G[id].position, off = e.double ? 0.2 : 0, ya = a.y + NH / 2, yb = b.y + NH / 2, r = a.x + w / 2, l = b.x - w / 2, mid = P[pre].z + ND / 2 + 0.62;
+        const wrap = P[id].z !== P[pre].z; // 折行：右边出去，从两行中间绕回左边
+        const way = (s, z) => (wrap ? [[r, ya, a.z + s], [r + 0.3 - s / 2, ya, a.z + s], [r + 0.3 - s / 2, ya, mid + z], [l - 0.22 + s / 3, yb, mid + z], [l - 0.22 + s / 3, yb, b.z + s], [l, yb, b.z + s]] : [[r, ya, a.z + s], [l, yb, b.z + s]]);
+        arrow(K, box, way(-off, off / 2), ROD);
+        if (e.double) arrow(K, box, way(off, -off / 2).reverse(), ROD);
+      }));
+      const flag = (key, s, id, side, c) => { // HEAD / TAIL：节点前沿的一块牌子
+        if (id === undefined) return retire(V, key, new Set(), o);
+        const p = P[id], g = slide(V, key, [p.x + side * (w / 2 - 0.45), p.z + ND / 2 + 0.24], o, () => new K.THREE.Group(), (q, [a, b]) => q.position.set(a, V.h, b));
+        dress(V, g, s, () => block(K, 0.9, 0.14, 0.36, c, text(K, s, 0.28, { ink: '#ffffff' })), o);
+      };
+      flag('head', 'HEAD', ids[0], -1, C.c2); flag('tail', 'TAIL', ids[ids.length - 1], 1, '#495057');
+      empty(V, !ids.length, o);
     };
-    flag('head', 'HEAD', x.nodes[0], -1, C.c2); flag('tail', 'TAIL', x.nodes[x.nodes.length - 1], 1, '#495057');
-    empty(V, !x.nodes.length, o);
+    // 一拍里改了几次就摆几次：从最后的先后一件件倒推回去，再顺着放
+    const E = happened(V, o, 'linked', 'unlinked', 'movedFront'), orders = [last], has = new Set([...last, ...live(V, 'n:').map(name)]);
+    for (const q of E.slice(1).reverse()) {
+      const L = orders[0].filter((id) => id !== q.id);
+      if (q.ev === 'unlinked') L.splice(q.prev === null ? 0 : L.indexOf(q.prev) + 1, 0, q.id);
+      if (q.ev === 'movedFront') L.splice(q.from, 0, q.id);
+      orders.unshift(L);
+    }
+    const p = pace(o, 750 * orders.length);
+    V.at = at(last);
+    orders.forEach((ids, i) => later(p, 750 * i, () => draw(ids.filter((id) => has.has(id)), p, E[i])));
   },
   read(V) {
     const G = live(V, 'n:').sort((a, b) => (Math.abs(a.position.z - b.position.z) > 0.5 ? a.position.z - b.position.z : a.position.x - b.position.x));
@@ -127,22 +148,23 @@ VIEWS.skiplist = {
     for (let l = 1; l <= e.levels; l++) put(V, text(K, 'L' + l, 0.32, { ink: C.muted }), -V.W / 2 + 0.4, V.floor + (l - 0.5) * V.lh, V.fz).rotation.x = FACE;
   },
   show(V, x, o) {
-    const { K, e } = V, T = [{ id: '/head', h: e.levels, label: '头' }, ...x.nodes, { id: '/nil', h: e.levels, label: 'NIL' }], step = (V.W - 0.9) / T.length, w = V.tw = Math.min(1.1, step - 0.45);
+    const { K, e } = V, T = [{ id: '/head', h: e.levels, label: '头' }, ...x.nodes, { id: '/nil', h: e.levels, label: 'NIL' }], step = (V.W - 0.9) / T.length, w = V.tw = Math.min(1.1, step - 0.45), G = {};
     V.at = Object.fromEntries(T.map((n, i) => [n.id, { x: -V.W / 2 + 0.75 + step * (i + 0.5), z: V.tz, h: n.h }]));
-    const f = x.found, stop = f && (f.path[f.path.length - 1][0] ?? '/head');
-    for (const n of T) {
-      const p = V.at[n.id], g = slide(V, 't:' + n.id, [p.x, 1], o, () => new K.THREE.Group(), (q, [a, s]) => { q.position.set(a, V.floor, V.tz); q.scale.y = s; }, [p.x, 0.02]); // 新塔从地上长出来
-      const how = n.id === stop ? (f.hit ? 'hit' : 'miss') : '', end = n.id[0] === '/', c = how ? mix(how === 'hit' ? HIT : MISS, '#ffffff', 0.25) : end ? '#ced4da' : '#b9d2f5';
-      dress(V, g, JSON.stringify([n.label ?? n.key, n.h, how, w]), () => {
+    const tower = (n, how, wait) => { // how：找的路停在这座塔上，找到没有
+      const end = n.id[0] === '/', c = how ? mix(how === 'hit' ? HIT : MISS, '#ffffff', 0.25) : end ? '#ced4da' : '#b9d2f5';
+      dress(V, G[n.id], JSON.stringify([n.label ?? n.key, n.h, how, w]), () => {
         const t = new K.THREE.Group();
         for (let l = 0; l < n.h; l++) t.add(Object.assign(K.at(K.box(w, V.lh - 0.06, TD, c, 0.08), 0, l * V.lh, 0), { name: 'floor' }));
         t.add(K.at(block(K, Math.min(step - 0.1, w + 0.2), 0.16, 0.62, c, text(K, n.label ?? n.key, 0.46, { max: w + 0.15 })), 0, 0, TD / 2 + 0.57));
         t.userData.how = how;
         return t;
-      }, o, how ? HOP * f.path.length : 0);
+      }, o, wait);
+    };
+    for (const n of T) {
+      const p = V.at[n.id];
+      G[n.id] = slide(V, 't:' + n.id, [p.x, 1], o, () => new K.THREE.Group(), (q, [a, s]) => { q.position.set(a, V.floor, V.tz); q.scale.y = s; }, [p.x, 0.02]); // 新塔从地上长出来
     }
     retire(V, 't:', new Set(T.map((n) => 't:' + n.id)), o);
-    const G = Object.fromEntries(live(V, 't:').map((g) => [name(g), g]));
     follow(V, 'beams', o, (box) => {
       for (let l = 1; l <= e.levels; l++) {
         const R = T.filter((n) => n.h >= l), y = V.floor + (l - 0.5) * V.lh;
@@ -150,24 +172,28 @@ VIEWS.skiplist = {
       }
     });
     // 找的路：贴着塔的正面走，每到一处一个结，最后一处是大的
-    const path = still(V, 'path', o), c = f && f.hit ? HIT : MISS, pts = f ? f.path.map(([id, l]) => [V.at[id ?? '/head'].x, V.floor + (l - 0.5) * V.lh, V.fz]) : [], fresh = path.userData.shown !== JSON.stringify(f);
-    dress(V, path, JSON.stringify(f), () => {
-      const g = new K.THREE.Group();
-      pts.forEach((p, i) => {
-        if (i) g.add(Object.assign(rod(K, pts[i - 1], p, 0.09, c), { name: 'rod' }));
-        g.add(Object.assign(K.at(K.solid(new K.THREE.SphereGeometry(i === pts.length - 1 ? 0.21 : 0.13, 18, 12), c, { edges: false }), ...p), { name: 'knot' }));
-      });
-      return g;
-    }, o);
-    if (o.play && f && fresh) { // 大的那个结先走一遍，走到哪亮到哪
-      const kids = path.userData.card.children, ball = kids[kids.length - 1], last = pts.length - 1;
-      o.play(HOP * pts.length, (k) => {
-        const v = k * last, i = Math.min(last - 1, Math.floor(v));
-        kids.forEach((m, j) => { if (m !== ball) m.visible = Math.ceil(j / 2) <= v; });
-        if (last) ball.position.set(...pts[i].map((q, d) => q + (pts[i + 1][d] - q) * (v - i)));
-      });
-    }
-    verdict(V, f, o);
+    const path = still(V, 'path', o);
+    searches(V, x, o, (f, hop) => {
+      const stop = f && (f.path[f.path.length - 1][0] ?? '/head'), c = f && f.hit ? HIT : MISS, pts = f ? f.path.map(([id, l]) => [V.at[id ?? '/head'].x, V.floor + (l - 0.5) * V.lh, V.fz]) : [];
+      for (const n of T) tower(n, n.id === stop ? (f.hit ? 'hit' : 'miss') : '', n.id === stop ? hop * f.path.length : 0);
+      dress(V, path, JSON.stringify(f), () => {
+        const g = new K.THREE.Group();
+        pts.forEach((p, i) => {
+          if (i) g.add(Object.assign(rod(K, pts[i - 1], p, 0.09, c), { name: 'rod' }));
+          g.add(Object.assign(K.at(K.solid(new K.THREE.SphereGeometry(i === pts.length - 1 ? 0.21 : 0.13, 18, 12), c, { edges: false }), ...p), { name: 'knot' }));
+        });
+        return g;
+      }, o);
+      if (hop && f) { // 大的那个结先走一遍，走到哪亮到哪
+        const kids = path.userData.card.children, ball = kids[kids.length - 1], last = pts.length - 1;
+        o.play(hop * pts.length, (k) => {
+          const v = k * last, i = Math.min(last - 1, Math.floor(v));
+          kids.forEach((m, j) => { if (m !== ball) m.visible = Math.ceil(j / 2) <= v; });
+          if (last) ball.position.set(...pts[i].map((q, d) => q + (pts[i + 1][d] - q) * (v - i)));
+        });
+      }
+      verdict(V, f, o, hop);
+    });
   },
   read(V) {
     const G = live(V, 't:').sort((a, b) => a.position.x - b.position.x), label = (g) => texts(g).join(''), card = live(V, 'path')[0].userData.card;
@@ -204,35 +230,58 @@ VIEWS.heap = {
   },
   show(V, x, o) {
     const { K } = V, order = x.items.map((q) => q.id), n = order.length, spot = (i) => [...V.tree[i], ...V.arr[i]];
-    // 这一拍换了哪几次（状态里的 swaps，工具记下的）：从最后的样子倒推回每次交换之前，再按顺序放
-    const frames = [order];
-    if (o.play && mine(V, o, 'push', 'pop', 'remove', 'rekey')) for (const [a, b] of [...x.swaps].reverse()) { const f = [...frames[0]]; [f[a], f[b]] = [f[b], f[a]]; frames.unshift(f); }
+    // 这一拍里堆是怎么一步步变的：从最后的样子照着操作和事件倒推回去，再顺着放。一帧 = 每一格里是谁（null = 刚空出来）
+    const frames = [order], mine = o.beat.flatMap((q, op) => (q.ent === V.e.id ? [[q, happened(V, o, 'popped', 'tookLast', 'swapped').filter((v) => v.op === op)]] : []));
+    const undo = (f) => { const F = [...frames[0]]; f(F); frames.unshift(F); };
+    for (const [q, E] of mine.reverse()) {
+      for (const v of [...E].reverse()) {
+        if (v.ev === 'swapped') undo((F) => { [F[v.a], F[v.b]] = [F[v.b], F[v.a]]; });
+        if (v.ev === 'tookLast') undo((F) => { F[v.to] = null; F.push(v.id); });
+        if (v.ev === 'popped') undo((F) => { F[0] = v.id; });
+      }
+      if (q.op === 'remove') undo((F) => { if (F.includes(null)) F[F.indexOf(null)] = q.id; else F.push(q.id); });
+      if (q.op === 'push') undo((F) => { F.pop(); });
+      if (q.op === 'rekey') frames.unshift(frames[0]); // 先看清改成了几，再换
+    }
     V.at = Object.fromEntries(order.map((id, i) => [id, V.tree[i]]));
-    const draw = (g, q) => { g.children[0].position.set(q[0], q[1], q[2]); g.children[1].position.set(q[3], q[4], q[5]); };
-    for (const q of x.items) {
-      const to = spot(frames[0].indexOf(q.id)), g = slide(V, 'h:' + q.id, to, o, () => { const t = new K.THREE.Group(); t.add(new K.THREE.Group(), new K.THREE.Group()); return t; }, draw, to.map((v, i) => v + (i === 1 || i === 4 ? 1.5 : 0)));
+    const draw = (g, q) => { g.children[0].position.set(q[0], q[1], q[2]); g.children[1].position.set(q[3], q[4], q[5]); }, by = Object.fromEntries([...mine.filter(([q]) => q.op === 'push').map(([q]) => [q.id, q]), ...x.items.map((q) => [q.id, q])]);
+    const dressed = (g, q, o) => {
       const sig = JSON.stringify([q.key, q.label]), c = mix(V.hue[q.id], '#ffffff', 0.5);
-      if (g.userData.shown === sig) continue;
-      if (o.play && g.userData.shown) o.play(600, (k) => { g.position.y = 0.6 * Math.sin(Math.PI * k); }); // 改了键：抬一下
+      if (g.userData.shown === sig) return;
+      if (o.beat.some((v) => v.op === 'rekey' && v.ent === V.e.id && v.id === q.id)) o.play(600, (k) => { g.position.y = 0.6 * Math.sin(Math.PI * k); }); // 改了键：抬一下
       g.userData.shown = sig;
       for (const p of g.children) clear(K, p);
       g.children[0].add(block(K, V.nw, V.nh, V.nd, c, face(K, q.key, q.label, V.nw - 0.06, V.nd)));
       g.children[1].add(block(K, V.aw - 0.06, 0.2, 0.92, c, face(K, q.key, q.label, V.aw - 0.1, 0.88, true)));
-    }
-    retire(V, 'h:', new Set(order.map((id) => 'h:' + id)), o);
-    frames.slice(1).forEach((f, k) => f.forEach((id, i) => { // 一次交换放完再放下一次
-      const was = frames[k].indexOf(id), g = live(V, 'h:').find((h) => name(h) === id), a = spot(was), b = spot(i);
-      if (was !== i) o.play(560, (t) => {
-        const q = a.map((v, j) => v + (b[j] - v) * t), up = (i < was ? 0.9 : 0.15) * Math.sin(Math.PI * t); // 往上走的从另一个上面越过去
-        q[1] += up; q[4] += up;
-        g.userData.q = q; draw(g, q);
-      }, 900 + 800 * k);
-    }));
-    dress(V, still(V, 'edges', o), String(n), () => {
+    };
+    const place = (id, i, o) => { // 这一格里来了一个：新的从上面落下来
+      const to = spot(i), g = slide(V, 'h:' + id, to, o, () => { const t = new K.THREE.Group(); t.add(new K.THREE.Group(), new K.THREE.Group()); return t; }, draw, to.map((v, j) => v + (j === 1 || j === 4 ? 1.5 : 0)));
+      if (by[id]) dressed(g, by[id], o);
+    };
+    const edges = (n, o) => dress(V, still(V, 'edges', o), String(n), () => {
       const g = new K.THREE.Group();
       for (let i = 1; i < n; i++) { const a = V.tree[(i - 1) >> 1], b = V.tree[i]; g.add(rod(K, [a[0], a[1] + V.nh / 2, a[2] + V.nd / 2], [b[0], b[1] + V.nh / 2, b[2] - V.nd / 2], 0.05, ROD)); }
       return g;
     }, o);
+    const p = pace(o, 700 * (frames.length - 1) + 200);
+    if (frames.length === 1) order.forEach((id, i) => place(id, i, o));
+    frames.slice(1).forEach((f, k) => later(p, 700 * k, () => { // 一件放完再放下一件
+      const pre = frames[k], G = Object.fromEntries(live(V, 'h:').map((h) => [name(h), h]));
+      for (const id of pre) if (id && !f.includes(id) && G[id]) { const g = G[id], y = g.position.y; g.userData.leaving = true; p.play(450, (t) => { g.position.y = y + 1.3 * t; g.userData.fade = 1 - t; if (t === 1) drop(K, g); }); } // 弹出去的：升起来走掉
+      f.forEach((id, i) => {
+        const was = pre.indexOf(id), a = id && was >= 0 && spot(was), b = spot(i), g = G[id];
+        if (!id) return;
+        if (!g) return place(id, i, p);
+        if (by[id]) dressed(g, by[id], p);
+        if (was !== i) p.play(560, (t) => {
+          const q = a.map((v, j) => v + (b[j] - v) * t), up = (i < was ? 0.9 : 0.15) * Math.sin(Math.PI * t); // 往上走的从另一个上面越过去
+          q[1] += up; q[4] += up;
+          g.userData.q = q; draw(g, q);
+        });
+      });
+      edges(f.length, p);
+    }));
+    if (frames.length === 1) edges(n, o);
     count(V, `${n} 个`, o);
     empty(V, !n, o);
   },
@@ -259,17 +308,17 @@ VIEWS.hashtable = {
     if (V.probe) V.ew = Math.min(V.ew, V.W - BX - BW - 3.6); // 右边留给“本该在第几格”和“看第几格”
   },
   show(V, x, o) {
-    const { K } = V, n = x.buckets, room = V.D - top(V.e) - 0.2, rh = Math.min(1.15, room / n), d = Math.min(0.85, rh - 0.1), f = x.found, X0 = -V.W / 2 + BX + BW, z = (i) => -V.D / 2 + top(V.e) + 0.1 + rh * (i + 0.5);
+    const { K } = V, n = x.buckets, room = V.D - top(V.e) - 0.2, rh = Math.min(1.15, room / n), d = Math.min(0.85, rh - 0.1), X0 = -V.W / 2 + BX + BW, z = (i) => -V.D / 2 + top(V.e) + 0.1 + rh * (i + 0.5);
     const chain = (i) => x.entries.filter((q) => q.hash % n === i), rowOf = (q) => (V.probe ? x.slots.findIndex((s) => s && s.key === q.key) : q.hash % n);
     const w = V.probe ? V.ew : Math.min(V.ew, (V.W - BX - BW - 0.2) / Math.max(1, ...Array.from({ length: n }, (_, i) => chain(i).length)) - EG);
     // 路径上的第几处、是不是停在这里
-    const seen = (k) => { const i = f ? f.path.indexOf(k) : -1; return i < 0 ? { how: '', wait: 0 } : { i, how: i < f.path.length - 1 ? 'seen' : f.hit ? 'hit' : 'miss', wait: HOP * (i + 1) }; };
+    const seenBy = (f, hop) => (k) => { const i = f ? f.path.indexOf(k) : -1; return i < 0 ? { how: '' } : { i, how: i < f.path.length - 1 ? 'seen' : f.hit ? 'hit' : 'miss', wait: hop * (i + 1) }; };
     const paint = (how, plain) => ({ '': plain, seen: mix(SEEN, '#ffffff', 0.45), hit: mix(HIT, '#ffffff', 0.35), miss: mix(MISS, '#ffffff', 0.35) }[how]);
     V.w = w; V.d = d;
     V.at = Object.fromEntries(x.entries.map((q) => { const i = rowOf(q); return [q.key, { x: V.probe ? X0 + 0.15 + w / 2 : X0 + EG + w / 2 + chain(i).indexOf(q) * (w + EG), z: z(i) }]; }));
-    for (let i = 0; i < n; i++) {
-      const g = slide(V, 'b:' + i, [z(i)], o, () => new K.THREE.Group(), (q, [a]) => q.position.set(-V.W / 2 + BX + BW / 2, V.h, a)), s = seen(i), dead = V.probe && x.slots[i] && x.slots[i].key === null;
-      dress(V, g, JSON.stringify([d, s, dead]), () => {
+    const bucket = (i, { wait, ...s }) => {
+      const dead = V.probe && x.slots[i] && x.slots[i].key === null;
+      dress(V, B['b:' + i], JSON.stringify([d, w, s, dead]), () => {
         const t = block(K, BW, 0.3, d, paint(s.how, '#ced4da'), text(K, i, Math.min(0.42, d * 0.62)));
         t.userData.how = s.how;
         if (V.probe) {
@@ -279,40 +328,67 @@ VIEWS.hashtable = {
           if (s.how) t.add(Object.assign(K.at(text(K, `看第 ${s.i + 1} 格`, Math.min(0.34, d * 0.55), { ink: s.how === 'hit' ? HIT : s.how === 'miss' ? MISS : mix(SEEN, '#000000', 0.3), align: 'r' }), V.W - BX - BW / 2 - 0.2, 0.012, 0), { name: 'look' }));
         }
         return t;
-      }, o, s.wait);
-    }
-    retire(V, 'b:', new Set(Array.from({ length: n }, (_, i) => 'b:' + i)), o);
-    for (const q of x.entries) {
-      const p = V.at[q.key], home = q.hash % n, row = rowOf(q), s = V.probe ? { how: '', wait: 0, ...(f && f.path.includes(row) ? seen(row) : {}) } : seen(q.key);
-      const g = slide(V, 'e:' + q.key, [p.x, p.z, V.h + 0.05], o, () => new K.THREE.Group(), (m, [a, b, y]) => m.position.set(a, y, b), V.probe ? [p.x, z(home), V.h + 1] : [p.x, p.z, V.h + 1.4]); // 探测：先到本位，再滑到落脚的那格
-      dress(V, g, JSON.stringify([q.value, w, d, s, home, row]), () => {
+      }, o, wait);
+    };
+    const entry = (q, { wait, ...s }) => {
+      const home = q.hash % n, row = rowOf(q);
+      dress(V, B['e:' + q.key], JSON.stringify([q.value, w, d, s, home, row]), () => {
         const t = block(K, w, EH, d - 0.06, paint(s.how, '#dcd6f7'), K.at(above(face(K, q.key, q.value ?? '', w - 0.35, d - 0.08)), -0.12, 0, 0));
         t.userData.how = s.how;
         if (V.probe) t.add(Object.assign(K.at(text(K, home === row ? `本位 ${home}` : `本该在 ${home}`, Math.min(0.32, d * 0.55), { ink: home === row ? C.muted : mix(SEEN, '#000000', 0.25), align: 'l' }), w / 2 + 0.2, 0, 0), { name: 'home' }));
         return t;
-      }, o, s.wait);
-      if (mine(V, o, 'rehash')) jumpUp(g, o, V.h + 0.05, 0.9);
+      }, o, wait);
+    };
+    const B = {}, moves = happened(V, o, 'rehashed').flatMap((q) => q.moves), put = happened(V, o, 'placed'), Y0 = V.h + 0.05;
+    for (let i = 0; i < n; i++) B['b:' + i] = slide(V, 'b:' + i, [z(i)], o, () => new K.THREE.Group(), (q, [a]) => q.position.set(-V.W / 2 + BX + BW / 2, V.h, a));
+    retire(V, 'b:', new Set(Object.keys(B)), o);
+    const hop = Math.min(420, 2000 / Math.max(1, put.reduce((a, q) => a + q.probes.length, 0))), each = Math.min(420, 1500 / Math.max(1, moves.length));
+    let busy = 700; // 东西挪多久：连线跟着重画
+    for (const q of x.entries) {
+      const p = V.at[q.key], key = 'e:' + q.key, to = [p.x, p.z, Y0], m = moves.findIndex((v) => v.key === q.key), here = put.findIndex((v) => v.key === q.key);
+      const set = (g, [a, b, y]) => g.position.set(a, y, b), old = live(V, key).find((g) => g.userData.key === key), was = old && old.position.clone();
+      const g = B[key] = slide(V, key, to, old && m >= 0 ? { ...o, play: null } : o, () => new K.THREE.Group(), set, [p.x, p.z, V.h + 1.4]);
+      if (old && m >= 0) { // 扩容：先跟着原来的桶到新的一列里，再按重新放入的先后，换了桶的一个个跳过去
+        const { from, to: dest } = moves[m], start = 650 + each * m, mid = [was.x, z(from), Y0];
+        set(g, [was.x, was.z, Y0]);
+        o.play(650, (k) => set(g, [was.x, was.z + (mid[1] - was.z) * k, Y0]));
+        o.play(each + 150, (k) => set(g, [was.x + (p.x - was.x) * k, mid[1] + (p.z - mid[1]) * k, Y0 + (from === dest ? 0 : 0.9 * Math.sin(Math.PI * k))]), start);
+        busy = Math.max(busy, start + each + 200);
+      } else if (!old && here >= 0 && V.probe) { // 探测：先落到本位，被占了就一格一格往下看，到空的那格落脚
+        const { probes } = put[here], wait = hop * put.slice(0, here).reduce((a, v) => a + v.probes.length, 0);
+        g.visible = false;
+        o.play(hop * probes.length, (k) => {
+          const v = k * probes.length, i = Math.min(probes.length - 1, Math.floor(v)), t = k === 1 ? 1 : v - i, from = i ? z(probes[i - 1]) : z(probes[0]);
+          g.visible = true; g.userData.fade = Math.min(1, 2 * v);
+          set(g, [p.x, from + (z(probes[i]) - from) * t, Y0 + (i ? (i < probes.length - 1 || t < 1 ? 0.45 : 0) : 1 - 0.55 * t) * (k === 1 ? 0 : 1) + 0.35 * Math.sin(Math.PI * t)]);
+        }, wait);
+      }
     }
+    for (const q of happened(V, o, 'updated')) if (B['e:' + q.key]) jumpUp(B['e:' + q.key], o, Y0, 0.6); // 键已经在，换了值：抬一下
     retire(V, 'e:', new Set(x.entries.map((q) => 'e:' + q.key)), o);
-    const B = Object.fromEntries([...live(V, 'b:'), ...live(V, 'e:')].map((g) => [g.userData.key, g]));
-    const sig = JSON.stringify(f), lit = !o.play || V.sig === sig; // 走过的那几根线，等走到头再变色
-    V.sig = sig;
-    const lines = (box, on) => {
+    let lit = null; // 连线照着哪一次找的结果上色
+    const lines = (box) => {
+      const seen = seenBy(lit, 0);
       for (let i = 0; i < n; i++) {
         let from = B['b:' + i].position, half = BW / 2;
         for (const q of chain(i)) {
-          const to = B['e:' + q.key].position, hot = on && seen(q.key).how;
-          arrow(K, box, [[from.x + half, from.y + 0.17, from.z], [to.x - w / 2, to.y + 0.17, to.z]], hot ? (f.hit ? HIT : MISS) : ROD, hot ? 0.08 : 0.05);
+          const to = B['e:' + q.key].position, hot = seen(q.key).how;
+          arrow(K, box, [[from.x + half, from.y + 0.17, from.z], [to.x - w / 2, to.y + 0.17, to.z]], hot ? (lit.hit ? HIT : MISS) : ROD, hot ? 0.08 : 0.05);
           from = to; half = w / 2;
         }
       }
     };
-    if (!V.probe) {
-      follow(V, 'chain', o, (box) => lines(box, lit));
-      if (!lit && f) o.play(1, (k) => { if (k === 1) { const box = still(V, 'chain', o); clear(K, box); lines(box, true); } }, 700 + HOP * f.path.length);
-    }
+    const relit = (f) => { lit = f; if (!V.probe) { const box = still(V, 'chain', o); clear(K, box); lines(box); } };
+    searches(V, x, o, (f, hop) => {
+      const seen = seenBy(f, hop);
+      for (let i = 0; i < n; i++) bucket(i, seen(i));
+      for (const q of x.entries) { const row = rowOf(q); entry(q, seen(V.probe ? row : q.key)); }
+      relit(hop ? null : f); // 走过的那几根线，等走到头再变色
+      if (hop && f) later(o, hop * f.path.length, () => relit(f));
+      verdict(V, f, o, hop);
+    });
+    if (!V.probe) follow(V, 'chain', o, lines, busy);
     count(V, `${x.entries.length} 项 / ${n} 个桶`, o);
-    verdict(V, f, o);
   },
   read(V) {
     const B = live(V, 'b:'), rows = {}, bucket = (g) => +texts(g)[0], at = (z) => B.reduce((a, b) => (Math.abs(b.position.z - z) < Math.abs(a.position.z - z) ? b : a));

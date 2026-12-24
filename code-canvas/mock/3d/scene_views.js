@@ -55,9 +55,9 @@ export function sync(V, want, o, how = 'fade', delay = 0) {
   const have = {};
   for (const ch of [...V.dyn.children]) {
     const key = ch.userData.key;
-    if (key === undefined || ch.userData.set !== how) continue;
+    if (key === undefined || ch.userData.set !== how || ch.userData.leaving) continue; // 正在走的不算还在：一拍里换过去又换回来，得重新造一个
     if (want[key] && want[key][0] === ch.userData.sig) have[key] = ch;
-    else if (!ch.userData.leaving) {
+    else {
       ch.userData.leaving = true;
       if (delay && o.play) o.play(320, (k) => { ch.userData.fade = 1 - k; if (k === 1) drop(V.K, ch); }, delay); else leave(V.K, ch, o.play);
     }
@@ -87,6 +87,22 @@ export function slide(V, key, to, o, make, draw, from) {
   return obj;
 }
 export const retire = (V, prefix, keep, o) => { for (const ch of keyed(V, prefix)) if (!keep.has(ch.userData.key) && !ch.userData.leaving) { ch.userData.leaving = true; leave(V.K, ch, o.play); } };
+
+// ───────────── 演这一拍发生的事 ─────────────
+// 这个实体这一拍里叫这几个名字的事件，按先后（scene-core.md；直接跳到时一条也没有）
+export const happened = (V, o, ...names) => o.events.filter((q) => q.ent === V.e.id && names.includes(q.ev));
+// 过一会儿再做；没有动画就马上做。照样走 o.play，所以跳走时一起作废
+export const later = (o, ms, fn) => (o.play && ms ? o.play(1, (k) => { if (k === 1) fn(); }, ms) : fn());
+// 一条条演完一共要 all 毫秒，太长就整个放快，压到两秒多
+export const pace = (o, all) => { const k = Math.min(1, 2300 / all); return o.play && k < 1 ? { ...o, play: (ms, fn, delay = 0) => o.play(ms * k, fn, delay * k) } : o; };
+// 一拍里几个 Item 先后动身：隔多久走一个
+export const gap = (n) => Math.min(700, 1400 / Math.max(1, n - 1));
+// V.dyn 里单独的一层：sync 会拿掉同一层里不在名单上的，几样东西各自增删就各用一层
+export function layer(V, name) {
+  let g = V.dyn.children.find((c) => c.userData.key === '@' + name);
+  if (!g) { g = new V.K.THREE.Group(); g.userData.key = '@' + name; V.dyn.add(g); }
+  return { ...V, dyn: g };
+}
 
 export const slab = (V, h, color, r = 0.3) => V.group.add(V.K.box(V.W, h, V.D, color, r));
 export const put = (V, obj, x, y, z) => { V.group.add(V.K.at(obj, x, y, z)); return obj; };
@@ -287,7 +303,19 @@ VIEWS.array = {
         return K.at(g, c.x, V.h + 0.02, c.z);
       }];
     });
-    sync(V, want, o, 'fall');
+    // 分到的按先后落下；留着缓存的那几格先被收走（一块红的升起来），新的再落
+    const got = happened(V, o, 'allocated'), out = got.flatMap((q) => q.evicted), first = got.flatMap((q) => q.cells).map((i) => 'cell' + i);
+    const wants = (skip) => Object.fromEntries([...first, ...Object.keys(want)].filter((k) => want[k] && !skip.includes(k)).map((k) => [k, want[k]]));
+    const glint = (cells, color, high, delay = 0) => cells.forEach((i, k) => {
+      const c = V.cell(i), m = K.box(SZ[0], 0.12, SZ[1], color, 0.05, { edges: false, opacity: 0.75 });
+      m.visible = false; V.dyn.add(m);
+      o.play(700, (t) => { m.visible = true; m.userData.fade = 1 - t * t; m.position.set(c.x, V.h + 0.3 + high * t, c.z); if (t === 1) drop(K, m); }, delay + 45 * k);
+    });
+    if (out.length) sync(V, wants(out.map((i) => 'cell' + i)), o, 'fall');
+    glint(out, C.c5, 1);
+    later(o, out.length ? 500 : 0, () => sync(V, wants([]), o, 'fall'));
+    for (const q of happened(V, o, 'freed')) glint(q.cells, C.faint, 0.7);
+    for (const q of happened(V, o, 'hashed')) glint(q.cells, C.c1, 0, 300);
     sync(V, e.count === false ? {} : tally(V, `空闲 ${x.cells.length - used} 格`), o);
     cursors(V, x, o, (at, up) => { const c = V.cell(cellAt(e, at)); return [c.x, c.z + (up ? -1 : 1) * (V.ch / 2 - 0.02)]; }, V.h + 0.3);
     bands(V, x, o, (s) => {
@@ -410,7 +438,10 @@ VIEWS.counter = {
   },
   show(V, x, o) { // 挪账时：给出去的先跳，收到的等小块飞到了再跳
     const late = o.beat.some((q) => q.op === 'transfer' && q.to === V.e.id) ? 750 : 0;
-    sync(V, { n: [String(x.n), () => text(V.K, x.n + (V.e.unit ? ' ' + V.e.unit : ''), 0.86, { ink: '#ffd43b', max: V.W - 0.5 })] }, o, 'fade', late);
+    const say = (n, wait = 0) => sync(V, { n: [String(n), () => text(V.K, n + (V.e.unit ? ' ' + V.e.unit : ''), 0.86, { ink: '#ffd43b', max: V.W - 0.5 })] }, o, 'fade', wait);
+    const next = happened(V, o, 'cas').slice(1); // 一拍里几次 cas：后一次看到的值就是前一次留下的
+    next.forEach((q, i) => later(o, gap(next.length + 1) * i, () => say(q.was)));
+    later(o, gap(next.length + 1) * next.length, () => say(x.n, late));
   },
   read: (V) => ({ n: keyed(V, 'n').flatMap(texts).join('|') }),
 };
@@ -502,7 +533,7 @@ VIEWS.tree = {
         const t = text(K, n.tag, 0.27, { ink: '#ffffff' });
         card.add(K.at(K.box(t.userData.w + 0.12, 0.14, 0.34, '#495057', 0.08), -p.w / 2 + t.userData.w / 2 - 0.1, 0.3, -0.42), K.at(t, -p.w / 2 + t.userData.w / 2 - 0.1, 0.452, -0.42));
       }
-      if (o.play && g.userData.shown) o.play(500, (k) => { card.position.y = 0.4 * Math.sin(Math.PI * k); }); // 改了字：抬一下
+      if (g.userData.shown && o.beat.some((q) => q.op === 'node' && q.ent === e.id && q.id === n.id)) o.play(500, (k) => { card.position.y = 0.4 * Math.sin(Math.PI * k); }); // 改了字：抬一下
       g.add(card);
       Object.assign(g.userData, { shown: sig, card });
     }
@@ -564,7 +595,7 @@ export function make(K, e, world) {
   V.kit.make(V);
   return V;
 }
-// o: { play 有值就是动画, beat 这一拍的操作, ids 在它里面的 Item（从队首 / 栈底数起） }
+// o: { play 有值就是动画, beat 这一拍的操作, events 这一拍的事件, ids 在它里面的 Item（从队首 / 栈底数起）, slots 同一批按 slot 分好、带着大小 { slot: [{ id, w, h, d }] } }
 export function show(V, x, o) {
   if (!o.play) { clear(V.K, V.dyn); clear(V.K, V.vars); }
   V.kit.show(V, x, o);
