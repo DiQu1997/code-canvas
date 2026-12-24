@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """把一份 2D 场景脚本（scenes/*.json）变成 3D 播放器的数据，再装进页面。由 tools/build_scene.sh 调用。
 
-  build_scene.py data <场景.json> <数据.json>            重放场景，写出 {scene, states}
+  build_scene.py data <场景.json> <数据.json>            重放场景，写出 {scene, states, events}
   build_scene.py page <数据.json> <打包好的.js> <输出.html>  把数据和代码嵌进 scene_page.html
 
-states[0] 是开场（setup 之后），之后每一拍一个。规矩一条也不在这里实现，只用 2D 已有的那两份：
+states[0] 是开场（setup 之后），之后每一拍一个。events[k] 是走到 states[k] 的那一拍里规矩决定了什么（scene-core.md），op 是这一拍里的第几个操作。规矩一条也不在这里实现，只用 2D 已有的那两份：
   - build_zoom.replay_scene：合不合规矩由它说了算（有 ERROR 就构建失败）；它返回线程状态、计数、栈、Item 在哪个实体。
   - template/zoom.html 里的 sceneCore（用 node scene_core.mjs 取，tests/toolbox_parity.mjs 用的也是它）：完整的状态，
     包括 replay_scene 不返回的格子里的值、归属、游标、区间、指针、连线、行、节点、队列里的先后。
@@ -40,12 +40,12 @@ def embed(value):
     return json.dumps(value, ensure_ascii=False).replace("</", "<\\/")
 
 
-def core_states(scene):
-    """每个 step 之后的完整状态，由 2D 渲染器用的那份规矩算。"""
+def core_trace(scene):
+    """每个 step 之后的完整状态和这一步的事件，由 2D 渲染器用的那份规矩算。"""
     with tempfile.TemporaryDirectory() as tmp:
         src = os.path.join(tmp, "scene.json")
         write(src, json.dumps(scene))
-        return json.loads(subprocess.run(["node", os.path.join(ROOT, "scene_core.mjs"), src], check=True, stdout=subprocess.PIPE).stdout.decode("utf-8"))
+        return json.loads(subprocess.run(["node", os.path.join(ROOT, "scene_core.mjs"), src, "--trace"], check=True, stdout=subprocess.PIPE).stdout.decode("utf-8"))
 
 
 def differences(scene, py, js):
@@ -88,7 +88,8 @@ def data(src, out):
     build_zoom.replay_scene(scene, report)
     if report.err:
         sys.exit("场景重放报错：\n" + "\n".join("ERROR " + m for m in report.err))
-    states = core_states(single)
+    traced = core_trace(single)
+    states = traced["states"]
     if len(states) != len(beats) + 1:
         sys.exit("ERROR sceneCore 重放出 %d 个状态，应当是 %d 个" % (len(states), len(beats) + 1))
     for k, state in enumerate(states):
@@ -97,7 +98,7 @@ def data(src, out):
             sys.exit("ERROR 第 %d 拍之后，replay_scene 和 sceneCore 的状态不同（前者 / 后者）：\n%s" % (k, "\n".join(bad)))
     for m in warnings(scene):
         print("WARN " + m)
-    write(out, json.dumps({"scene": scene, "states": states}, ensure_ascii=False))
+    write(out, json.dumps({"scene": scene, "states": states, "events": traced["events"]}, ensure_ascii=False))
     print("%d 步 %d 拍，%d 个状态，两份重放一致" % (len(scene["steps"]), len(beats), len(states)))
 
 

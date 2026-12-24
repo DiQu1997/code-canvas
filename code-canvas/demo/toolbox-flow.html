@@ -1863,7 +1863,7 @@ const MODCARDS={};{const tmp=E('svg',{});for(const M of MODS){if(M.ext)continue;
   for(const [m,ids] of Object.entries(MODCARDS))for(const id of ids)CARDS[id].mod=m}
 
 /*SCENE_CORE_BEGIN*/
-// What a scene's state is after every step: the rules and nothing else. No page, no drawing, no sizes, so scene_core.mjs runs this very text in Node.
+// What a scene's state is after every step, and what the rules decided on the way there (scene-core.md): the rules and nothing else. No page, no drawing, no sizes, so scene_core.mjs runs this very text in Node.
 // build_zoom.py (replay_scene) plays the same rules: change both together; tests/toolbox_parity.mjs compares them.
 function sceneCore(S){
 const ENT=Object.fromEntries(S.entities.map(e=>[e.id,e])),ITEMD=S.items||{};
@@ -1888,19 +1888,22 @@ function init(){const st={loc:{},item:{},ent:{},ptr:{},wires:{}};for(const e of 
     if(e.type==='counter')x.n=e.value||0;
     if(TOOLS[e.type])Object.assign(x,TOOLS[e.type].init(e));
     if(e.type==='tree')x.nodes=(e.nodes||[]).map(n=>({...n}))}
-  for(const w of WIRES)st.wires[w.id]=!w.hidden;for(const o of S.setup||[])apply(st,o);return st}
+  for(const w of WIRES)st.wires[w.id]=!w.hidden;return st}
 const key=l=>l[0]+'/'+(l[1]||'hand');
 function unplace(st,id){for(const k in st.loc){const i=st.loc[k].indexOf(id);if(i>=0)st.loc[k].splice(i,1)}}
 const locOf=(st,id,slot)=>st.loc[key([id,slot])]??=[];
 const nameOf=id=>ENT[id]?ENT[id].title:(ITEMD[id]||{}).label||id;
-const block=(st,who,on)=>{if(ENT[who]?.type==='thread')Object.assign(st.ent[who],{state:'blocked',on:nameOf(on)})};
-const wake=(st,who)=>{if(ENT[who]?.type==='thread')Object.assign(st.ent[who],{state:'run',on:''})};
+const quiet=()=>{};
+const block=(st,who,on,tell)=>{const t=st.ent[who];if(ENT[who]?.type!=='thread')return;if(t.state!=='blocked'||t.on!==nameOf(on))tell('blocked',{who,on});Object.assign(t,{state:'blocked',on:nameOf(on)})};
+const wake=(st,who,by,tell)=>{const t=st.ent[who];if(ENT[who]?.type!=='thread')return;if(t.state!=='run')tell('woken',{who,by});Object.assign(t,{state:'run',on:''})};
 const CMP={'<':(a,b)=>a<b,'<=':(a,b)=>a<=b,'==':(a,b)=>a===b,'!=':(a,b)=>a!==b,'>=':(a,b)=>a>=b,'>':(a,b)=>a>b};
 const ruleOf=o=>{const R=ENT[o.ent].rules;return o.rule===undefined?R[0]:R.find(r=>r.id===o.rule)};
 function verdictOf(e,x){if(e.votes){const yes=x.votes.filter(v=>v.yes).length;return yes>=e.votes.need?'open':yes+e.votes.of-x.votes.length<e.votes.need?'shut':'wait'}
   const R=e.rules.map(r=>x.res[r.id]);return R.some(r=>r&&!r.ok)?'shut':R.every(r=>r)?'open':'wait'}
 const lockOpen=(e,x,mode)=>e.kind!=='rw'?x.held.length<(e.permits||1):mode==='w'?!x.held.length:!x.held.some(q=>q.mode==='w');
-function apply(st,o){const x=o.ent&&st.ent[o.ent];
+// tell(name, fields): what the rules made of an operation and the operation itself does not say; say: the same, about the entity it works on.
+// First what the tool did, then the threads that stop or go on because of it. The list of events is in scene-core.md
+function apply(st,o,tell=quiet){const x=o.ent&&st.ent[o.ent],say=(name,f)=>tell(name,{ent:o.ent,...f}),T=TOOLS[ENT[o.ent]?.type],use=()=>T.apply(x,o,ENT[o.ent],st,say);
   switch(o.op){
     case 'spawn':st.item[o.item]={...(ITEMD[o.item]||{}),...(st.item[o.item]||{})};if(st.item[o.item].kind==='future')st.item[o.item].fut??={s:'wait',v:'',waiters:[],then:[]};unplace(st,o.item);(st.loc[key(o.at)]=st.loc[key(o.at)]||[]).push(o.item);break;
     case 'move':unplace(st,o.item);{const a=st.loc[key(o.to)]=st.loc[key(o.to)]||[];o.front?a.unshift(o.item):a.push(o.item)}break;
@@ -1909,8 +1912,8 @@ function apply(st,o){const x=o.ent&&st.ent[o.ent];
     case 'state':x.state=o.s;x.on=o.on||'';break;
     case 'var':x.vars[o.k]=o.v;break;
     case 'cursor':x.cur[o.id]=o.at;break;
-    case 'put':if(ENT[o.ent].type==='tensor'){TOOLS.tensor.apply(x,o);break}x.vals[cellAt(ENT[o.ent],o.at)]={v:o.v,who:o.who};break;
-    case 'clear':if(ENT[o.ent].type==='tensor'){TOOLS.tensor.apply(x,o);break}x.vals[cellAt(ENT[o.ent],o.at)]=null;break;
+    case 'put':if(ENT[o.ent].type==='tensor'){use();break}x.vals[cellAt(ENT[o.ent],o.at)]={v:o.v,who:o.who};break;
+    case 'clear':if(ENT[o.ent].type==='tensor'){use();break}x.vals[cellAt(ENT[o.ent],o.at)]=null;break;
     case 'span':if(o.off)delete x.spans[o.id];else{const {op,ent,id,...q}=o;x.spans[id]={...x.spans[id],...q}}break;
     case 'point':if(o.off)delete st.ptr[o.id];else{const {op,id,...q}=o;st.ptr[id]={...st.ptr[id],...q}}break;
     case 'lookup':break;   // a walk over the picture: nothing stays behind
@@ -1919,50 +1922,55 @@ function apply(st,o){const x=o.ent&&st.ent[o.ent];
     case 'wire':st.wires[o.id]=o.show!==false;break;
     case 'segs':x.segs=o.segs;break;
     case 'batch':{let i=0;x.cells.fill(null);for(const [who,n] of o.segs)for(let k=0;k<n&&i<x.cells.length;k++)x.cells[i++]=who}break;
-    case 'alloc':{let n=o.n;if(o.hashed){for(let i=0;i<x.cells.length&&n;i++)if(x.cells[i]===null&&x.hash[i]){x.cells[i]=o.who;n--}}
-      else{for(let i=0;i<x.cells.length&&n;i++)if(x.cells[i]===null&&!x.hash[i]){x.cells[i]=o.who;if(o.hash)x.hash[i]=true;n--}for(let i=x.cells.length-1;i>=0&&n;i--)if(x.cells[i]===null){x.cells[i]=o.who;x.hash[i]=!!o.hash;n--}}}break;
-    case 'free':for(let i=0;i<x.cells.length;i++)if(x.cells[i]===o.who){x.cells[i]=null;if(o.dropHash)x.hash[i]=false}break;
-    case 'hash':for(let i=0;i<x.cells.length;i++)if(x.cells[i]===o.who)x.hash[i]=true;break;
-    case 'node':if(ENT[o.ent].type!=='tree'){TOOLS[ENT[o.ent].type].apply(x,o,ENT[o.ent]);break}{const n=x.nodes.find(q=>q.id===o.id);if(n)Object.assign(n,o.set||{});else x.nodes.push({id:o.id,parent:o.parent??null,label:o.label,note:o.note,tag:o.tag,color:o.color})}break;
-    case 'insert':case 'remove':case 'find':case 'tofront':case 'push':case 'pop':case 'rekey':case 'rehash':case 'enq':case 'deq':case 'place':case 'unplace':case 'append':case 'truncate':case 'write':case 'zoom':case 'call':case 'return':case 'local':case 'throw':case 'slice':case 'take':case 'split':case 'concat':case 'add':case 'matmul':case 'reshape':case 'score':case 'scale':case 'softmax':case 'cut':case 'pick':case 'land':case 'edge':case 'sort':case 'visit':case 'mark':case 'advance':case 'break':case 'turn':case 'choose':case 'go':TOOLS[ENT[o.ent].type].apply(x,o,ENT[o.ent],st);break;
-    case 'unnode':if(ENT[o.ent].type==='graph'){TOOLS.graph.apply(x,o,ENT[o.ent]);break}x.nodes=x.nodes.filter(q=>q.id!==o.id);break;
+    case 'alloc':{let n=o.n;const cells=[],evicted=[],take=i=>{x.cells[i]=o.who;cells.push(i);n--};if(o.hashed){for(let i=0;i<x.cells.length&&n;i++)if(x.cells[i]===null&&x.hash[i])take(i)}
+      else{for(let i=0;i<x.cells.length&&n;i++)if(x.cells[i]===null&&!x.hash[i]){take(i);if(o.hash)x.hash[i]=true}for(let i=x.cells.length-1;i>=0&&n;i--)if(x.cells[i]===null){take(i);evicted.push(i);x.hash[i]=!!o.hash}}
+      if(cells.length)say('allocated',{who:o.who,cells,evicted})}break;
+    case 'free':{const cells=[];for(let i=0;i<x.cells.length;i++)if(x.cells[i]===o.who){x.cells[i]=null;cells.push(i);if(o.dropHash)x.hash[i]=false}if(cells.length)say('freed',{who:o.who,cells})}break;
+    case 'hash':{const cells=[];for(let i=0;i<x.cells.length;i++)if(x.cells[i]===o.who){if(!x.hash[i])cells.push(i);x.hash[i]=true}if(cells.length)say('hashed',{who:o.who,cells})}break;
+    case 'node':if(ENT[o.ent].type!=='tree'){use();break}{const n=x.nodes.find(q=>q.id===o.id);if(n)Object.assign(n,o.set||{});else x.nodes.push({id:o.id,parent:o.parent??null,label:o.label,note:o.note,tag:o.tag,color:o.color})}break;
+    case 'insert':case 'remove':case 'find':case 'tofront':case 'push':case 'pop':case 'rekey':case 'rehash':case 'enq':case 'deq':case 'place':case 'unplace':case 'append':case 'truncate':case 'write':case 'zoom':case 'call':case 'return':case 'local':case 'throw':case 'slice':case 'take':case 'split':case 'concat':case 'add':case 'matmul':case 'reshape':case 'score':case 'scale':case 'softmax':case 'cut':case 'pick':case 'land':case 'edge':case 'sort':case 'visit':case 'mark':case 'advance':case 'break':case 'turn':case 'choose':case 'go':use();break;
+    case 'unnode':if(ENT[o.ent].type==='graph'){use();break}x.nodes=x.nodes.filter(q=>q.id!==o.id);break;
     // who gets it, who waits and who is woken follow from the state, never from the scene's author (same rules in build_zoom.py)
-    case 'acquire':{const q={who:o.who,mode:o.mode};if(!x.waitq.length&&lockOpen(ENT[o.ent],x,o.mode)){x.held.push(q);wake(st,o.who)}else{x.waitq.push(q);block(st,o.who,o.ent)}}break;
-    case 'release':x.held=x.held.filter(q=>q.who!==o.who);while(x.waitq.length&&lockOpen(ENT[o.ent],x,x.waitq[0].mode)){const q=x.waitq.shift();x.held.push(q);wake(st,q.who)}break;
-    case 'wait':if(x.rung||x.left===0)wake(st,o.who);else{x.waitq.push({who:o.who});block(st,o.who,o.ent)}break;
+    case 'acquire':{const q={who:o.who,mode:o.mode};if(!x.waitq.length&&lockOpen(ENT[o.ent],x,o.mode)){x.held.push(q);say('granted',q);wake(st,o.who,o.ent,tell)}else{x.waitq.push(q);say('queued',{...q,place:x.waitq.length-1});block(st,o.who,o.ent,tell)}}break;
+    case 'release':{const to=[];x.held=x.held.filter(q=>q.who!==o.who);while(x.waitq.length&&lockOpen(ENT[o.ent],x,x.waitq[0].mode)){const q=x.waitq.shift();x.held.push(q);to.push(q.who)}
+      if(to.length)say('handed',{from:o.who,to});for(const who of to)wake(st,who,o.ent,tell)}break;
+    case 'wait':if(x.rung||x.left===0){say('passed',{who:o.who});wake(st,o.who,o.ent,tell)}else{x.waitq.push({who:o.who});say('queued',{who:o.who,place:x.waitq.length-1});block(st,o.who,o.ent,tell)}break;
     case 'ring':{const k=ENT[o.ent].kind||'cond';if(k==='event')x.rung=true;if(k==='latch')x.left--;
-      for(const q of x.waitq.splice(0,k==='cond'?(o.all?Infinity:1):k==='latch'&&x.left>0?0:Infinity))wake(st,q.who)}break;
-    case 'reset':if(ENT[o.ent].type==='gate')Object.assign(x,{res:{},votes:[],verdict:'wait'});else x.rung=false;break;
-    case 'await':{const f=st.item[o.item].fut;if(f.s==='wait'){f.waiters.push(o.who);block(st,o.who,o.item)}else wake(st,o.who)}break;
-    case 'then':{const f=st.item[o.item].fut;if(f.s==='wait')f.then.push(o.label)}break;
-    case 'resolve':case 'reject':{const f=st.item[o.item].fut;f.waiters.forEach(w=>wake(st,w));Object.assign(f,{s:o.op==='resolve'?'ok':'err',v:o.v,waiters:[],then:[]})}break;
+      const woken=x.waitq.splice(0,k==='cond'?(o.all?Infinity:1):k==='latch'&&x.left>0?0:Infinity).map(q=>q.who);say('rang',{woken,left:x.left});if(k==='latch'&&x.left===0)say('opened');for(const who of woken)wake(st,who,o.ent,tell)}break;
+    case 'reset':if(ENT[o.ent].type==='gate'){if(x.verdict!=='wait')say('verdict',{from:x.verdict,to:'wait'});Object.assign(x,{res:{},votes:[],verdict:'wait'})}else x.rung=false;break;
+    case 'await':{const f=st.item[o.item].fut,ready=f.s!=='wait';tell('awaited',{item:o.item,who:o.who,ready});if(ready)wake(st,o.who,o.item,tell);else{f.waiters.push(o.who);block(st,o.who,o.item,tell)}}break;
+    case 'then':{const f=st.item[o.item].fut;if(f.s==='wait')f.then.push(o.label);else tell(f.s==='ok'?'called':'dropped',{item:o.item,labels:[o.label]})}break;
+    case 'resolve':case 'reject':{const f=st.item[o.item].fut,ok=o.op==='resolve',woken=f.waiters,labels=f.then;Object.assign(f,{s:ok?'ok':'err',v:o.v,waiters:[],then:[]});
+      tell('settled',{item:o.item,ok,woken});if(labels.length)tell(ok?'called':'dropped',{item:o.item,labels});for(const who of woken)wake(st,who,o.item,tell)}break;
     case 'send':{const who=o.who??ENT[o.ent].from,buf=locOf(st,o.ent);unplace(st,o.item);
-      if(x.recvq.length){const r=x.recvq.shift().who;locOf(st,r).push(o.item);wake(st,r);wake(st,who)}
-      else if(buf.length<(ENT[o.ent].cap||0)){buf.push(o.item);wake(st,who)}
-      else{x.sendq.push({who,item:o.item});locOf(st,o.ent,'in').push(o.item);block(st,who,o.ent)}}break;
-    case 'recv':{const who=o.who??ENT[o.ent].to,buf=locOf(st,o.ent),got=buf[0]??x.sendq[0]?.item;
-      if(got===undefined){x.recvq.push({who});block(st,who,o.ent);break}
-      if(x.sendq.length){const q=x.sendq.shift();unplace(st,q.item);buf.push(q.item);wake(st,q.who)}   // the freed place goes to the sender who has waited longest
-      unplace(st,got);locOf(st,who).push(got);wake(st,who)}break;
-    case 'close':x.closed=true;for(const q of x.recvq.splice(0))wake(st,q.who);break;
+      if(x.recvq.length){const r=x.recvq.shift().who;locOf(st,r).push(o.item);say('delivered',{item:o.item,from:who,to:r});wake(st,r,o.ent,tell);wake(st,who,o.ent,tell)}
+      else if(buf.length<(ENT[o.ent].cap||0)){buf.push(o.item);say('buffered',{item:o.item,from:who});wake(st,who,o.ent,tell)}
+      else{x.sendq.push({who,item:o.item});locOf(st,o.ent,'in').push(o.item);say('stopped',{item:o.item,who});block(st,who,o.ent,tell)}}break;
+    case 'recv':{const who=o.who??ENT[o.ent].to,buf=locOf(st,o.ent),got=buf[0]??x.sendq[0]?.item,q=x.sendq[0];
+      if(got===undefined){x.recvq.push({who});say('waiting',{who});block(st,who,o.ent,tell);break}
+      say('received',{item:got,who,from:q?.item===got?q.who:undefined});   // from: straight out of the hands of a stopped sender, there is no buffer in between
+      if(q){x.sendq.shift();unplace(st,q.item);buf.push(q.item);if(q.item!==got)say('refilled',{item:q.item,from:q.who})}   // the freed place goes to the sender who has waited longest
+      unplace(st,got);locOf(st,who).push(got);if(q)wake(st,q.who,o.ent,tell);wake(st,who,o.ent,tell)}break;
+    case 'close':{x.closed=true;const woken=x.recvq.splice(0).map(q=>q.who);say('closed',{woken});for(const who of woken)wake(st,who,o.ent,tell)}break;
     case 'arm':Object.assign(x,{armed:true,left:1,for:o.for});break;
     case 'tick':x.left=o.left;break;
-    case 'fire':x.fired++;x.armed=ENT[o.ent].kind==='every';x.left=x.armed?1:0;break;
+    case 'fire':x.fired++;x.armed=ENT[o.ent].kind==='every';x.left=x.armed?1:0;say('fired',{count:x.fired,rearmed:x.armed});break;
     case 'cancel':x.armed=false;x.left=0;break;
     // whether a gate lets through, whether a cas goes in and which version is old are worked out here as well
     case 'fill':{const {op,ent,id,...q}=o;x.blocks[id]={...x.blocks[id],...q}}break;
     case 'unfill':delete x.blocks[o.id];break;
     case 'now':x.now=o.col;break;
     case 'msg':if(o.off)delete x.msgs[o.id];else{const {op,ent,id,...q}=o;x.msgs[id]={...x.msgs[id],...q}}break;
-    case 'check':{const r=ruleOf(o);x.res[r.id]={a:o.a,b:o.b,ok:CMP[r.cmp](o.a,o.b)};x.verdict=verdictOf(ENT[o.ent],x)}break;
-    case 'vote':x.votes.push({who:o.who,yes:o.yes});x.verdict=verdictOf(ENT[o.ent],x);break;
+    case 'check':case 'vote':{const from=x.verdict;if(o.op==='check'){const r=ruleOf(o),ok=CMP[r.cmp](o.a,o.b);x.res[r.id]={a:o.a,b:o.b,ok};say('checked',{rule:r.id,ok})}
+      else{x.votes.push({who:o.who,yes:o.yes});say('voted',{who:o.who,yes:o.yes,count:x.votes.filter(v=>v.yes).length})}
+      x.verdict=verdictOf(ENT[o.ent],x);if(x.verdict!==from)say('verdict',{from,to:x.verdict})}break;
     case 'fork':x.vs.push({id:o.id,label:o.label,note:o.note,from:o.from,s:'new'});break;
     case 'edit':{const v=x.vs.find(v=>v.id===o.id);v.label=o.label??v.label;v.note=o.note??v.note}break;
-    case 'swap':for(const v of x.vs)if(v.id===o.to)v.s='cur';else if(v.s==='cur')v.s='old';break;
+    case 'swap':{const old=x.vs.find(v=>v.s==='cur').id;for(const v of x.vs)if(v.id===o.to)v.s='cur';else if(v.s==='cur')v.s='old';if(old!==o.to)say('replaced',{old,new:o.to})}break;
     case 'pin':x.pins.push({id:o.id,who:o.who});break;
-    case 'unpin':x.pins=x.pins.filter(q=>q.id!==o.id||q.who!==o.who);break;
+    case 'unpin':x.pins=x.pins.filter(q=>q.id!==o.id||q.who!==o.who);say('unpinned',{id:o.id,who:o.who,left:x.pins.filter(q=>q.id===o.id).length});break;
     case 'drop':x.vs=x.vs.filter(v=>v.id!==o.id);break;
-    case 'cas':x.cas={ok:x.n===o.expect,expect:o.expect,was:x.n};if(x.cas.ok)x.n=o.set;break;
+    case 'cas':x.cas={ok:x.n===o.expect,expect:o.expect,was:x.n};if(x.cas.ok)x.n=o.set;say('cas',{ok:x.cas.ok,was:x.cas.was});break;
   }}
 
 const NEAR=1e-9;                                           // sums of probabilities this close count as equal: exp() may differ in the last digit from machine to machine
@@ -1973,7 +1981,7 @@ function graphWalk(ids,edges){const seen={},path=[],back=[];let cycle=null;const
     for(const q of edges)if(q.from===a){if(seen[q.to]===1){back.push(q);cycle??=path.slice(path.indexOf(q.to))}else if(!seen[q.to])go(q.to)}path.pop();seen[a]=2};for(const i of ids)if(!seen[i])go(i);return {back,cycle}}
 function graphLayers(ids,edges){const {back}=graphWalk(ids,edges),fwd=edges.filter(q=>!back.includes(q)),L=Object.fromEntries(ids.map(i=>[i,0]));for(let moved=true;moved;){moved=false;for(const q of fwd)if(L[q.to]<=L[q.from]){L[q.to]=L[q.from]+1;moved=true}}return L}
 
-/* the tools with rules of their own: init (the state they start with) and apply (one operation) */
+/* the tools with rules of their own: init (the state they start with) and apply (one operation; say: see apply above) */
 const TOOLS={
   lock:{init:()=>({held:[],waitq:[]})},
   bell:{init:e=>({waitq:[],rung:false,left:e.kind==='latch'?e.count:undefined})},
@@ -1984,108 +1992,115 @@ const TOOLS={
   version:{init:e=>({vs:e.versions.map(v=>({...v,s:v.id===e.current?'cur':'old'})),pins:[]})},
   // linked structures and the heap: build_zoom.py (class Structs) plays the same rules: change both together
   list:{init:e=>({nodes:e.nodes.map(n=>({...n}))}),
-    apply(x,o){const L=x.nodes,i=L.findIndex(n=>n.id===o.id);
-      if(o.op==='insert')L.splice(o.at==='head'?0:o.at==='tail'?L.length:L.findIndex(n=>n.id===o.after)+1,0,{id:o.id,label:o.label,note:o.note,color:o.color});
-      if(o.op==='remove')L.splice(i,1);if(o.op==='tofront')L.unshift(...L.splice(i,1));if(o.op==='node')Object.assign(L[i],o.set)}},
+    apply(x,o,e,st,say){const L=x.nodes,i=L.findIndex(n=>n.id===o.id),beside=k=>({id:o.id,prev:L[k-1]?.id??null,next:L[k+1]?.id??null});
+      if(o.op==='insert'){const k=o.at==='head'?0:o.at==='tail'?L.length:L.findIndex(n=>n.id===o.after)+1;L.splice(k,0,{id:o.id,label:o.label,note:o.note,color:o.color});say('linked',beside(k))}
+      if(o.op==='remove'){say('unlinked',beside(i));L.splice(i,1)}if(o.op==='tofront'){L.unshift(...L.splice(i,1));if(i)say('movedFront',{id:o.id,from:i})}if(o.op==='node')Object.assign(L[i],o.set)}},
   skiplist:{init:e=>({nodes:e.nodes.map(n=>({...n})),found:null}),
-    apply(x,o,e){const L=x.nodes;x.found=null;
-      if(o.op==='insert'){const i=L.findIndex(n=>n.key>o.key);L.splice(i<0?L.length:i,0,{id:o.id,key:o.key,h:o.h,label:o.label})}
+    apply(x,o,e,st,say){const L=x.nodes;x.found=null;
+      if(o.op==='insert'){const i=L.findIndex(n=>n.key>o.key),k=i<0?L.length:i;L.splice(k,0,{id:o.id,key:o.key,h:o.h,label:o.label});say('inserted',{id:o.id,after:L[k-1]?.id??null,h:o.h})}
       if(o.op==='remove')L.splice(L.findIndex(n=>n.id===o.id),1);
       if(o.op==='find'&&!o.off){let at=-1,lv=e.levels;const path=[[null,lv]];   // null = the head tower. Right while the next key is not past it, else down
         while(true){const nx=L.findIndex((n,i)=>i>at&&n.h>=lv);if(nx>=0&&L[nx].key<=o.key)at=nx;else if(lv>1)lv--;else break;path.push([at<0?null:L[at].id,lv])}
-        x.found={key:o.key,path,hit:at>=0&&L[at].key===o.key}}}},
+        x.found={key:o.key,path,hit:at>=0&&L[at].key===o.key};say('searched',x.found)}}},
   heap:{init:e=>({items:e.items.map(i=>({...i})),swaps:[]}),
-    apply(x,o,e){const H=x.items,before=(a,b)=>e.kind==='max'?H[a].key>H[b].key:H[a].key<H[b].key,i=H.findIndex(q=>q.id===o.id);x.swaps=[];   // swaps: what the last operation exchanged, in order
-      const swap=(a,b)=>{[H[a],H[b]]=[H[b],H[a]];x.swaps.push([a,b]);return b},up=a=>{while(a>0&&before(a,(a-1)>>1))a=swap(a,(a-1)>>1)};
+    apply(x,o,e,st,say){const H=x.items,before=(a,b)=>e.kind==='max'?H[a].key>H[b].key:H[a].key<H[b].key,i=H.findIndex(q=>q.id===o.id);x.swaps=[];   // swaps: what the last operation exchanged, in order
+      const swap=(a,b)=>{say('swapped',{a,b,ids:[H[a].id,H[b].id]});[H[a],H[b]]=[H[b],H[a]];x.swaps.push([a,b]);return b},up=a=>{while(a>0&&before(a,(a-1)>>1))a=swap(a,(a-1)>>1)};
       const down=a=>{for(;;){let c=2*a+1;if(c+1<H.length&&before(c+1,c))c++;if(c>=H.length||!before(c,a))return;a=swap(a,c)}};   // of two equal children the left one
-      const fix=a=>{up(a);if(!x.swaps.length)down(a)},take=a=>{const last=H.pop();if(a<H.length){H[a]=last;fix(a)}};
-      if(o.op==='push'){H.push({id:o.id,key:o.key,label:o.label});up(H.length-1)}if(o.op==='pop')take(0);if(o.op==='remove')take(i);if(o.op==='rekey'){H[i].key=o.key;fix(i)}}},
-  hashtable:{init(e){const x={buckets:e.buckets,entries:[],slots:e.scheme==='probe'?Array(e.buckets).fill(null):null,found:null};for(const q of e.entries||[])this.apply(x,{op:'insert',...q});return x},
+      const fix=a=>{up(a);if(!x.swaps.length)down(a)},take=a=>{const last=H.pop();if(a<H.length){H[a]=last;say('tookLast',{id:last.id,to:a});fix(a)}};
+      if(o.op==='push'){H.push({id:o.id,key:o.key,label:o.label});up(H.length-1)}if(o.op==='pop'){say('popped',{id:H[0].id});take(0)}if(o.op==='remove')take(i);if(o.op==='rekey'){H[i].key=o.key;fix(i)}}},
+  hashtable:{init(e){const x={buckets:e.buckets,entries:[],slots:e.scheme==='probe'?Array(e.buckets).fill(null):null,found:null};for(const q of e.entries||[])this.apply(x,{op:'insert',...q},e,null,quiet);return x},
     // entries in the order they came in: a chain is the ones of its bucket. slots (probing only): null = never used, {key:null} = a tombstone
-    apply(x,o){const place=q=>{let i=q.hash%x.buckets;while(x.slots[i]&&x.slots[i].key!==null)i=(i+1)%x.buckets;x.slots[i]={key:q.key}},had=x.entries.find(q=>q.key===o.key);x.found=null;
-      if(o.op==='insert'){if(had)had.value=o.value;else{const q={key:o.key,value:o.value,hash:o.hash};x.entries.push(q);if(x.slots)place(q)}}
-      if(o.op==='remove'){x.entries=x.entries.filter(q=>q!==had);if(x.slots)x.slots[x.slots.findIndex(s=>s&&s.key===o.key)]={key:null}}
-      if(o.op==='rehash'){x.buckets=o.buckets;if(x.slots){x.slots=Array(o.buckets).fill(null);x.entries.forEach(place)}}
+    apply(x,o,e,st,say){const place=q=>{let i=q.hash%x.buckets;const probes=[i];if(x.slots){while(x.slots[i]&&x.slots[i].key!==null)probes.push(i=(i+1)%x.buckets);x.slots[i]={key:q.key}}return probes};   // probes: the slots looked at, the last one took it; in a chain just its bucket
+      const had=x.entries.find(q=>q.key===o.key),slotOf=q=>x.slots?x.slots.findIndex(s=>s&&s.key===q.key):q.hash%x.buckets;x.found=null;
+      if(o.op==='insert'){if(had){had.value=o.value;say('updated',{key:o.key})}else{const q={key:o.key,value:o.value,hash:o.hash};x.entries.push(q);const probes=place(q);say('placed',{key:q.key,home:probes[0],slot:probes[probes.length-1],probes})}}
+      if(o.op==='remove'){x.entries=x.entries.filter(q=>q!==had);if(x.slots){const slot=slotOf(had);x.slots[slot]={key:null};say('tombstone',{key:o.key,slot})}}
+      if(o.op==='rehash'){const from=x.buckets,was=x.entries.map(slotOf);x.buckets=o.buckets;if(x.slots)x.slots=Array(o.buckets).fill(null);const moves=x.entries.map((q,i)=>({key:q.key,from:was[i],to:place(q).pop()}));say('rehashed',{from,to:o.buckets,moves})}
       if(o.op==='find'&&!o.off){const b=o.hash%x.buckets,path=[];   // path: the bucket and then the keys compared in its chain; when probing, the slots looked at
         if(x.slots)for(let k=0;k<x.buckets;k++){const i=(b+k)%x.buckets;path.push(i);if(!x.slots[i]||x.slots[i].key===o.key)break}
         else{path.push(b);for(const q of x.entries.filter(q=>q.hash%x.buckets===b)){path.push(q.key);if(q.key===o.key)break}}
-        x.found={key:o.key,path,hit:!!had}}}},
+        x.found={key:o.key,path,hit:!!had};say('searched',x.found)}}},
   // a ring, the records of a log, the fields of a record, a call stack: build_zoom.py (class Bytes) plays the same rules
   ring:{init:e=>({slots:Array(e.slots).fill(null),r:0,w:0,len:0,places:[],found:null}),
-    apply(x,o,e){const n=e.slots;x.found=null;
-      if(o.op==='enq'){x.slots[x.w]={v:o.v,who:o.who};x.w=(x.w+1)%n;if(x.len===n)x.r=(x.r+1)%n;else x.len++}   // full (and overwriting): the oldest one is gone, so reading goes on one further
-      if(o.op==='deq'){x.slots[x.r]=null;x.r=(x.r+1)%n;x.len--}
+    apply(x,o,e,st,say){const n=e.slots;x.found=null;
+      if(o.op==='enq'){const slot=x.w,full=x.len===n;if(full)say('overwrote',{slot});x.slots[slot]={v:o.v,who:o.who};x.w=(slot+1)%n;say('enqueued',{slot,wrapped:x.w===0});if(full)x.r=(x.r+1)%n;else x.len++}   // full (and overwriting): the oldest one is gone, so reading goes on one further
+      if(o.op==='deq'){const slot=x.r;x.slots[slot]=null;x.r=(slot+1)%n;x.len--;say('dequeued',{slot,wrapped:x.r===0})}
       if(o.op==='place')x.places.push({id:o.id,at:o.at,label:o.label,kind:o.kind||'key'});if(o.op==='unplace')x.places=x.places.filter(p=>p.id!==o.id);
-      if(o.op==='find'&&!o.off)for(let k=0;k<n&&!x.found;k++){const at=(o.from+k)%n,p=x.places.find(p=>p.kind==='node'&&p.at===at);if(p)x.found={from:o.from,at,id:p.id}}}},
+      if(o.op==='find'&&!o.off)for(let k=0;k<n&&!x.found;k++){const at=(o.from+k)%n,p=x.places.find(p=>p.kind==='node'&&p.at===at);if(p){x.found={from:o.from,at,id:p.id};say('found',{...x.found,wrapped:at<o.from})}}}},
   log:{init:e=>({recs:[],pads:[],start:e.range[0],end:e.range[0]}),
-    apply(x,o,e){const B=e.blockSize,room=()=>B?B-x.end%B:Infinity;
-      if(o.op==='truncate'){x.recs=x.recs.filter(r=>r.segs[0][0]>=o.to);x.pads=x.pads.filter(p=>p[0]>=o.to);x.start=o.to;return}
-      if(e.onFull==='pad'&&o.size>room()){const b=x.end+room();x.pads.push([x.end,b]);x.end=b}   // does not fit in what is left of the block: fill that up, start in the next one
+    apply(x,o,e,st,say){const B=e.blockSize,room=()=>B?B-x.end%B:Infinity;
+      if(o.op==='truncate'){say('truncated',{to:o.to,dropped:x.recs.filter(r=>r.segs[0][0]<o.to).map(r=>r.id)});x.recs=x.recs.filter(r=>r.segs[0][0]>=o.to);x.pads=x.pads.filter(p=>p[0]>=o.to);x.start=o.to;return}
+      if(e.onFull==='pad'&&o.size>room()){const b=x.end+room();x.pads.push([x.end,b]);say('padded',{from:x.end,to:b});x.end=b}   // does not fit in what is left of the block: fill that up, start in the next one
       const segs=[];for(let left=o.size;left>0;){const n=Math.min(room(),left);segs.push([x.end,x.end+n]);x.end+=n;left-=n}
-      x.recs.push({id:o.id,size:o.size,label:o.label,who:o.who,segs})}},
+      x.recs.push({id:o.id,size:o.size,label:o.label,who:o.who,segs});say('appended',{id:o.id,segs})}},
   record:{init:()=>({vals:{},open:null}),
     apply(x,o){if(o.op==='zoom')x.open=o.off?null:o.field;else if(String(o.v)==='')delete x.vals[o.field];else x.vals[o.field]=o.v}},
   callstack:{init:e=>({frames:(e.frames||[]).map(f=>({id:f.id,fn:f.fn,vars:{...f.vars}})),last:null}),
-    apply(x,o){const F=x.frames;x.last=null;
+    apply(x,o,e,st,say){const F=x.frames,top=()=>F[F.length-1]?.id??null;x.last=null;
       if(o.op==='call')F.push({id:o.id,fn:o.fn,vars:{...o.vars}});if(o.op==='local')F[F.length-1].vars[o.k]=o.v;
-      if(o.op==='return'){const f=F.pop();if(o.into!=null)F[F.length-1].vars[o.into]=o.v;x.last={op:'return',v:o.v,gone:[f.id]}}
-      if(o.op==='throw'){const gone=[];while(F.length&&F[F.length-1].id!==o.catch)gone.push(F.pop().id);x.last={op:'throw',v:o.v,catch:o.catch,gone}}}},   // from the running one down, until somebody catches it
+      if(o.op==='return'){const f=F.pop();if(o.into!=null)F[F.length-1].vars[o.into]=o.v;x.last={op:'return',v:o.v,gone:[f.id]};say('returned',{frame:f.id,into:top()})}
+      if(o.op==='throw'){const gone=[];while(F.length&&F[F.length-1].id!==o.catch)gone.push(F.pop().id);x.last={op:'throw',v:o.v,catch:o.catch,gone};say('unwound',{gone,caughtBy:top()})}}},   // from the running one down, until somebody catches it
   // a tensor, a distribution, a ruler with marks, a graph: build_zoom.py (class Maths) plays the same rules
   tensor:{init:e=>({shape:[...e.shape],vals:tFlat(e.values||[]),slices:{}}),
-    apply(x,o,e,st){const d=o.dim,T=id=>st.ent[id],full=y=>Object.keys(y.vals).length===cellsOf(y.shape);
+    apply(x,o,e,st,say){const d=o.dim,moved=(from,to,a,b)=>say('moved',{from,to,dim:d,range:[a,b]}),T=id=>st.ent[id],full=y=>Object.keys(y.vals).length===cellsOf(y.shape);
       if(o.op==='put')x.vals[o.at]=o.v;if(o.op==='clear')delete x.vals[o.at];
       if(o.op==='slice'){if(o.off)delete x.slices[o.id];else{const {op,ent,id,...q}=o;x.slices[id]={...x.slices[id],...q}}}
-      if(o.op==='take')T(o.into).vals=tMap(x.vals,k=>k[d]===o.index&&k.filter((_,i)=>i!==d));
-      if(o.op==='split'){let at=0;for(const y of o.into.map(T)){const n=y.shape[d],a=at;y.vals=tMap(x.vals,k=>k[d]>=a&&k[d]<a+n&&k.map((v,i)=>i===d?v-a:v));at+=n}}
-      if(o.op==='concat'){let at=0;const all={};for(const y of o.from.map(T)){const a=at;Object.assign(all,tMap(y.vals,k=>k.map((v,i)=>i===d?v+a:v)));at+=y.shape[d]}x.vals=all}
+      if(o.op==='take'){T(o.into).vals=tMap(x.vals,k=>k[d]===o.index&&k.filter((_,i)=>i!==d));moved(o.ent,o.into,o.index,o.index+1)}
+      if(o.op==='split'){let at=0;for(const id of o.into){const y=T(id),n=y.shape[d],a=at;y.vals=tMap(x.vals,k=>k[d]>=a&&k[d]<a+n&&k.map((v,i)=>i===d?v-a:v));at+=n;moved(o.ent,id,a,at)}}
+      if(o.op==='concat'){let at=0;const all={};for(const id of o.from){const y=T(id),a=at;Object.assign(all,tMap(y.vals,k=>k.map((v,i)=>i===d?v+a:v)));at+=y.shape[d];moved(id,o.ent,a,at)}x.vals=all}
       if(o.op==='add'||o.op==='matmul'){const [A,B]=o.from.map(T),out={};
         if(full(A)&&full(B)){if(o.op==='add'){const wide=String(A.shape)!==String(B.shape);for(const k in A.vals)out[k]=A.vals[k]+B.vals[wide?k.split(',').pop():k]}   // one row, added to every row
-          else for(let i=0;i<A.shape[0];i++)for(let j=0;j<B.shape[1];j++){let s=0;for(let k=0;k<A.shape[1];k++)s+=A.vals[[i,k]]*B.vals[[k,j]];out[[i,j]]=s}}
+          else for(let i=0;i<A.shape[0];i++)for(let j=0;j<B.shape[1];j++){let s=0;for(let k=0;k<A.shape[1];k++)s+=A.vals[[i,k]]*B.vals[[k,j]];out[[i,j]]=s}say('computed',{how:o.op,from:o.from})}
         x.vals=out}
-      if(o.op==='reshape'){const was=x.shape;x.vals=tMap(x.vals,k=>{let n=k.reduce((a,v,i)=>a*was[i]+v,0);return [...o.shape].reverse().map(m=>{const i=n%m;n=(n-i)/m;return i}).reverse()});x.shape=[...o.shape];x.slices={}}}},
+      if(o.op==='reshape'){const was=x.shape;say('reshaped',{from:was,to:o.shape});x.vals=tMap(x.vals,k=>{let n=k.reduce((a,v,i)=>a*was[i]+v,0);return [...o.shape].reverse().map(m=>{const i=n%m;n=(n-i)/m;return i}).reverse()});x.shape=[...o.shape];x.slices={}}}},
   dist:{init:e=>({bars:e.items.map(q=>({id:q.id,label:q.label,v:q.v,cut:false})),prob:false,pick:null}),
-    apply(x,o){const live=x.bars.filter(q=>!q.cut),norm=L=>{let s=0;for(const q of L)s+=q.v;for(const q of L)q.v/=s};x.pick=null;
+    apply(x,o,e,st,say){const live=x.bars.filter(q=>!q.cut),norm=L=>{let s=0;for(const q of L)s+=q.v;for(const q of L)q.v/=s};x.pick=null;
       if(o.op==='score')x.bars.find(q=>q.id===o.id).v=o.v;if(o.op==='scale')for(const q of x.bars)q.v/=o.div;
       if(o.op==='softmax'){const m=Math.max(...live.map(q=>q.v));for(const q of x.bars)q.v=q.cut?0:Math.exp(q.v-m);norm(live);x.prob=true}
       if(o.op==='cut'){const order=[...live].sort((a,b)=>b.v-a.v);let keep=[];   // of equals the one declared first comes first (sort is stable)
         if(o.top!==undefined)keep=order.slice(0,o.top);else{let s=0;for(const q of order){keep.push(q);s+=q.v;if(s>=o.p-NEAR)break}}
-        for(const q of live)q.cut=!keep.includes(q);if(x.prob)norm(live.filter(q=>!q.cut))}
-      if(o.op==='pick'){let hit=live[live.length-1];if(o.how)hit=live.reduce((a,q)=>q.v>a.v?q:a);else{let s=0;for(const q of live){s+=q.v;if(s>o.u+NEAR){hit=q;break}}}x.pick={id:hit.id,u:o.u??null}}}},
+        for(const q of live)q.cut=!keep.includes(q);const ids=cut=>live.filter(q=>q.cut===cut).map(q=>q.id),dropped=ids(true);say('cut',{dropped,kept:ids(false)});if(x.prob){norm(live.filter(q=>!q.cut));if(dropped.length)say('normalized')}}
+      if(o.op==='pick'){let hit=live[live.length-1];if(o.how)hit=live.reduce((a,q)=>q.v>a.v?q:a);else{let s=0;for(const q of live){s+=q.v;if(s>o.u+NEAR){hit=q;break}}}x.pick={id:hit.id,u:o.u??null};say('picked',{id:hit.id,how:o.how||'u'})}}},
   buckets:{init:()=>({drops:[]}),
-    apply(x,o,e){if(o.op==='remove'){x.drops=x.drops.filter(q=>q.id!==o.id);return}
-      const m=(e.mode==='down'?e.marks.filter(m=>m<=o.v).pop():e.marks.find(m=>m>=o.v))??null;x.drops.push({id:o.id,v:o.v,label:o.label,mark:m,ok:m!==null&&!(e.maxRatio!==undefined&&m/o.v>e.maxRatio)})}},
+    apply(x,o,e,st,say){if(o.op==='remove'){x.drops=x.drops.filter(q=>q.id!==o.id);return}
+      const m=(e.mode==='down'?e.marks.filter(m=>m<=o.v).pop():e.marks.find(m=>m>=o.v))??null;const ok=m!==null&&!(e.maxRatio!==undefined&&m/o.v>e.maxRatio);x.drops.push({id:o.id,v:o.v,label:o.label,mark:m,ok});
+      if(ok)say('landed',{id:o.id,mark:m,waste:Math.abs(m-o.v)});else say('rejected',{id:o.id,reason:m===null?'range':'ratio'})}},
   graph:{init(e){const x={nodes:e.nodes.map(n=>({...n})),edges:e.edges.map(([from,to])=>({from,to})),order:null,visited:[],marks:{},found:null};this.relay(x);return x},
     relay(x){x.layer=graphLayers(x.nodes.map(n=>n.id),x.edges)},
-    apply(x,o,e){const ids=x.nodes.map(n=>n.id),L=x.visited;
-      if(o.op==='sort'){x.order=[];while(x.order.length<ids.length)x.order.push(ids.find(i=>!x.order.includes(i)&&x.edges.every(q=>q.to!==i||x.order.includes(q.from))));return}   // again and again the first declared one whose predecessors are all in
-      if(o.op==='visit'){L.push({id:o.id,n:L.length?L[L.length-1].n+1:1});return}
+    apply(x,o,e,st,say){const ids=x.nodes.map(n=>n.id),L=x.visited;
+      if(o.op==='sort'){x.order=[];while(x.order.length<ids.length)x.order.push(ids.find(i=>!x.order.includes(i)&&x.edges.every(q=>q.to!==i||x.order.includes(q.from))));say('sorted',{order:x.order});return}   // again and again the first declared one whose predecessors are all in
+      if(o.op==='visit'){const n=L.length?L[L.length-1].n+1:1;L.push({id:o.id,n});say('visited',{id:o.id,n});return}
       if(o.op==='mark'){if(o.off){x.marks={};x.visited=[]}else for(const i of o.ids)x.marks[i]={color:o.color,label:o.label};return}
-      if(o.op==='find'){x.found=o.off?null:{cycle:graphWalk(ids,x.edges).cycle};return}
+      if(o.op==='find'){x.found=o.off?null:{cycle:graphWalk(ids,x.edges).cycle};if(x.found)say('cycle',{ids:x.found.cycle});return}
       if(o.op==='node'&&ids.includes(o.id)){Object.assign(x.nodes.find(n=>n.id===o.id),o.set);return}
       if(o.op==='node')x.nodes.push({id:o.id,label:o.label,note:o.note,tag:o.tag,color:o.color});
       if(o.op==='unnode'){x.nodes=x.nodes.filter(n=>n.id!==o.id);x.visited=L.filter(q=>q.id!==o.id);delete x.marks[o.id]}
       if(o.op==='edge'){if(o.off)x.edges=x.edges.filter(q=>q.from!==o.from||q.to!==o.to);else x.edges.push({from:o.from,to:o.to,label:o.label})}
-      x.order=x.found=null;this.relay(x)}},                   // another graph now: its order and its cycle are no longer known
+      if(x.order||x.found)say('forgot');x.order=x.found=null;const was=x.layer;this.relay(x);const layers=Object.fromEntries(Object.entries(x.layer).filter(([i,n])=>i in was&&was[i]!==n));if(Object.keys(layers).length)say('relayered',{layers})}},   // another graph now: its order and its cycle are no longer known
   // which station, stage, branch or state comes next: build_zoom.py (class Flows) plays the same rules
   loop:{init:()=>({at:null,round:0,skipped:[],stopped:false}),
-    apply(x,o,e){if(o.op==='break'){x.at=null;x.stopped=true;return}
+    apply(x,o,e,st,say){if(o.op==='break'){x.at=null;x.stopped=true;say('left',{rounds:x.round});return}
       const S=e.stations.map(s=>s.id),i=S.indexOf(x.at),k=o.to===undefined?(i+1)%S.length:S.indexOf(o.to),again=i<0||k<=i;   // a new round; what lies before its first stop is skipped as well
-      x.at=S[k];x.round+=again?1:0;x.skipped=again?S.slice(0,k):[...x.skipped,...S.slice(i+1,k)]}},
+      x.at=S[k];x.round+=again?1:0;x.skipped=again?S.slice(0,k):[...x.skipped,...S.slice(i+1,k)];
+      const skip=L=>{if(L.length)say('skipped',{stations:L})};if(!again)skip(S.slice(i+1,k));else{if(i>=0)skip(S.slice(i+1));say('newRound',{round:x.round});skip(S.slice(0,k))}say('arrived',{station:x.at,round:x.round})}},
   pipeline:{init:()=>({mark:null}),
     where(st,e,id){const k=Object.keys(st.loc).find(k=>k.startsWith(e.id+'/')&&st.loc[k].includes(id));if(!k)return null;const s=k.slice(e.id.length+1),i=s.indexOf('.');return {dir:s.slice(0,i),stage:s.slice(i+1)}},
-    apply(x,o,e,st){const S=e.stages.map(s=>s.id),p=o.item?this.where(st,e,o.item):x.mark,k=p?S.indexOf(p.stage):-1;
+    apply(x,o,e,st,say){const S=e.stages.map(s=>s.id),item=o.item??null,p=o.item?this.where(st,e,o.item):x.mark,k=p?S.indexOf(p.stage):-1;
       const to=o.op==='turn'?{stage:p.stage,dir:'out'}:p&&(p.dir==='out'||k===S.length-1)?{stage:S[k-1],dir:'out'}:{stage:S[k+1],dir:'in'};
-      if(o.item){unplace(st,o.item);locOf(st,e.id,to.dir+'.'+to.stage).push(o.item)}else x.mark=to}},
+      if(o.item){unplace(st,o.item);locOf(st,e.id,to.dir+'.'+to.stage).push(o.item)}else x.mark=to;
+      if(p&&p.dir!==to.dir)say('turnedBack',{item,stage:p.stage,auto:o.op!=='turn'});if(o.op!=='turn')say('advanced',{item,from:p?p.stage:null,to:to.stage,dir:to.dir})}},
   dispatch:{init:e=>({last:null,counts:Object.fromEntries(e.branches.map(b=>[b.id,0])),next:0}),
-    apply(x,o,e,st){const B=e.branches,fits=v=>Array.isArray(v)?v.includes(o.key):!!v&&typeof o.key==='number'&&v.lo<=o.key&&o.key<v.hi;
+    apply(x,o,e,st,say){const B=e.branches,fits=v=>Array.isArray(v)?v.includes(o.key):!!v&&typeof o.key==='number'&&v.lo<=o.key&&o.key<v.hi;
       const b=e.by==='hash'?B[o.hash%B.length]:e.by==='round'?B[x.next]:B.find(b=>fits(b.when))||B.find(b=>b.default);if(e.by==='round')x.next=(x.next+1)%B.length;
-      x.counts[b.id]++;x.last={key:o.key,hash:o.hash,branch:b.id};if(o.item){unplace(st,o.item);locOf(st,e.id,b.id).push(o.item)}}},
+      x.counts[b.id]++;x.last={key:o.key,hash:o.hash,branch:b.id};if(o.item){unplace(st,o.item);locOf(st,e.id,b.id).push(o.item)}
+      say('routed',{item:o.item??null,key:o.key,branch:b.id,why:e.by!=='match'?e.by:fits(b.when)?'match':'default'})}},
   statemachine:{init:e=>({cur:e.start,last:null}),
-    apply(x,o,e){const t=e.transitions.find(t=>t.from===x.cur&&(o.on===undefined||t.on===o.on)&&(o.to===undefined||t.to===o.to));x.cur=t.to;x.last={from:t.from,to:t.to,on:t.on}}}};
+    apply(x,o,e,st,say){const t=e.transitions.find(t=>t.from===x.cur&&(o.on===undefined||t.on===o.on)&&(o.to===undefined||t.to===o.to));x.cur=t.to;x.last={from:t.from,to:t.to,on:t.on};say('transitioned',x.last)}}};
 
-// the state before the first step (after the setup) and after every step
-function replay(){const SNAP=[];let st=init();SNAP.push(JSON.parse(JSON.stringify(st)));for(const s of S.steps){for(const b of s.beats||[])for(const o of [].concat(b))apply(st,o);SNAP.push(JSON.parse(JSON.stringify(st)))}return SNAP}
-return {ENT,ITEMD,WIRES,nameOf,cellAt,ruleOf,apply,replay};
+// states: before the first step (after the setup) and after every step. events[i]: what the rules decided between states[i-1] and states[i], in events[0] during the setup; op: which operation of the step it came from
+function trace(){const st=init(),states=[],events=[],copy=v=>JSON.parse(JSON.stringify(v));
+  for(const ops of [S.setup||[],...S.steps.map(s=>(s.beats||[]).flat())]){const out=[];ops.forEach((o,op)=>apply(st,o,(ev,f)=>out.push({ev,op,...f})));states.push(copy(st));events.push(copy(out))}return {states,events}}
+const replay=()=>trace().states;
+return {ENT,ITEMD,WIRES,nameOf,cellAt,ruleOf,apply,trace,replay};
 }
 /*SCENE_CORE_END*/
 

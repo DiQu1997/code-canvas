@@ -1,4 +1,4 @@
-// 场景脚本的 3D 播放器：吃 tools/build_scene.py 嵌进页面的 { scene, states }，states 是每一拍之后的状态。
+// 场景脚本的 3D 播放器：吃 tools/build_scene.py 嵌进页面的 { scene, states, events }：states 是每一拍之后的状态，events 是走到它的那一拍里规矩决定了什么（scene-core.md）。
 // 只做两件事：按一个状态把画面摆出来（跳转），从上一个状态过渡到下一个（播放）。规矩都在 2D 那边，这里没有。
 // 各种实体怎么画在 scene_views.js。
 import * as K from './kit.js';
@@ -6,7 +6,7 @@ import * as SV from './scene_views.js';
 import './views/index.js'; // 分文件的视图：各自往 SV.VIEWS / ITEMS / OVERLAYS 里登记
 
 const THREE = K.THREE, $ = (s) => document.querySelector(s), U = SV.U;
-const { scene: S, states } = JSON.parse($('#scene-data').textContent);
+const { scene: S, states, events } = JSON.parse($('#scene-data').textContent);
 const errors = [];
 window.addEventListener('error', (e) => errors.push(e.message));
 window.addEventListener('unhandledrejection', (e) => errors.push(String(e.reason)));
@@ -257,7 +257,7 @@ function effects(st, beat) {
 // 跨实体的东西画在 overG 上；itemAt：一个 Item 现在在哪（还没出现就是 null）
 const OVER = { K, V, S, ENT, group: overG, play, toWorld, itemAt: (id) => { const g = itemG.children.find((q) => q.userData.id === id && !q.userData.leaving); return g ? g.position : null; } };
 function render(k, beat) { // beat 有值：从现在的画面过渡到 states[k]；没有：瞬间摆成 states[k]
-  const st = states[k], o = { play: beat && play, beat: beat || [] };
+  const st = states[k], o = { play: beat && play, beat: beat || [], events: beat ? events[k] : [] };
   if (!beat) { cancel(); for (const g of [itemG, ptrG, fxG, overG]) SV.clear(K, g); }
   for (const e of S.entities) SV.show(V[e.id], st.ent[e.id], { ...o, ids: idsIn(st, e.id) });
   showItems(st, o); showWires(st, o); showPtrs(st, o);
