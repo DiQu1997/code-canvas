@@ -1,0 +1,32 @@
+{
+"title": "并排比：张量、树、表",
+"subtitle": "相同、一格不同、形状不同、只比形状；三层的张量；树上标签不同、挪了位置、只在一边有；表的一行和副本；一样东西从一边搬到另一边，两边都变",
+"intro": "",
+"entities": [
+  {"id": "A", "type": "tensor", "title": "A", "x": 0, "y": 0, "w": 240, "h": 190, "shape": [2, 2], "values": [[1, 2], [3, 4]]},
+  {"id": "B", "type": "tensor", "title": "B", "x": 420, "y": 0, "w": 240, "h": 190, "shape": [2, 2], "values": [[1, 2], [3, 4]]},
+  {"id": "C", "type": "tensor", "title": "C", "x": 840, "y": 0, "w": 240, "h": 190, "shape": [2, 3]},
+  {"id": "D", "type": "tensor", "title": "D", "x": 1260, "y": 0, "w": 240, "h": 190, "shape": [2, 2]},
+  {"id": "P", "type": "tensor", "title": "P", "x": 0, "y": 300, "w": 300, "h": 300, "shape": [2, 2, 2], "values": [[[1, 2], [3, 4]], [[5, 6], [7, 8]]]},
+  {"id": "Q", "type": "tensor", "title": "Q", "x": 480, "y": 300, "w": 300, "h": 300, "shape": [2, 2, 2], "values": [[[1, 2], [3, 4]], [[5, 6], [7, 9]]]},
+  {"id": "T", "type": "tree", "title": "T", "x": 0, "y": 700, "w": 420, "h": 320, "nodes": [{"id": "r", "label": "r"}, {"id": "a", "label": "x", "parent": "r"}, {"id": "b", "label": "y", "parent": "r"}, {"id": "c", "label": "z", "parent": "a"}, {"id": "o", "label": "o", "parent": "r"}]},
+  {"id": "U", "type": "tree", "title": "U", "x": 600, "y": 700, "w": 420, "h": 320, "nodes": [{"id": "r", "label": "r"}, {"id": "p", "label": "p", "parent": "r"}, {"id": "a", "label": "X", "parent": "r"}, {"id": "b", "label": "y", "parent": "a"}, {"id": "c", "label": "Z", "parent": "b"}]},
+  {"id": "M", "type": "map", "title": "M", "x": 1200, "y": 300, "w": 260, "h": 220, "rows": [{"id": "p", "label": "p"}, {"id": "q", "label": "q"}, {"id": "s", "label": "s"}]},
+  {"id": "W", "type": "map", "title": "W", "x": 1200, "y": 700, "w": 260, "h": 220, "rows": [{"id": "p", "label": "p"}, {"id": "z", "label": "z"}, {"id": "s", "label": "s"}]}
+],
+"wires": [],
+"items": {"m": {"label": "m", "color": "c1"}},
+"setup": [{"op": "spawn", "item": "m", "at": ["M", "q"]}],
+"steps": [
+  {"tick": "1", "text": "相同", "beats": [[{"op": "compare", "a": "A", "b": "B"}]]},
+  {"tick": "2", "text": "改一格：作废，再比", "beats": [[{"op": "put", "ent": "A", "at": [0, 1], "v": 3}, {"op": "compare", "a": "A", "b": "B"}]]},
+  {"tick": "3", "text": "形状不同，再比一个只有形状的", "beats": [[{"op": "compare", "a": "A", "b": "C"}], [{"op": "compare", "a": "A", "b": "D"}]]},
+  {"tick": "4", "text": "三层的张量：最里面一层的一格", "beats": [[{"op": "compare", "a": "P", "b": "Q"}]]},
+  {"tick": "5", "text": "树：标签、位置、都不同，各有一个独有的", "beats": [[{"op": "compare", "a": "T", "b": "U"}]]},
+  {"tick": "6", "text": "加标签不算变", "beats": [[{"op": "node", "ent": "T", "id": "a", "set": {"tag": "t"}}]]},
+  {"tick": "7", "text": "比完去掉一个节点：作废，再比", "beats": [[{"op": "unnode", "ent": "T", "id": "o"}, {"op": "compare", "a": "T", "b": "U"}]]},
+  {"tick": "8", "text": "表：副本和原件相同，各有一行独有的", "beats": [[{"op": "move", "item": "m", "to": ["M", "p"]}, {"op": "copy", "item": "m", "as": "m2", "to": ["W", "p"]}, {"op": "compare", "a": "M", "b": "W"}]]},
+  {"tick": "9", "text": "改了副本：作废，再比", "beats": [[{"op": "set", "item": "m2", "set": {"tag": "新"}}, {"op": "compare", "a": "M", "b": "W"}]]},
+  {"tick": "10", "text": "从一边搬到另一边", "beats": [[{"op": "move", "item": "m", "to": ["W", "z"]}]]}
+]
+}

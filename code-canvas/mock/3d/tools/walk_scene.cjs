@@ -62,11 +62,12 @@ function tidy(S, snap, want) {
   return s;
 }
 // 一拍里：该演的事件都有动画声明演了它，同一样东西的几件事按先后开始。said：播放器记下的 [{ i 第几条事件, ev, at 毫秒 }]
-const kindOf = (S, q) => (q.ent ? S.entities.find((e) => e.id === q.ent).type : q.item ? 'future' : 'thread') + '.' + q.ev;
+// 没有 ent 的事件按它说的是什么分：Item 的广播和归还、Future、线程、跨机器的调用（只有调用的 id）、并排比（两边 a / b）
+const kindOf = (S, q) => (q.ent ? S.entities.find((e) => e.id === q.ent).type : ['fanned', 'unborrowed'].includes(q.ev) ? 'item' : q.item ? 'future' : q.who ? 'thread' : q.id ? 'call' : 'pair') + '.' + q.ev;
 function unplayed(S, events, said, quiet, where) {
   const bad = said.filter((t) => t.i < 0).map((t) => `${where}：动画说在演 ${t.ev}，但它不是这一拍的事件`), before = {};
   events.forEach((q, i) => {
-    const kind = kindOf(S, q), at = Math.min(...said.filter((t) => t.i === i).map((t) => t.at)), one = `第 ${i + 1} 条事件 ${kind} ${JSON.stringify(q)}`, who = q.ent || q.item || q.who, pre = before[who];
+    const kind = kindOf(S, q), at = Math.min(...said.filter((t) => t.i === i).map((t) => t.at)), one = `第 ${i + 1} 条事件 ${kind} ${JSON.stringify(q)}`, who = q.ent || q.item || q.who || q.id || '并排比', pre = before[who];
     if (quiet[kind]) { if (at < Infinity) bad.push(`${where}，${one}：在"不演的事件"表里，却有动画声明演了它`); return; }
     if (at === Infinity) { bad.push(`${where}，${one}：没有动画演它`); return; }
     if (pre && at < pre.at) bad.push(`${where}，${one}：顺序反了，它从 ${at} 毫秒开始演，排在它前面的${pre.one} 到 ${pre.at} 毫秒才开始`);

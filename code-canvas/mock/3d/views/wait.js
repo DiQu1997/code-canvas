@@ -337,14 +337,14 @@ function line(X, g, curve, color, r, dash, gap, tip) { // 重画 g 里的线
   g.add(head);
   g.userData.curve = curve;
 }
-const homeOf = (X, st, id) => (X.ENT[id] ? id : (Object.keys(st.loc).find((k) => st.loc[k].includes(id)) || '').split('/')[0]);
+export const homeOf = (X, st, id) => (X.ENT[id] ? id : (Object.keys(st.loc).find((k) => st.loc[k].includes(id)) || '').split('/')[0]);
 // 占地：一个实体，或一个 Item（按它此刻的样子）
-function rect(X, st, id) {
+export function rect(X, st, id) {
   if (X.ENT[id]) { const v = X.V[id], p = v.group.position; return { x: p.x, z: p.z, y: 0, w: v.W / 2, d: v.D / 2, h: v.h, thread: X.ENT[id].type === 'thread' }; }
   const p = X.itemAt(id), d = { label: id, ...st.item[id] }, s = itemSize(d);
   return p && { x: p.x, z: p.z, y: p.y, w: s.w / 2, d: s.d / 2, h: s.h };
 }
-function awaitCurve(X, st, who, fut) {
+export function awaitCurve(X, st, who, fut) {
   const T = X.K.THREE, A = rect(X, st, who), B = rect(X, st, fut);
   if (!A || !B) return null;
   const y = B.y + B.h / 2, v = (a, b, c) => new T.Vector3(a, b, c), bez = (...p) => new T.CubicBezierCurve3(...p);

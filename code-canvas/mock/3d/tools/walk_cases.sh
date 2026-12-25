@@ -1,7 +1,7 @@
 #!/bin/bash
-# 动画的回归：把七个示范场景、三个原有场景、tools/cases/ 里的每一个构建到临时目录，逐个走查。
+# 动画的回归：把九个示范场景、三个原有场景、tools/cases/ 里的每一个构建到临时目录，逐个走查。
 #   tools/walk_cases.sh        每个场景一行；有一个失败就以非零退出。最后打出每种事件演没演过
-# 走查一次一次地排队用浏览器（with_browser.sh），全部跑完要二十多分钟。
+# 走查一次一次地排队用浏览器（with_browser.sh），全部跑完要半个多小时。
 cd "$(dirname "$0")/.." || exit 1
 source tools/env.sh
 TMP="$(mktemp -d)"
@@ -17,7 +17,7 @@ for f in ../../scenes/toolbox*.json ../../scenes/{kafka,radix,vllm}.json tools/c
 done
 # 覆盖：事件的清单取自 scene-core.md 的表，同名的按工具分开算
 node - "$TMP" ../../scene-core.md <<'JS' || bad=1
-const fs = require('fs'), [dir, doc] = process.argv.slice(2), KIND = { 线程: 'thread', Future: 'future' };
+const fs = require('fs'), [dir, doc] = process.argv.slice(2), KIND = { 线程: 'thread', Future: 'future', Item: 'item', 跨机器调用: 'call', 并排比: 'pair' };
 const all = [...fs.readFileSync(doc, 'utf8').matchAll(/^\| ([^|]+) \| `(\w+)` \|/gm)].map(([, tool, ev]) => `${KIND[tool] || tool}.${ev}`);
 const got = fs.readdirSync(dir).filter((f) => f.endsWith('.cover')).map((f) => JSON.parse(fs.readFileSync(`${dir}/${f}`, 'utf8')));
 const quiet = Object.assign({}, ...got.map((c) => c.quiet)), times = (k) => got.reduce((n, c) => n + (c.seen[k] || 0), 0);

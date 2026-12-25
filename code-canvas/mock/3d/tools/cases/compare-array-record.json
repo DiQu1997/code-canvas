@@ -1,0 +1,28 @@
+{
+"title": "并排比：格子和字段",
+"subtitle": "相同、不同、只在一边；比完同一拍一边变了（作废）；一拍里比两次；六处不同只连四根线；里层的字段收着时标在外层上，展开了标在里层上；撤掉",
+"intro": "",
+"entities": [
+  {"id": "A", "type": "array", "title": "A", "x": 0, "y": 60, "w": 360, "h": 120, "cols": 3, "rowsN": 2, "count": false},
+  {"id": "B", "type": "array", "title": "B", "x": 0, "y": 290, "w": 360, "h": 120, "cols": 3, "rowsN": 2, "count": false},
+  {"id": "C", "type": "array", "title": "C", "x": 560, "y": 60, "w": 360, "h": 120, "cols": 3, "rowsN": 2, "count": false},
+  {"id": "R", "type": "record", "title": "R", "x": 0, "y": 560, "w": 440, "h": 300, "fields": [{"id": "len", "label": "len", "size": 4}, {"id": "old", "label": "old", "size": 4}, {"id": "in", "label": "in", "size": 8, "fields": [{"id": "k", "label": "k", "size": 4}, {"id": "j", "label": "j", "size": 4}]}]},
+  {"id": "S", "type": "record", "title": "S", "x": 620, "y": 560, "w": 440, "h": 300, "fields": [{"id": "new", "label": "new", "size": 4}, {"id": "len", "label": "len", "size": 4}, {"id": "in", "label": "in", "size": 8, "fields": [{"id": "k", "label": "k", "size": 4}, {"id": "j", "label": "j", "size": 4}]}]}
+],
+"wires": [],
+"items": {},
+"setup": [],
+"steps": [
+  {"tick": "1", "text": "都是空的：相同", "beats": [[{"op": "compare", "a": "A", "b": "B"}]]},
+  {"tick": "2", "text": "写一格：作废", "beats": [[{"op": "put", "ent": "B", "at": [1, 0], "v": 7}]]},
+  {"tick": "3", "text": "比出不同，同一拍又改了：作废", "beats": [[{"op": "compare", "a": "A", "b": "B"}, {"op": "put", "ent": "A", "at": 0, "v": 1}]]},
+  {"tick": "4", "text": "写一样的值，再比", "beats": [[{"op": "put", "ent": "B", "at": 0, "v": "1"}, {"op": "compare", "a": "A", "b": "B"}]]},
+  {"tick": "5", "text": "左右两个比：六处都不同，只连四根", "beats": [[{"op": "put", "ent": "C", "at": 0, "v": 40}, {"op": "put", "ent": "C", "at": 1, "v": 41}, {"op": "put", "ent": "C", "at": 2, "v": 42}, {"op": "put", "ent": "C", "at": 3, "v": 43}, {"op": "put", "ent": "C", "at": 4, "v": 44}, {"op": "put", "ent": "C", "at": 5, "v": 45}, {"op": "compare", "a": "A", "b": "C"}]]},
+  {"tick": "6", "text": "一拍里比两次：留下后一次", "beats": [[{"op": "compare", "a": "A", "b": "C"}, {"op": "compare", "a": "A", "b": "B"}]]},
+  {"tick": "7", "text": "没变，再比一次，结论一样", "beats": [[{"op": "compare", "a": "A", "b": "B"}]]},
+  {"tick": "8", "text": "记录：里层不同，各有一个独有的字段", "beats": [[{"op": "write", "ent": "R", "field": "len", "v": 3}, {"op": "write", "ent": "S", "field": "len", "v": "3"}, {"op": "write", "ent": "S", "field": "in.k", "v": "x"}, {"op": "compare", "a": "R", "b": "S"}]]},
+  {"tick": "9", "text": "展开一边：标到里层上，不算变", "beats": [[{"op": "zoom", "ent": "R", "field": "in"}]]},
+  {"tick": "10", "text": "改了里层：作废，再比，撤掉，又比", "beats": [[{"op": "write", "ent": "R", "field": "in.j", "v": 9}, {"op": "compare", "a": "R", "b": "S"}, {"op": "uncompare"}, {"op": "compare", "a": "R", "b": "S"}]]},
+  {"tick": "11", "text": "撤掉", "beats": [[{"op": "uncompare"}]]}
+]
+}

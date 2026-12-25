@@ -1,0 +1,33 @@
+{
+"title": "一拍里几件跨机器的事",
+"subtitle": "重复到达（不记号执行两次、记号认出来）；超时接着重试；应答和迟到的应答；请求发出去又超时、又应答；同一条线上摞两个调用；连线藏起来；上下走的线",
+"intro": "",
+"entities": [
+  {"id": "t", "type": "thread", "title": "t", "x": 0, "y": 60, "w": 200, "h": 135, "state": "run"},
+  {"id": "v", "type": "thread", "title": "v", "x": 760, "y": 60, "w": 200, "h": 135, "state": "idle"},
+  {"id": "x", "type": "external", "title": "x", "x": 0, "y": 400, "w": 170, "h": 120},
+  {"id": "y", "type": "external", "title": "y", "x": 760, "y": 400, "w": 170, "h": 120},
+  {"id": "z", "type": "external", "title": "z", "x": 0, "y": 720, "w": 170, "h": 120}
+],
+"wires": [
+  {"id": "w", "a": ["t", "r"], "b": ["v", "l"], "kind": "ipc"},
+  {"id": "d", "a": ["t", "r"], "b": ["v", "l"], "kind": "ipc", "dedup": true, "hidden": true},
+  {"id": "e", "a": ["x", "r"], "b": ["y", "l"], "kind": "ipc"},
+  {"id": "k", "a": ["x", "b"], "b": ["z", "t"], "kind": "ipc"}
+],
+"items": {},
+"setup": [],
+"steps": [
+  {"tick": "1", "text": "不记号，重复到达：执行两次", "beats": [[{"op": "rpc", "id": "a", "wire": "w", "fate": "dup"}]]},
+  {"tick": "2", "text": "两份应答一前一后：第二份迟到", "beats": [[{"op": "reply", "id": "a", "fate": "ok"}, {"op": "reply", "id": "a", "fate": "ok"}]]},
+  {"tick": "3", "text": "连线换成记号的那条", "beats": [[{"op": "wire", "id": "w", "show": false}, {"op": "wire", "id": "d"}]]},
+  {"tick": "4", "text": "记号，重复到达：第二次认出来", "beats": [[{"op": "rpc", "id": "b", "wire": "d", "fate": "dup"}]]},
+  {"tick": "5", "text": "超时，同一拍重试：又认出来", "beats": [[{"op": "timeout", "id": "b"}, {"op": "rpc", "id": "b", "wire": "d", "fate": "ok"}]]},
+  {"tick": "6", "text": "应答丢了，超时，应答又来：迟到", "beats": [[{"op": "reply", "id": "b", "fate": "lost"}, {"op": "timeout", "id": "b"}, {"op": "reply", "id": "b", "fate": "ok"}]]},
+  {"tick": "7", "text": "同一条线上两个调用摞着：一个丢了，一个到了", "beats": [[{"op": "rpc", "id": "c", "wire": "e", "fate": "lost"}, {"op": "rpc", "id": "g", "wire": "e", "fate": "ok"}]]},
+  {"tick": "8", "text": "发出去、超时、重试丢了、第一次的应答到了", "beats": [[{"op": "timeout", "id": "c"}, {"op": "rpc", "id": "c", "wire": "e", "fate": "ok"}, {"op": "timeout", "id": "c"}, {"op": "rpc", "id": "c", "wire": "e", "fate": "lost"}, {"op": "reply", "id": "c", "fate": "ok"}]]},
+  {"tick": "9", "text": "应答到了，连线同一拍藏起来", "beats": [[{"op": "reply", "id": "g", "fate": "ok"}, {"op": "wire", "id": "e", "show": false}]]},
+  {"tick": "10", "text": "线又回来：牌子照旧", "beats": [[{"op": "wire", "id": "e"}]]},
+  {"tick": "11", "text": "上下走的线：到了、应答、再来一份迟到", "beats": [[{"op": "rpc", "id": "h", "wire": "k", "fate": "dup"}, {"op": "reply", "id": "h", "fate": "ok"}, {"op": "reply", "id": "h", "fate": "ok"}]]}
+]
+}

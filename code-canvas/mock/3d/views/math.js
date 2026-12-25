@@ -172,6 +172,7 @@ VIEWS.tensor = {
   },
   // 落在格子的右上角，不压着数；几层隔得开，靠这个点反查得回来
   spot(V, at) { if (at === undefined) return [0, V.h, 0]; const G = V.G, i = [0, 0, ...at].slice(-3), p = G.at(G.n > 2 ? slot(G.L, i[0]) : 0, slot(G.R, i[1]), slot(G.C, i[2])); return [p[0] + G.cw * 0.32, p[1] + 0.16, p[2] - G.ch * 0.3]; },
+  box(V, at) { const G = V.G, i = [0, 0, ...at].slice(-3), p = G.at(G.n > 2 ? slot(G.L, i[0]) : 0, slot(G.R, i[1]), slot(G.C, i[2])); return { x: p[0], z: p[2], w: G.cw, d: G.ch, y: p[1] + 0.12, dot: [G.cw * 0.32, -G.ch * 0.3] }; }, // dot：从中心挪到落点那里，find 才分得清是哪一层
   find: (V, x, z) => nearest(V, (p) => Math.hypot(p[0] + V.G.cw * 0.32 - x, p[2] - V.G.ch * 0.3 - z)),
 };
 

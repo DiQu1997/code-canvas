@@ -1,0 +1,28 @@
+{
+"title": "一拍里几次借、几次还",
+"subtitle": "借两次再还一次；借了又还、画面上什么也没留下；借的 Item 同一拍消失，两处一起自动归还；独占还了换别人借；还完马上搬走；借的 Item 被广播掉",
+"intro": "",
+"entities": [
+  {"id": "q", "type": "queue", "title": "q", "x": 60, "y": 60, "w": 600, "h": 46},
+  {"id": "t1", "type": "thread", "title": "t1", "x": 0, "y": 300, "w": 200, "h": 135, "state": "run"},
+  {"id": "t2", "type": "thread", "title": "t2", "x": 260, "y": 300, "w": 200, "h": 135, "state": "run"},
+  {"id": "t3", "type": "thread", "title": "t3", "x": 520, "y": 300, "w": 200, "h": 135, "state": "run"},
+  {"id": "s", "type": "external", "title": "s", "x": 800, "y": 60, "w": 170, "h": 120}
+],
+"wires": [
+  {"id": "w", "a": ["q", "r"], "b": ["s", "l"], "kind": "data"}
+],
+"items": {"M": {"label": "M", "color": "c1"}, "N": {"label": "N", "color": "c2"}, "B": {"label": "B", "color": "c3"}, "A": {"label": "A", "color": "c4"}, "E": {"label": "E", "color": "c6"}},
+"setup": [{"op": "spawn", "item": "M", "at": ["q"]}, {"op": "spawn", "item": "N", "at": ["q"]}, {"op": "spawn", "item": "B", "at": ["q"]}],
+"steps": [
+  {"tick": "1", "text": "甲借、乙借、甲还：线来了两根，走了一根", "beats": [[{"op": "borrow", "item": "M", "who": "t1"}, {"op": "borrow", "item": "M", "who": "t2"}, {"op": "unborrow", "item": "M", "who": "t1"}]]},
+  {"tick": "2", "text": "丙借了又还：只在动画里看得见", "beats": [[{"op": "borrow", "item": "M", "who": "t3"}, {"op": "unborrow", "item": "M", "who": "t3"}]]},
+  {"tick": "3", "text": "B 借 M，也独占地借 N", "beats": [[{"op": "borrow", "item": "M", "who": "B"}, {"op": "borrow", "item": "N", "who": "B", "mut": true}]]},
+  {"tick": "4", "text": "B 没了：两处一起自动还掉", "beats": [[{"op": "gone", "item": "B"}]]},
+  {"tick": "5", "text": "独占借、还，换丙独占", "beats": [[{"op": "borrow", "item": "N", "who": "t1", "mut": true}, {"op": "unborrow", "item": "N", "who": "t1"}, {"op": "borrow", "item": "N", "who": "t3", "mut": true}]]},
+  {"tick": "6", "text": "A 刚来，借了 M，同一拍又没了", "beats": [[{"op": "spawn", "item": "A", "at": ["q"]}, {"op": "borrow", "item": "M", "who": "A"}, {"op": "gone", "item": "A"}]]},
+  {"tick": "7", "text": "乙还掉，M 马上搬走", "beats": [[{"op": "unborrow", "item": "M", "who": "t2"}, {"op": "move", "item": "M", "to": ["t2"]}]]},
+  {"tick": "8", "text": "E 借 M，然后 E 被广播出去：替它还掉", "beats": [[{"op": "spawn", "item": "E", "at": ["q"]}], [{"op": "borrow", "item": "M", "who": "E"}], [{"op": "fanout", "item": "E"}]]},
+  {"tick": "9", "text": "副本又借又被借：两个记号都在", "beats": [[{"op": "borrow", "item": "M", "who": "E@s"}, {"op": "borrow", "item": "E@s", "who": "t1", "mut": true}]]}
+]
+}

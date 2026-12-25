@@ -1,0 +1,32 @@
+{
+"title": "一拍里几次拷贝、几次广播",
+"subtitle": "拷了马上改副本；拷两份，再从副本拷一份；广播后副本同一拍就处理完；没人订阅（原来就在的、刚放下的、留着原件的）；同一个再广播一次",
+"intro": "",
+"entities": [
+  {"id": "q", "type": "queue", "title": "q", "x": 300, "y": 200, "w": 260, "h": 46},
+  {"id": "t", "type": "thread", "title": "t", "x": 0, "y": 60, "w": 200, "h": 135, "state": "run"},
+  {"id": "u", "type": "thread", "title": "u", "x": 0, "y": 330, "w": 200, "h": 135, "state": "run"},
+  {"id": "s1", "type": "external", "title": "s1", "x": 700, "y": 20, "w": 170, "h": 120},
+  {"id": "s2", "type": "external", "title": "s2", "x": 700, "y": 190, "w": 170, "h": 120},
+  {"id": "s3", "type": "external", "title": "s3", "x": 700, "y": 360, "w": 170, "h": 120}
+],
+"wires": [
+  {"id": "w1", "a": ["q", "r"], "b": ["s1", "l"], "kind": "data"},
+  {"id": "w2", "a": ["q", "r"], "b": ["s2", "l"], "kind": "data"},
+  {"id": "w3", "a": ["q", "r"], "b": ["s3", "l"], "kind": "data"},
+  {"id": "r", "a": ["t", "r"], "b": ["q", "l"], "kind": "queue"}
+],
+"items": {"M": {"label": "M", "color": "c1"}, "K": {"label": "K", "color": "c6"}, "L": {"label": "L", "color": "c2"}},
+"setup": [{"op": "spawn", "item": "M", "at": ["q"]}],
+"steps": [
+  {"tick": "1", "text": "拷一份，马上改副本的标签", "beats": [[{"op": "copy", "item": "M", "as": "C1", "to": ["t"], "via": "r", "rev": true}, {"op": "set", "item": "C1", "set": {"tag": "新"}}]]},
+  {"tick": "2", "text": "拷一份，再从副本拷一份，再把第一份搬走", "beats": [[{"op": "copy", "item": "M", "as": "C2", "to": ["u"]}, {"op": "copy", "item": "C2", "as": "C3", "to": ["u"]}, {"op": "move", "item": "C2", "to": ["t"]}]]},
+  {"tick": "3", "text": "拷了又没了", "beats": [[{"op": "copy", "item": "M", "as": "C4", "to": ["u"]}, {"op": "gone", "item": "C4"}]]},
+  {"tick": "4", "text": "广播，原件留着；两份同一拍就处理完", "beats": [[{"op": "fanout", "item": "M", "keep": true, "expect": ["s1", "s2", "s3"]}, {"op": "gone", "item": "M@s1"}, {"op": "gone", "item": "M@s2"}]]},
+  {"tick": "5", "text": "处理完，再广播一次：第三份是新的", "beats": [[{"op": "gone", "item": "M@s3"}, {"op": "fanout", "item": "M", "keep": true, "wires": ["w3", "w1"]}]]},
+  {"tick": "6", "text": "都退订了，再广播：留着原件，没人收到", "beats": [[{"op": "gone", "item": "M@s1"}, {"op": "gone", "item": "M@s3"}, {"op": "wire", "id": "w1", "show": false}, {"op": "wire", "id": "w2", "show": false}, {"op": "wire", "id": "w3", "show": false}, {"op": "fanout", "item": "M", "keep": true, "expect": []}]]},
+  {"tick": "7", "text": "不留原件：丢了", "beats": [[{"op": "fanout", "item": "M", "expect": []}]]},
+  {"tick": "8", "text": "刚放下就广播，也丢了", "beats": [[{"op": "spawn", "item": "K", "at": ["q"]}, {"op": "fanout", "item": "K", "expect": []}]]},
+  {"tick": "9", "text": "借着的还掉，立刻广播给两个人", "beats": [[{"op": "spawn", "item": "L", "at": ["q"]}, {"op": "borrow", "item": "L", "who": "t"}], [{"op": "wire", "id": "w1"}, {"op": "wire", "id": "w2"}, {"op": "unborrow", "item": "L", "who": "t"}, {"op": "fanout", "item": "L"}]]}
+]
+}

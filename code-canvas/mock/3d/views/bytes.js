@@ -452,6 +452,11 @@ VIEWS.record = {
     const top = V.lay.L.find((q) => q.path === at), q = top || V.inner[at.split('.')[0]].L.find((p) => p.path === at), z0 = top ? V.z0 : V.zy;
     return [q.x + q.w / 2, V.h + 0.36, edgeTo(z0, z0 + FIELD, toward)];
   },
+  box(V, at) { // 里层的字段收着时，就是装着它的那个外层字段
+    const out = at.split('.')[0], open = at !== out && keyed(V, 'zoom:' + out).some((g) => !g.userData.leaving), q = (open ? V.inner[out].L.find((p) => p.path === at) : V.lay.L.find((p) => p.path === out));
+    const drawn = keyed(open ? { dyn: keyed(V, 'zoom:' + out).find((g) => !g.userData.leaving).userData.box } : V, 'f:' + q.path).find((g) => g.userData.key === 'f:' + q.path && !g.userData.leaving);
+    return { x: q.x + q.w / 2, z: (open ? V.zy : V.z0) + FIELD / 2, w: q.w, d: FIELD + 0.2, y: V.h + (drawn.userData.parts.val ? 0.34 : 0.16) }; // 描在字段外面一点，不压着前沿那行大小
+  },
   find(V, x, z) {
     const zoom = keyed(V, 'zoom:').find((g) => !g.userData.leaving), L = zoom && z > (V.z1 + V.zy) / 2 ? V.inner[zoom.userData.key.slice(5)].L : V.lay.L, q = L.find((p) => x >= p.x && x <= p.x + p.w);
     return q ? q.path : null;

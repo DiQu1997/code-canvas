@@ -7,6 +7,7 @@
 //   spot(V, at, toward)      指针落在哪 [x, y, z]；at 是格子 / 行 / 节点，省略 = 整个实体
 //   find(V, x, z)            反过来：这个点上是哪个格子 / 行 / 节点
 //   seat(V, slot, i, sizes)  Item 坐在哪 [x, y, z]
+//   box(V, at)               一处占多大一块 { x, z 中心, w, d, y 描边画多高 }，没有这一处就是空的。只有能并排比的五种有：array / map / tree / record / tensor
 // V = { K, e, W, D, group, dyn, … }：e 是实体的定义，W × D 是占地；坐标都以占地中心为原点，1 个单位 = 2D 画布上的 40。
 // 会变的东西一律挂在 V.dyn 上、用 sync 增删：瞬间到位 = 清空重摆，所以动画放到一半被打断也不会留下残影。
 
@@ -105,11 +106,32 @@ export function passing(V, o, obj, ms, fn, delay = 0, ev) {
   V.dyn.add(obj);
   o.play(ms, (k) => { obj.visible = true; obj.userData.fade = 1; fn(obj, k); if (k === 1) drop(V.K, obj); }, delay, ev);
 }
-// 没有自己的动画的事件：{ '实体类型.事件名': 为什么 }。没有 ent 的：带 item 的算 future，只有 who 的算 thread。
+// 一拍里几次借、还、拷、广播（一个 Item 的几份和几个借的人）：第 op 个操作从第几毫秒开始演
+export function turns(o) {
+  const at = [];
+  let t = 0;
+  o.beat.forEach((q, op) => { at[op] = t; t += q.op === 'copy' || q.op === 'fanout' ? 600 : q.op === 'borrow' || o.events.some((v) => v.ev === 'unborrowed' && v.op === op) ? 500 : 0; });
+  const k = Math.min(1, 1500 / Math.max(1, ...at));
+  return (op) => at[op] * k;
+}
+// 一拍里几次跨机器的请求、应答、超时：一次走完再下一次。第 op 个操作 → { at 出发, hits 到达的时刻（丢了就没有）, trip 走一趟多久 }；放得太长就整个放快
+export function trips(o) {
+  const L = [], TRIP = 1050, SECOND = 420; // SECOND：重复的第二个晚多久出发
+  let t = 0;
+  o.beat.forEach((q, op) => {
+    if (q.op !== 'rpc' && q.op !== 'reply' && q.op !== 'timeout') return;
+    const hits = q.op === 'timeout' ? [t] : { ok: [t + TRIP], dup: [t + TRIP, t + TRIP + SECOND], lost: [] }[q.fate];
+    L[op] = { at: t, hits };
+    t = q.op === 'timeout' ? t + 450 : hits.length ? hits[hits.length - 1] + 350 : t + 900;
+  });
+  const k = Math.min(1, 2500 / Math.max(1, t));
+  return L.map((q) => ({ at: q.at * k, hits: q.hits.map((v) => v * k), trip: TRIP * k }));
+}
+// 没有自己的动画的事件：{ '实体类型.事件名': 为什么 }。没有 ent 的按它说的是什么分：item（fanned / unborrowed）、future、thread、call（跨机器的调用）、pair（并排比）。
 // 一种事件要么在这里，要么每次出现都有动画声明在演它（o.play 的第四个参数），走查逐条核对。该演而没演的不许写进来
 export const QUIET = {
-  'thread.blocked': '状态牌和小人只照这一拍之后的状态换，换的那一下是通用的替换；为什么停下来，由锁 / 铃 / 通道 / Future 那边同一拍的事件演',
-  'thread.woken': '同 blocked：状态牌和小人照状态换；被谁叫醒，由锁 / 铃 / 通道 / Future 那边同一拍的事件演',
+  'thread.blocked': '状态牌和小人只照这一拍之后的状态换，换的那一下是通用的替换；为什么停下来，由锁 / 铃 / 通道 / Future / 跨机器调用那边同一拍的事件演',
+  'thread.woken': '同 blocked：状态牌和小人照状态换；被谁叫醒，由锁 / 铃 / 通道 / Future / 跨机器调用那边同一拍的事件演',
   'graph.forgot': '没有新东西出现：节点上的序号牌、旧的结论照状态撤掉；让它们作废的那次改图（边、节点）是操作写明的，在同一拍里看得见',
 };
 // 一拍里几个 Item 先后动身：隔多久走一个
@@ -176,8 +198,9 @@ VIEWS.thread = {
   },
   show(V, x, o) {
     const { K } = V, c = { run: C.c6, blocked: C.c5, idle: C.faint }[x.state];
+    const done = o.events.find((q) => q.ev === 'completed' && o.events.some((v) => v.ev === 'woken' && v.who === V.e.id && v.by === q.id && v.op === q.op)); // 等的是应答：应答走到了才醒
     const s = x.state === 'run' ? '● running' : x.state === 'blocked' ? '‖ blocked' + (x.on ? ' on ' + x.on : '') : '○ ' + (x.on || 'idle');
-    sync(V, {
+    later(o, done ? trips(o)[done.op].hits[0] : 0, () => sync(V, {
       state: [x.state + s, () => { // 前沿的一块状态牌
         const g = new K.THREE.Group(), t = text(K, s, 0.34, { ink: '#ffffff', max: V.W + 1 });
         const w = t.userData.w + 0.35;
@@ -189,7 +212,7 @@ VIEWS.thread = {
         g.add(K.cyl(0.24, 0.5, c, { rTop: 0.13, edges: false }), K.at(K.solid(new K.THREE.SphereGeometry(0.19, 20, 14), c, { edges: false }), 0, 0.62, 0));
         return K.at(g, V.W / 2 - 0.42, V.h, -V.D / 2 + 0.5);
       }],
-    }, o);
+    }, o));
   },
   read: (V) => ({ state: keyed(V, 'state').flatMap(texts).join('|') }),
 };
@@ -373,6 +396,7 @@ VIEWS.array = {
     if (V.names && i < V.e.cols && toward < c.z) return [c.x + V.cw * 0.2, V.top, c.z - V.ch * 0.1];
     return [c.x, V.top, c.z + Math.sign(toward - c.z) * (V.ch / 2 - 0.04)];
   },
+  box(V, at) { const c = V.cell(cellAt(V.e, at)); return { x: c.x, z: c.z, w: V.cw, d: V.ch, y: V.top }; },
   find(V, x, z) {
     for (let i = 0; i < V.e.cols * V.e.rowsN; i++) { const c = V.cell(i); if (Math.abs(x - c.x) <= V.cw / 2 && Math.abs(z - c.z) <= V.ch / 2) return i; }
     return null;
@@ -439,6 +463,7 @@ VIEWS.map = {
     slab(V, V.h, '#fffdf8');
     headIn(V, V.h + 0.012, e.kind || 'map');
     const top = e.sub ? 68 : 50, rh = (e.h - top - 8) / e.rows.length;
+    V.rh = rh / U;
     V.rows = e.rows.map((r, i) => {
       const z = lz(V, top + (i + 0.5) * rh), t = text(K, r.label.trim(), 0.34, { max: V.W * 0.55 });
       const w = t.userData.w + 0.25;
@@ -449,6 +474,7 @@ VIEWS.map = {
     });
   },
   spot(V, at) { if (at === undefined) return [0, V.h, 0]; const r = V.rows.find((q) => q.id === at); return [Math.min(r.x + 0.3, V.W / 2 - 0.2), V.h + 0.3, r.z]; },
+  box(V, at) { return { x: 0, z: V.rows.find((q) => q.id === at).z, w: V.W - 0.3, d: V.rh - 0.1, y: V.h + 0.04 }; },
   find: (V, x, z) => pick(V.rows, z, (r) => r.z).id,
   seat(V, slot, i, sizes) {
     const r = V.rows.find((q) => q.id === slot), all = sizes.reduce((a, s) => a + s.w, 0), room = V.W / 2 - 0.15 - r.x;
@@ -581,6 +607,7 @@ VIEWS.tree = {
   },
   read: (V) => ({ nodes: Object.fromEntries(keyed(V, 'node:').map((g) => [g.userData.key.slice(5), [g.userData.parent, ...texts(g.userData.card)]])) }),
   spot(V, at) { if (at === undefined) return [0, V.h, 0]; const n = V.nodes[at]; return [n.x, V.h + 0.45, n.z]; },
+  box(V, at) { const n = V.nodes[at]; return n && { x: n.x, z: n.z, w: n.w, d: 0.94, y: V.h + 0.3 }; },
   find(V, x, z) { // 贴在节点右上角的 Item 也算在这个节点上
     const d = (n) => Math.hypot(Math.max(0, Math.abs(x - n.x) - n.w / 2), z - n.z);
     return Object.keys(V.nodes).reduce((a, b) => (a === null || d(V.nodes[b]) < d(V.nodes[a]) ? b : a), null);
@@ -654,6 +681,15 @@ export function itemSize(d) {
   return { w: Math.max(1.1, em(d.label) * 0.4 + 0.4), h: 0.42, d: 0.74 };
 }
 export function item(K, d) {
+  const g = body(K, d);
+  if (d.copyOf) { // 副本：前沿左下角一块“副本”。字不算在 Item 的名字里
+    const { w, d: depth } = g.userData.size, t = text(K, '副本', 0.32, { ink: '#495057' }), b = K.at(new K.THREE.Group(), -w / 2 + t.userData.w / 2, 0, depth / 2 + 0.17);
+    t.userData.text = undefined; b.userData.mark = '副本';
+    g.add(b.add(K.box(t.userData.w + 0.14, 0.16, 0.4, '#868e96', 0.12, { edges: false }), K.at(K.box(t.userData.w + 0.08, 0.02, 0.34, '#ffffff', 0.1, { edges: false }), 0, 0.16, 0), K.at(t, 0, 0.192, 0)));
+  }
+  return g;
+}
+function body(K, d) {
   if (ITEMS[d.kind]) { const made = ITEMS[d.kind].make(K, d); made.userData.size = made.userData.size || ITEMS[d.kind].size(d); return made; }
   const g = new K.THREE.Group(), s = itemSize(d), c = d.kind === 'gray' ? C.faint : col(d.color), ink = '#ffffff';
   g.userData = { size: s };
