@@ -280,6 +280,12 @@ body.withInfo .story{left:calc(50% - 180px);width:min(700px,calc(100% - 400px))}
 .scn .borrow{fill:none;stroke:var(--c4);stroke-width:1.8;pointer-events:none}.scn .borrow.mut{stroke:var(--c3);stroke-width:2.6}.scn .borrow.dim{opacity:.25}
 .scn .item .cpy text,.scn .item .bwn text{font-size:10.5px;font-weight:700}.scn .cpy rect{fill:var(--panel);stroke:var(--muted);stroke-width:1.1}.scn .cpy text{fill:var(--muted)}
 .scn .bwn rect{fill:var(--c4);stroke:var(--panel);stroke-width:1.2}.scn .bwn.mut rect{fill:var(--c3)}.scn .item .bwn text{fill:var(--panel)}
+.scn .sign{transition:opacity .4s}.scn .sign rect{fill:var(--panel);stroke:var(--muted);stroke-width:1.3}.scn .sign text{font-size:11.5px;fill:var(--ink)}.scn .sign .id{font-family:var(--mono);font-weight:700}.scn .sign.dim{opacity:.32}
+.scn .sign.wait rect{stroke:var(--warn);stroke-dasharray:5 3}.scn .sign.done rect{stroke:var(--c6)}.scn .sign.none text{fill:var(--muted)}.scn .sign.none rect{stroke-dasharray:3 3}
+.scn .sign.twice rect{stroke:var(--c5);stroke-width:2.4;fill:color-mix(in srgb,var(--c5) 24%,var(--panel))}.scn .sign.twice text{fill:var(--c5);font-weight:700}.scn .sign.known rect{stroke:var(--c4);fill:color-mix(in srgb,var(--c4) 18%,var(--panel))}
+.scn .pkt rect{stroke-width:2}.scn .pkt text{font-size:12px;font-family:var(--mono);font-weight:700}.scn .pkt path{fill:none;stroke:var(--c5);stroke-width:3.4;stroke-linecap:round}
+.scn .pair{pointer-events:none;transition:opacity .4s}.scn .pair.dim{opacity:.32}.scn .pair .df,.scn .pair .solo{fill:none;stroke:var(--c5);stroke-width:2.8}.scn .pair .solo{stroke-dasharray:6 4}.scn .pair .tie{fill:none;stroke:var(--c5);stroke-width:1.3;opacity:.75}
+.scn .pair .say{fill:var(--panel);stroke:var(--c5);stroke-width:1.8}.scn .pair text{font-size:12.5px;font-weight:700;fill:var(--c5)}.scn .pair.same .say{stroke:var(--c6)}.scn .pair.same text{fill:var(--c6)}
 .scn .thenc rect{fill:var(--panel);stroke:var(--c3);stroke-width:1.2;stroke-dasharray:3 2}.scn .item .thenc text,.scn .thenc text{font-size:10px;font-family:var(--mono);font-weight:600}.scn .thenc.lit rect{fill:var(--hot);stroke:var(--hot)}.scn .thenc.lit text{fill:var(--bg)}
 .scn .now rect{fill:var(--hot);opacity:.13}.scn .now path{stroke:var(--hot);stroke-width:2.4;fill:none}.scn .cidx.on{fill:var(--hot);font-weight:700}
 .scn .tlc{stroke:var(--line);stroke-width:1;stroke-dasharray:3 4}.scn .tll{font-size:12px;font-weight:600}
@@ -2121,6 +2127,8 @@ const cellAt=(e,at)=>Array.isArray(at)?at[0]*e.cols+at[1]:at;
 // tensor {shape:[n,..],vals:{'row,col':v} (only cells that have one),slices:{id:{dim,from,to,label,color}}}, dist {bars:[{id,label,v,cut}],prob: they are probabilities,pick:null|{id,u}}, buckets {drops:[{id,v,label,mark: the one it goes to or null,ok}]},
 // graph {nodes:[{id,label,note,tag,color}],edges:[{from,to,label}],layer:{id:n},order:null|[ids],visited:[{id,n}],marks:{id:{color,label}},found:null|{cycle:null|[ids]}},
 // loop {at: a station or null,round,skipped:[stations],stopped}, pipeline {mark: null|{stage,dir:'in'|'out'}, the marker without an item} (items = loc 'pipe/in.stage' and 'pipe/out.stage'),
+// calls (there once the first rpc is made): {id:{wire,attempt,caller:'wait'|'done'|'timeout',arrived: how often it got there,ran: how often it was carried out,owed: arrivals not answered yet,late: answers nobody waited for}}
+// compare (there while two things are held side by side): {a,b,what:'values'|'shape',same,diff:[{at,how}],onlyA:[at],onlyB:[at]}, at as in a REF
 // dispatch {last:null|{key,hash,branch},counts:{branch:n},next: whose turn it is} (items = loc 'disp/branch'), statemachine {cur,last:null|{from,to,on}}; a future is item.fut {s:'wait'|'ok'|'err',v,waiters:[who],then:[label]}
 function init(){const st={loc:{},item:{},ent:{},ptr:{},wires:{}};for(const e of S.entities){const x=st.ent[e.id]={state:e.state||'idle',on:e.on||'',vars:{...(e.vars||{})},cur:{},spans:{},segs:[]};
     for(const m of e.cursors||[])x.cur[m.id]=m.at;if(e.type==='array'){const n=e.cols*e.rowsN;x.cells=Array(n).fill(null);x.hash=Array(n).fill(false);x.vals=Array(n).fill(null)}
@@ -2137,6 +2145,22 @@ const fansOut=(st,o)=>{const at=homeOf(st,o.item);return WIRES.filter(w=>!w.ch&&
 const twin=(st,src,from,id,to)=>{const own=(S.items||{})[id],{borrows,...q}=src;ITEMD[id]={...ITEMD[from],...own,copyOf:from};st.item[id]={...q,...own,copyOf:from};locOf(st,...to).push(id)};
 const giveBack=(st,item,who,auto,tell)=>{const x=st.item[item];x.borrows=x.borrows.filter(q=>q.who!==who);tell('unborrowed',{item,who,left:x.borrows.length,auto})};
 const vanish=(st,id,tell)=>{unplace(st,id);delete st.item[id];for(const i in st.item)if(st.item[i].borrows?.some(q=>q.who===id))giveBack(st,i,id,true,tell)};   // whatever it had borrowed is given back
+// two things side by side: build_zoom.py (class Pairs) plays the same rules
+const faceOf=(st,id)=>{const root=i=>ITEMD[i]?.label??(ITEMD[i]?.copyOf?root(ITEMD[i].copyOf):i),q=st.item[id];return [root(id),String(q.tag??''),q.done||0,q.total||1,q.fut?[q.fut.s,String(q.fut.v??'')]:null]};   // what an item says: an item is only ever in one place, so two rows never hold the very same one
+// what a comparison looks at: every place in the thing (at, as in a REF) and what is there; in a tree also what the node hangs from. null: a cell without a number
+function placesOf(st,id){const e=ENT[id],x=st.ent[id];switch(e.type){
+  case 'array':return x.vals.map((q,i)=>[i,q?String(q.v):'']);
+  case 'record':return e.fields.flatMap(f=>[f.id,...(f.fields||[]).map(g=>f.id+'.'+g.id)]).map(k=>[k,String(x.vals[k]??'')]);
+  case 'tensor':return Array.from({length:cellsOf(x.shape)},(_,n)=>{const at=x.shape.map(()=>0);for(let i=at.length-1;i>=0;i--){at[i]=n%x.shape[i];n=(n-at[i])/x.shape[i]}return [at,x.vals[at]??null]});
+  case 'tree':return x.nodes.map(n=>[n.id,String(n.label??n.id),n.parent??null]);
+  case 'map':return e.rows.map(r=>[r.id,JSON.stringify((st.loc[id+'/'+r.id]||[]).map(i=>faceOf(st,i)))])}}
+const HOW={tree:'label',map:'items'};
+function differ(st,a,b){const t=ENT[a].type,A=placesOf(st,a),B=placesOf(st,b),out={a,b,what:'values',same:true,diff:[],onlyA:[],onlyB:[]},bare=L=>!L.some(q=>q[1]!==null);
+  if(t==='tensor'){const eq=String(st.ent[a].shape)===String(st.ent[b].shape);if(!eq||bare(A)||bare(B))return {...out,what:'shape',same:eq}}   // two shapes, or nothing but a shape on one side: no cells to compare
+  const off=(v,w)=>typeof v==='number'&&typeof w==='number'?Math.abs(v-w)>NEAR:v!==w,find=(L,at)=>L.find(q=>String(q[0])===String(at));
+  for(const [at,v,p] of A){const q=find(B,at);if(!q){out.onlyA.push(at);continue}const other=off(v,q[1]),moved=p!==q[2];if(other||moved)out.diff.push({at,how:other&&moved?'both':moved?'parent':HOW[t]||'value'})}
+  out.onlyB=B.filter(q=>!find(A,q[0])).map(q=>q[0]);out.same=!(out.diff.length+out.onlyA.length+out.onlyB.length);return out}
+const lookOf=(st,id)=>JSON.stringify([st.ent[id].shape,placesOf(st,id)]);
 const nameOf=id=>ENT[id]?ENT[id].title:(ITEMD[id]||{}).label||id;
 const quiet=()=>{};
 const block=(st,who,on,tell)=>{const t=st.ent[who];if(ENT[who]?.type!=='thread')return;if(t.state!=='blocked'||t.on!==nameOf(on))tell('blocked',{who,on});Object.assign(t,{state:'blocked',on:nameOf(on)})};
@@ -2148,7 +2172,7 @@ function verdictOf(e,x){if(e.votes){const yes=x.votes.filter(v=>v.yes).length;re
 const lockOpen=(e,x,mode)=>e.kind!=='rw'?x.held.length<(e.permits||1):mode==='w'?!x.held.length:!x.held.some(q=>q.mode==='w');
 // tell(name, fields): what the rules made of an operation and the operation itself does not say; say: the same, about the entity it works on.
 // First what the tool did, then the threads that stop or go on because of it. The list of events is in scene-core.md
-function apply(st,o,tell=quiet){const x=o.ent&&st.ent[o.ent],say=(name,f)=>tell(name,{ent:o.ent,...f}),T=TOOLS[ENT[o.ent]?.type],use=()=>T.apply(x,o,ENT[o.ent],st,say);
+function apply(st,o,tell=quiet){const x=o.ent&&st.ent[o.ent],say=(name,f)=>tell(name,{ent:o.ent,...f}),T=TOOLS[ENT[o.ent]?.type],use=()=>T.apply(x,o,ENT[o.ent],st,say),was=st.compare&&[st.compare.a,st.compare.b].map(i=>lookOf(st,i));
   switch(o.op){
     case 'spawn':st.item[o.item]={...(ITEMD[o.item]||{}),...(st.item[o.item]||{})};if(st.item[o.item].kind==='future')st.item[o.item].fut??={s:'wait',v:'',waiters:[],then:[]};unplace(st,o.item);(st.loc[key(o.at)]=st.loc[key(o.at)]||[]).push(o.item);break;
     case 'move':unplace(st,o.item);{const a=st.loc[key(o.to)]=st.loc[key(o.to)]||[];o.front?a.unshift(o.item):a.push(o.item)}break;
@@ -2158,6 +2182,15 @@ function apply(st,o,tell=quiet){const x=o.ent&&st.ent[o.ent],say=(name,f)=>tell(
       if(!o.keep)vanish(st,o.item,tell);copies.forEach((id,i)=>twin(st,src,o.item,id,[to[i]]))}break;
     case 'borrow':(st.item[o.item].borrows??=[]).push({who:o.who,mut:!!o.mut});break;
     case 'unborrow':giveBack(st,o.item,o.who,false,tell);break;
+    // a call to another machine: build_zoom.py (class Calls) plays the same rules. Every request that gets there is carried out, unless the wire says the other side knows the ones it has seen (dedup)
+    case 'rpc':{const w=WIRES.find(w=>w.id===o.wire),c=(st.calls??={})[o.id]??={wire:o.wire,attempt:0,caller:'',arrived:0,ran:0,owed:0,late:0};c.attempt++;c.caller='wait';
+      for(let n={ok:1,dup:2,lost:0}[o.fate];n>0;n--){c.arrived++;c.owed++;if(w.dedup&&c.ran)tell('deduped',{id:o.id,wire:o.wire});else tell('ran',{id:o.id,wire:o.wire,n:++c.ran})}
+      block(st,w.a[0],o.id,tell)}break;
+    case 'reply':{const c=st.calls[o.id];c.owed--;if(o.fate==='lost')break;if(c.caller!=='wait'){c.late++;tell('late',{id:o.id});break}   // matched by id: whichever attempt it answers
+      c.caller='done';tell('completed',{id:o.id,attempt:c.attempt});wake(st,WIRES.find(w=>w.id===c.wire).a[0],o.id,tell)}break;
+    case 'timeout':{const c=st.calls[o.id];c.caller='timeout';wake(st,WIRES.find(w=>w.id===c.wire).a[0],o.id,tell)}break;
+    case 'compare':st.compare=differ(st,o.a,o.b);tell('compared',st.compare);break;
+    case 'uncompare':delete st.compare;break;
     case 'set':Object.assign(st.item[o.item],o.set);break;
     case 'state':x.state=o.s;x.on=o.on||'';break;
     case 'var':x.vars[o.k]=o.v;break;
@@ -2221,7 +2254,8 @@ function apply(st,o,tell=quiet){const x=o.ent&&st.ent[o.ent],say=(name,f)=>tell(
     case 'unpin':x.pins=x.pins.filter(q=>q.id!==o.id||q.who!==o.who);say('unpinned',{id:o.id,who:o.who,left:x.pins.filter(q=>q.id===o.id).length});break;
     case 'drop':x.vs=x.vs.filter(v=>v.id!==o.id);break;
     case 'cas':x.cas={ok:x.n===o.expect,expect:o.expect,was:x.n};if(x.cas.ok)x.n=o.set;say('cas',{ok:x.cas.ok,was:x.cas.was});break;
-  }}
+  }
+  if(was&&st.compare&&o.op!=='compare'){const {a,b}=st.compare,by=[a,b].find((i,n)=>lookOf(st,i)!==was[n]);if(by){delete st.compare;tell('stale',{a,b,by})}}}   // what was compared is no longer what is there
 
 const NEAR=1e-9;                                           // sums of probabilities this close count as equal: exp() may differ in the last digit from machine to machine
 const tFlat=(v,at=[])=>Array.isArray(v)?Object.assign({},...v.map((q,i)=>tFlat(q,[...at,i]))):{[at]:v},cellsOf=s=>s.reduce((a,b)=>a*b,1);
@@ -2350,7 +2384,7 @@ const TOOLS={
 function trace(){const st=init(),states=[],events=[],copy=v=>JSON.parse(JSON.stringify(v));
   for(const ops of [S.setup||[],...S.steps.map(s=>(s.beats||[]).flat())]){const out=[];ops.forEach((o,op)=>apply(st,o,(ev,f)=>out.push({ev,op,...f})));states.push(copy(st));events.push(copy(out))}return {states,events}}
 const replay=()=>trace().states;
-return {ENT,ITEMD,WIRES,nameOf,cellAt,ruleOf,apply,trace,replay};
+return {ENT,ITEMD,WIRES,nameOf,cellAt,ruleOf,placesOf,apply,trace,replay};
 }
 /*SCENE_CORE_END*/
 
@@ -2467,9 +2501,11 @@ function setMarks(T,k,animate){if(k.copyOf&&!T.cp)setPill(T.cp=pill(T,'cpy'),T,'
 function put(T){T.g.setAttribute('transform',`translate(${T.x},${T.y}) scale(${T.sc})`);T.g.setAttribute('opacity',T.o)}
 function setPg(T,done,total){T.done=done;T.total=total;T.pgT.textContent=`${Math.round(done)} / ${Math.round(total)}`;T.pgB.setAttribute('width',Math.max(0,(T.s.w-18)*clamp(done/Math.max(1,total),0,1)))}
 function targets(st){const out={};for(const k in st.loc){const [eid,slot]=k.split('/');st.loc[k].forEach((id,i)=>{out[id]=slotPos([eid,slot],i,st.loc[k],id,st)})}return out}
+const stateClass=(e,x)=>e.g.setAttribute('class','ent st-'+x.state+(e.g.classList.contains('dim')?' dim':''));
+function badge(e,x){const t=x.state==='run'?'● running':x.state==='blocked'?'‖ blocked'+(x.on?' on '+x.on:''):('○ '+(x.on||'idle'));e.chipT.textContent=t;const wd=tw(t)*11+18;e.chipR.setAttribute('x',e.w/2-wd/2);e.chipR.setAttribute('width',wd)}
 function renderEnt(st,animate,jobs=[]){for(const e of S.entities){const x=st.ent[e.id];if(e.type==='group')continue;
-    e.g.setAttribute('class','ent st-'+x.state+(e.g.classList.contains('dim')?' dim':''));
-    if(e.chipT){const t=x.state==='run'?'● running':x.state==='blocked'?'‖ blocked'+(x.on?' on '+x.on:''):('○ '+(x.on||'idle'));e.chipT.textContent=t;const wd=tw(t)*11+18;e.chipR.setAttribute('x',e.w/2-wd/2);e.chipR.setAttribute('width',wd)}
+    stateClass(e,x);
+    if(e.chipT)badge(e,x);
     if(e.type==='queue'||e.type==='stack'){const n=(st.loc[e.id+'/hand']||[]).length;e.cntT.textContent=e.cap?`${n+(x.vars._base||0)} / ${e.cap}`:(e.count===false?'':`${n}`);if(e.fill)e.fill.setAttribute('width',Math.max(n?4:0,(e.w-20)*clamp((n+(x.vars._base||0))/(e.capShow||e.cap),0,1)))}
     // vars
     const ks=Object.keys(x.vars).filter(k=>!k.startsWith('_'));ks.forEach((k,i)=>{let v=e.varEl[k];if(!v){const vg=E('g',{class:'var'},e.varG);v=e.varEl[k]={g:vg,k:E('text',{class:'k'},vg,k),v:E('text',{class:'v'},vg,''),val:null}}
@@ -2550,7 +2586,7 @@ const anims=new Set();
 function tween(ms,f,done){if(RM||!ms){f(1);done&&done();return Promise.resolve()}return new Promise(res=>{const t0=performance.now();const a={stop:false};anims.add(a);const step=now=>{if(a.stop){anims.delete(a);return res()}const t=clamp((now-t0)/ms,0,1);f(t);if(t<1)requestAnimationFrame(step);else{anims.delete(a);done&&done();res()}};requestAnimationFrame(step)})}
 function snap(st){for(const a of anims)a.stop=true;anims.clear();LFX.innerHTML='';for(const w of WIRES){w.el.classList.remove('hot');w.el.style.strokeDasharray=w.el.style.strokeDashoffset=''}const tg=targets(st);LT.innerHTML='';for(const id in ITEM)delete ITEM[id];   // also clears an item whose exit was cut short
   for(const id in tg){const T=itemEl(id);Object.assign(T,{x:tg[id].x,y:tg[id].y,o:tg[id].o,sc:1});put(T);const k=st.item[id]||{};if(T.pgT)setPg(T,k.done||0,k.total||1);T.tagT.textContent=k.tag||'';if(k.fut)setFut(T,k.fut,false);setMarks(T,k,false)}
-  renderEnt(st,false);renderAwaits(st,false)}
+  renderEnt(st,false);renderAwaits(st,false);renderCalls(st,false);renderPair(st,false)}
 // animate from the rendered picture to state `st`, using the beat's ops as hints (which wire a token rides, pulses…)
 // evs: what the rules decided on the way (the events of apply): who got a copy, and along which wire
 async function animateTo(st,ops,ms,evs){const my=token,tg=targets(st);const jobs=[];const via={},born={},was={};for(const o of ops)if(o.op==='move'&&o.via)via[o.item]=o;
@@ -2575,6 +2611,8 @@ async function animateTo(st,ops,ms,evs){const my=token,tg=targets(st);const jobs
     if(o.op==='pulse'){const w=WIRE[o.wire];w.el.classList.add('hot');const dot=E('circle',{r:6,fill:w.color},LFX);const go=(a,b)=>tween(ms*.8,t=>{const q=wpt(w,lerp(a,b,ease(t)));dot.setAttribute('cx',q[0]);dot.setAttribute('cy',q[1])});
       jobs.push((async()=>{await go(o.rev?1:0,o.rev?0:1);if(o.back)await go(o.rev?0:1,o.rev?1:0);dot.remove();w.el.classList.remove('hot')})())}
     if(o.op==='lookup')jobs.push(lookup(o,st,ms));
+    if(o.op==='rpc'||o.op==='reply')jobs.push(...packets(o,st,ms,evs));
+    if(o.op==='compare'&&st.compare?.same)for(const id of [o.a,o.b])ring(0,0,0,'c6',refBox([id],st));
     if(o.op==='ring')jobs.push(shake(ENT[o.ent]));
     if(o.op==='wait'&&!st.ent[o.ent].waitq.some(q=>q.who===o.who)){const e=ENT[o.ent];ring(0,0,0,'c4',e)}   // walks straight through
     if((o.op==='await'||o.op==='then')&&st.item[o.item].fut.s!=='wait'){const T=ITEM[o.item];ring(T.x,T.y,T.s.w/2+4);if(o.op==='then')litThen(T,o.label,0)}
@@ -2589,7 +2627,10 @@ async function animateTo(st,ops,ms,evs){const my=token,tg=targets(st);const jobs
     if(o.op==='flash'){const e=ENT[o.ent];ring(e.x+e.w/2,e.y+e.h/2,Math.max(e.w,e.h)/2+8,o.color,e)}
     if(o.op==='wire'&&o.show!==false){const w=WIRE[o.id];w.el.style.strokeDasharray=w.L;w.el.style.strokeDashoffset=w.L;w.el.classList.remove('hid');if(w.lab)w.lab.classList.remove('hid');jobs.push(tween(ms,t=>{w.el.style.strokeDashoffset=w.L*(1-ease(t))},()=>{w.el.style.strokeDasharray='';w.el.style.strokeDashoffset=''}))}
     if(o.op==='run'){const e=ENT[o.ent];const sw=E('rect',{x:e.x,y:e.y,width:18,height:e.h,fill:'var(--ink)',opacity:.22,rx:4},LFX);jobs.push(tween(ms*1.2,t=>sw.setAttribute('x',e.x+(e.w-18)*ease(t)),()=>sw.remove()))}}
-  renderEnt(st,true,jobs);renderAwaits(st,true,jobs);jobs.push(tween(ms*1.25,drawAwaits));await Promise.all(jobs);if(my===token)drawAwaits()}
+  // whoever waits for an answer goes on when it is there, not when it sets out
+  const held=ops.filter(o=>o.op==='reply'&&evs.some(e=>e.ev==='completed'&&e.id===o.id)).map(o=>[ENT[WIRE[st.calls[o.id].wire].a[0]],o.id]).filter(([e])=>e.chipT);
+  renderEnt(held.length?{...st,ent:{...st.ent,...Object.fromEntries(held.map(([e,id])=>[e.id,{...st.ent[e.id],state:'blocked',on:id}]))}}:st,true,jobs);for(const [e] of held)jobs.push(tween(ms*TRIP,()=>{}).then(()=>{if(my===token){stateClass(e,st.ent[e.id]);badge(e,st.ent[e.id])}}));
+  renderAwaits(st,true,jobs);renderCalls(st,true,jobs,ops,ms);renderPair(st,true,jobs);jobs.push(tween(ms*1.25,drawAwaits));await Promise.all(jobs);if(my===token)drawAwaits()}
 function nobodyNote({x,y}){const s='没人订阅',w=tw(s)*11.5+18,g=E('g',{class:'casn',transform:`translate(${x},${y+30})`},LFX);E('rect',{x:-w/2,y:-11,width:w,height:22,rx:7},g);E('text',{y:4,'text-anchor':'middle'},g,s);tween(2600,t=>g.setAttribute('opacity',t<.8?1:5-5*t),()=>g.remove())}
 function ring(x,y,r,c,e){const el=e?E('rect',{x:e.x-6,y:e.y-6,width:e.w+12,height:e.h+12,rx:16,class:'ring',stroke:c?col(c):null},LFX):E('circle',{cx:x,cy:y,r,class:'ring',style:c?`stroke:${col(c)}`:null},LFX);tween(900,t=>{el.setAttribute('opacity',1-t);if(!e)el.setAttribute('r',r+14*t)},()=>el.remove())}
 
@@ -3179,6 +3220,55 @@ function renderAwaits(st,animate,jobs){if(!animate){LA.innerHTML='';for(const k 
   for(const k in want){const {ends,cls}=want[k];if(!AW[k]){const el=E('path',{opacity:1,'data-id':k},LA);AW[k]={el};if(animate)jobs.push(tween(500,t=>el.setAttribute('opacity',t)))}
     AW[k].ends=ends;if(cls!=='await')AW[k].el.setAttribute('marker-end',dotEnd(cls));AW[k].el.setAttribute('class',cls+(f&&!ends.every(id=>f.includes(home(id)))?' dim':''))}
   drawAwaits()}
+
+/* ---------------- a call to another machine: a request runs along its wire, an answer runs back, and at each end a sign says how the call stands ---------------- */
+const TRIP=1.25,SECOND=.45;                               // how long one takes (in beats); how far behind the second of two sets out
+const SIGNH=21,SG={};
+const inFocus=ids=>{const f=si<0?null:STEPS[si].focus;return !f||ids.every(id=>f.includes(id))};
+function signText(c,w){const late=c.late?` · 迟到 ×${c.late}`:'';   // the same words as in build_zoom.py (Calls.signs), which sees whether there is room
+  return {a:c.caller==='wait'?[`等应答 · 第 ${c.attempt} 次`,'wait']:c.caller==='done'?['✓ 拿到了'+late,'done']:['超时'+late,'quit'],
+    b:w.dedup&&c.arrived>c.ran?['重复 · 没再执行','known']:c.ran?[`执行 ×${c.ran}`,c.ran>1?'twice':'once']:['没收到','none']}}
+// beside the end of the wire, on the side the wire does not bend to; the next call goes one further out
+function signAt(w,k,i,wd){const q=w[k],s=q[1],P=ENT[q[0]].pad,[x,y]=anchor(q).p,[ox,oy]=anchor(w[k==='a'?'b':'a']).p;
+  if(s==='l'||s==='r')return [s==='r'?x+P.r+8:x-P.l-8-wd,oy>y+30?y-10-PLH-i*SIGNH:y+10+i*SIGNH];
+  return [ox>x+30?x-12-wd:x+12,s==='b'?y+P.b+12+i*SIGNH:y-P.t-12-PLH-i*SIGNH]}
+function renderCalls(st,animate,jobs,ops=[],ms=0){const my=token,n={},want=new Set();if(!animate)for(const k in SG){SG[k].g.remove();delete SG[k]}
+  for(const id in st.calls||{}){const c=st.calls[id],w=WIRE[c.wire];if(!st.wires[w.id])continue;const i=n[w.id]=(n[w.id]??-1)+1,T=signText(c,w),o=ops.filter(o=>o.id===id&&(o.op==='rpc'||o.op==='reply')).pop();
+    for(const k of 'ab'){const key=id+'@'+k,[s,cls]=T[k];want.add(key);
+      const paint=()=>{const old=SG[key],g=old?.g||E('g',{'data-call':id,'data-end':k},LWL),wd=(tw(id)+tw(s))*11+20;SG[key]={g,s};g.innerHTML='';const [x,y]=signAt(w,k,i,wd);
+        g.setAttribute('class','sign '+cls+(inFocus([w.a[0],w.b[0]])?'':' dim'));g.setAttribute('transform',`translate(${x},${y})`);E('rect',{width:wd,height:PLH,rx:5},g);E('text',{x:7,y:13.5,class:'id'},g,id);E('text',{x:tw(id)*11+12,y:13.5},g,s);
+        if(animate&&old?.s!==s)glow({x,y,w:wd,h:PLH},cls==='twice'?'c5':null)};
+      // the end a message is on its way to learns of it when it gets there
+      const lag=animate&&o&&o.fate!=='lost'&&(o.op==='rpc'?k==='b':k==='a')?ms*(TRIP+(o.fate==='dup'?SECOND:0)):0;
+      if(lag)jobs.push(tween(lag,()=>{}).then(()=>my===token&&paint()));else paint()}}
+  for(const k in SG)if(!want.has(k)){SG[k].g.remove();delete SG[k]}}
+// what runs along the wire: the request is full, the answer is hollow and runs back. fate lost: it gets half way; dup: two of them
+function packets(o,st,ms,evs){const back=o.op==='reply',w=WIRE[st.calls[o.id].wire],lost=o.fate==='lost',late=evs.some(e=>e.ev==='late'&&e.id===o.id),s=back?'↩ '+o.id:o.id,wd=tw(s)*12+18;w.el.classList.add('hot');
+  return (o.fate==='dup'?[0,SECOND]:[0]).map(async wait=>{const my=token,g=E('g',{class:'pkt',opacity:0},LFX);E('rect',{x:-wd/2,y:-11,width:wd,height:22,rx:back?11:5,style:`fill:${back?'var(--panel)':w.color};stroke:${w.color}`},g);E('text',{y:4.5,'text-anchor':'middle',style:`fill:${back?w.color:'var(--panel)'}`},g,s);
+    const at=([x,y],o=1)=>{g.setAttribute('transform',`translate(${x},${y})`);g.setAttribute('opacity',o)},to=lost?.5:1,on=t=>wpt(w,back?1-t:t);
+    await tween(ms*wait,()=>{});if(my!==token)return;
+    await tween(ms*TRIP*(lost?.7:1),t=>at(on(to*ease(t))));if(my!==token)return;
+    if(!wait)w.el.classList.remove('hot');const p=on(to);
+    if(lost){const [x,y]=on(to+.01),n=Math.hypot(x-p[0],y-p[1])||1;E('path',{d:'M-8 -8L8 8M8 -8L-8 8',transform:`translate(${(x-p[0])/n*(wd/2+15)},${(y-p[1])/n*26})`},g);await tween(1100,t=>at([p[0],p[1]+16*t],t<.4?1:(1-t)/.6))}   // the cross stands just ahead of it
+    else if(late){const [dx,dy]={l:[-1,0],r:[1,0],t:[0,-1],b:[0,1]}[w.a[1]];sayAt(p[0]+dx*66,p[1]+dy*30-30,'迟到，没人在等','c1',2600);await tween(900,t=>at([p[0]+dx*54*ease(t),p[1]+dy*54*ease(t)-34*Math.sin(Math.PI*t)],1-t))}   // nobody takes it: it bounces off
+    g.remove()})}
+
+/* ---------------- two things held side by side: where they differ is outlined, and a sign between them says how much ---------------- */
+const TIES=4;let PAIR=null;                                // how many of the differences are joined by a line; the picture that stands
+function renderPair(st,animate,jobs){const q=st.compare,was=PAIR,sig=JSON.stringify(q);PAIR=null;
+  if(!animate)for(const g of LWL.querySelectorAll('.pair'))g.remove();else if(was&&q)was.g.remove();if(was&&!q&&animate)jobs.push(tween(400,t=>was.g.setAttribute('opacity',1-t),()=>was.g.remove()));if(!q)return;
+  const g=E('g',{class:'pair'+(q.same?' same':'')+(inFocus([q.a,q.b])?'':' dim')},LWL),seen=new Set();PAIR={g,sig};
+  const shown=(id,at)=>ENT[id].type==='record'&&at.includes('.')&&st.ent[id].open!==at.split('.')[0]?at.split('.')[0]:at;   // what is folded away shows on the field it is in
+  const mark=(id,at,cls)=>{const b=refBox([id,shown(id,at)],st),k=[b.x,b.y]+cls;if(!seen.has(k))E('rect',{x:b.x-1,y:b.y-1,width:b.w+2,height:b.h+2,rx:ENT[id].type==='tree'?10:4,class:cls,'data-at':id+'/'+at},g);seen.add(k)};
+  // a line passes behind whatever else stands in the two: only what is between the places of either one shows
+  if(q.diff.length){const m=E('mask',{id:'behind',maskUnits:'userSpaceOnUse',x:-9999,y:-9999,width:19998,height:19998},g),hide=new Set();E('rect',{x:-9999,y:-9999,width:19998,height:19998,fill:'#fff'},m);
+    for(const id of [q.a,q.b])for(const [at] of core.placesOf(st,id)){const b=refBox([id,shown(id,at)],st),k=[b.x,b.y]+'';if(!hide.has(k))E('rect',{x:b.x,y:b.y,width:b.w,height:b.h,fill:'#000'},m);hide.add(k)}}
+  q.diff.slice(0,TIES).forEach(({at})=>{const L=ptrGeom({from:[q.a,shown(q.a,at)],to:[q.b,shown(q.b,at)]},st);E('path',{d:`M${L[0]} ${L[1]}C${L.slice(2,8)}`,class:'tie',mask:'url(#behind)'},g)});
+  for(const {at} of q.diff){mark(q.a,at,'df');mark(q.b,at,'df')}for(const at of q.onlyA)mark(q.a,at,'solo');for(const at of q.onlyB)mark(q.b,at,'solo');
+  const A=refBox([q.a],st),B=refBox([q.b],st),between=(k,n)=>(Math.max(A[k],B[k])+Math.min(A[k]+A[n],B[k]+B[n]))/2;   // in the gap, or where they face each other: the same sum
+  const s=q.what==='shape'?q.same?'形状相同':'形状不同':q.same?'相同':`${q.diff.length+q.onlyA.length+q.onlyB.length} 处不同`,wd=tw(s)*12.5+20,x=between('x','w'),y=between('y','h');
+  E('rect',{x:x-wd/2,y:y-13,width:wd,height:26,rx:8,class:'say'},g);E('text',{x,y:y+4.5,'text-anchor':'middle'},g,s);
+  if(animate&&was?.sig!==sig)jobs.push(tween(500,t=>g.setAttribute('opacity',t),()=>g.removeAttribute('opacity')))}
 
 /* ---------------- steps ---------------- */
 const STEPS=S.steps,SNAP=core.replay();

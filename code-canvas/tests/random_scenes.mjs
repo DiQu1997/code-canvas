@@ -253,6 +253,59 @@ def lending(r):
     return shared(r, lambda r, known, ends, copies, W: [O("borrow", item=r.choice(["a", "b", known()]), who=who(known), **({"mut": True} if r.random() < .3 else {})) for _ in range(9)] + [O("unborrow", item=r.choice(["a", "b", known()]), who=who(known)) for _ in range(9)]
                   + [O("fanout", item="c"), O("gone", item="c"), O("move", item="c", to=[r.choice(FANS)])] * 4 + [O("fanout", item=r.choice("abc"), keep=True), O("copy", item=r.choice("abc"), to=["ext"], **{"as": "c1x"}), O("acquire", "l", who=r.choice(["w1", "a"]))])
 
+# calls to another machine: from threads and from an external (which can have several under way), to a thread that calls on itself, along a wire that comes and goes
+def calling(dedup):
+    def make(r):
+        W = [{"id": k, "a": [a, "r"], "b": [b, "l"], "kind": "ipc", **({"dedup": True} if dedup else {})} for k, a, b in (("k1", "w1", "srv"), ("k2", "ext", "srv"), ("k3", "srv", "db"), ("k4", "ext", "db"))]
+        E = [box("srv", "thread"), box("db", "external"), box("l", "lock")] + PEOPLE
+        own = {"c1": "k1", "c2": "k1", "c3": "k2", "c4": "k2", "c5": "k3", "c6": "k4", "c7": "k2", "c8": "k2"}
+        def op(r):
+            i = r.choice(list(own))
+            S = (op.scene and replay(op.scene)[0]["calls"]) or {}
+            owing, waiting, quit = [k for k in S if S[k]["owed"]] or [i], [k for k in S if S[k]["caller"] == "wait"] or [i], [k for k in S if S[k]["caller"] == "timeout"] or [i]
+            send = lambda i: O("rpc", id=i, wire=own[i], fate=r.choice(["ok", "ok", "dup", "lost"]))
+            return r.choice([send(i)] * 6 + [send(r.choice(quit))] * 5 + [O("reply", id=r.choice(owing), fate=r.choice(["ok", "ok", "lost"]))] * 9 + [O("timeout", id=r.choice(waiting))] * 7
+                            + [O("wire", id=r.choice(["k1", "k2"]), show=r.random() < .7), O("acquire", "l", who=r.choice(["w1", "srv", "ext"])), O("release", "l", who=r.choice(["w1", "srv", "ext"])), O("state", "w1", s="idle", on="x")])
+        op.scene = None
+        return E, {}, [], op, W
+    return make
+# two things side by side, and everything that changes them
+SUBS = [{"id": "p", "label": "p", "size": 3}, {"id": "q", "label": "q", "size": 5}]
+def comparing(typ):
+    def make(r):
+        few = lambda: r.choice([1, 1, 1, 2])
+        ITM, setup, own = {}, [], {}
+        if typ == "array":
+            E = [box(i, "array", cols=2, rowsN=2) for i in "XY"]
+            own = lambda r, e: r.choice([O("put", e, at=r.randint(0, 3), v=r.choice([1, 1, "1", 1.0, 2, "x"])), O("put", e, at=[r.randint(0, 1), r.randint(0, 1)], v="x"), O("clear", e, at=r.randint(0, 3)), O("batch", e, segs=[["a", r.randint(0, 3)]])])
+        if typ == "record":
+            a, b, c, d = ({"id": i, "label": i, "size": 8} for i in "abcd")
+            E = [box("X", "record", fields=[a, dict(b, fields=SUBS), c]), box("Y", "record", fields=r.choice([[a, dict(b, fields=SUBS), c], [dict(b, fields=SUBS), a, c], [a, b, d]]))]
+            own = lambda r, e: r.choice([O("write", e, field=r.choice(["a", "b", "b.p", "b.q", "c", "d"]), v=r.choice(["", 1, 1, "1", 2]))] * 5 + [O("zoom", e, field="b"), O("zoom", e, off=True)])
+        if typ == "tensor":
+            vals = lambda: [[few() for _ in range(3)] for _ in range(2)]
+            E = [box(i, "tensor", shape=[2, 3], **({"values": vals()} if r.random() < .6 else {})) for i in "XY"] + [box("Z", "tensor", shape=[2, 3], values=vals())]
+            own = lambda r, e: r.choice([O("put", e, at=[r.randint(0, 1), r.randint(0, 2)], v=r.choice([1, 1 + 1e-12, 1 + 1e-7, 2])), O("clear", e, at=[r.randint(0, 1), r.randint(0, 2)]), O("add", e, **{"from": [r.choice("XYZ"), r.choice("XYZ")]}), O("concat", e, dim=0, **{"from": ["r1", "r2"]}),
+                                         O("split", e, dim=0, into=["r1", "r2"]), O("slice", e, id="s", dim=0, **{"from": 0, "to": 0})] + [O("reshape", e, shape=r.choice([[2, 3], [2, 3], [3, 2], [6]]))] * (r.random() < .5))
+            E += [box("r1", "tensor", shape=[1, 3]), box("r2", "tensor", shape=[1, 3])]
+        if typ == "tree":
+            nodes = [{"id": "1", "label": "1"}, {"id": "a", "label": "x", "parent": "1"}, {"id": "b", "label": "y", "parent": "1"}, {"id": "c", "label": "z", "parent": "a"}]
+            E = [box(i, "tree", nodes=nodes[:r.randint(3, 4)]) for i in "XY"]
+            own = lambda r, e: r.choice([O("node", e, id=r.choice("abcd"), set=r.choice([{"label": r.choice("xyz")}, {"parent": r.choice(["1", "a", "b"])}, {"tag": "t"}, {"label": "x", "parent": "1"}])), O("node", e, id=r.choice("bcd2"), label=r.choice("xyz"), parent=r.choice(["1", "a"])), O("unnode", e, id=r.choice("abcd2"))])
+        if typ == "map":
+            E = [box("X", "map", rows=[{"id": i, "label": i} for i in "mno"]), box("Y", "map", rows=[{"id": i, "label": i} for i in r.choice(["mno", "onm", "mnk"])]), box("s", "stack"), box("c1", "channel", cap=1, **{"from": "w1", "to": "w2"})] + PEOPLE
+            ITM = dict(a={"label": "a"}, b={"label": "a"}, c={"label": "c"}, d={}, f1={"label": "f", "kind": "future"}, d1={"label": "a"}, d2={})
+            setup = [O("spawn", item=i, at=["ext"]) for i in ("a", "b", "c", "d", "f1")]
+            some = lambda r: r.choice(["a", "b", "c", "d", "a", "b", "d1", "d2", "g1", "f1"])
+            own = lambda r, e: r.choice([O("move", item=some(r), to=[e, r.choice("mnok")], **({"front": True} if r.random() < .3 else {}))] * 6 + [O("move", item=some(r), to=["ext"])] + [O("copy", item=some(r), to=[e, r.choice("mno")], **{"as": r.choice(["d1", "d2", "g1"])})] * 3
+                                        + [O("set", item=some(r), set=r.choice([{"tag": "t"}, {"tag": ""}, {"done": 1}, {"total": 2}])), O("gone", item=some(r)), O("spawn", item=r.choice("abcd"), at=[e, "m"]), O("resolve", item="f1", v="1"), O("send", "c1", item=some(r)), O("recv", "c1")])
+        P = "XYZ" if typ == "tensor" else "XY"
+        def op(r):
+            a, b = r.sample(P, 2)
+            return O("compare", a=a, b=b) if r.random() < .4 else O("uncompare") if r.random() < .06 else own(r, r.choice(P))
+        return E, ITM, setup, op
+    return make
+
 def replay(sc, upto=None):
     R = z.Report()
     return z.replay_scene(sc, R, upto), R.err
@@ -263,7 +316,8 @@ for ti, (tool, make) in enumerate([("stack", stack), ("counter", counter), ("loc
                                    ("ring · error", buffer("error")), ("ring · overwrite", buffer("overwrite")), ("ring · places", places), ("log · split", log("split")), ("log · pad", log("pad")), ("log · no blocks", log(None)),
                                    ("record", record), ("callstack", callstack), ("tensor", tensor), ("dist", dist), ("buckets · up", buckets("up")), ("buckets · down", buckets("down")), ("graph · topo", graph("topo")), ("graph · reverse", graph("reverse")), ("graph · cyclic", graph("cyclic")),
                                    ("loop", loop), ("pipeline · plain", pipeline()), ("pipeline · onion", pipeline(onion=True)), ("pipeline · exclusive", pipeline(exclusive=True)), ("pipeline · exclusive onion", pipeline(onion=True, exclusive=True)),
-                                   ("dispatch · match", dispatch("match")), ("dispatch · hash", dispatch("hash")), ("dispatch · round", dispatch("round")), ("statemachine", machine), ("copy", copying), ("fanout", fanning), ("borrow", lending)]):
+                                   ("dispatch · match", dispatch("match")), ("dispatch · hash", dispatch("hash")), ("dispatch · round", dispatch("round")), ("statemachine", machine), ("copy", copying), ("fanout", fanning), ("borrow", lending),
+                                   ("rpc", calling(False)), ("rpc · dedup", calling(True)), *[("compare · " + t, comparing(t)) for t in z.PAIR_TYPES]]):
     for run in range(RUNS):
         r = random.Random(1000 * ti + run)
         ents, items, setup, op, *wires = make(r)

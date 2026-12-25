@@ -17,11 +17,13 @@ const KINDS = ['a thread changes state exactly when blocked / woken says so', 'h
   'dist: cut names what was cut and what is left', 'tensor: moved ranges have the size of the piece', 'loop: arrived is where the marker is; newRound exactly when the round grew',
   'pipeline: advanced names the lane the item left and the one it is in', 'future: settled names the waiters, called / dropped the callbacks', 'version: replaced exactly when the current one changed',
   'fanout: fanned names every new copy, where it is and a shown wire to it, and no item appears without an op or an event', 'copies: like the original at that moment, and from then on a change to one leaves the others alone',
-  'borrow: unborrowed names every borrow that ended, and left is what the state still has; auto exactly when no op gave it back: then the borrower is gone', 'borrow: what is borrowed stays where it is'];
-const [THREAD, HEAP, LOCK, BELL, CHANNEL, GATE, HASH, RING, LOG, STACK, GRAPH, DIST, TENSOR, LOOP, PIPE, FUTURE, VERSION, FANOUT, COPIES, BORROW, STAYS] = KINDS;
+  'borrow: unborrowed names every borrow that ended, and left is what the state still has; auto exactly when no op gave it back: then the borrower is gone', 'borrow: what is borrowed stays where it is',
+  'rpc: ran and deduped together are the arrivals, ran.n is how often the state says it was carried out', 'rpc: completed exactly when the caller stops waiting for its answer, late exactly when nobody waits',
+  'compare: compared names the places where the two states differ, and no other', 'compare: stale exactly when the comparison is gone without uncompare, and by is what changed'];
+const [THREAD, HEAP, LOCK, BELL, CHANNEL, GATE, HASH, RING, LOG, STACK, GRAPH, DIST, TENSOR, LOOP, PIPE, FUTURE, VERSION, FANOUT, COPIES, BORROW, STAYS, RAN, ANSWER, DIFFER, STALE] = KINDS;
 
 for (const {tool, run, scene} of runs) {
-  const {states, events} = trace(scene);
+  const {states, events} = trace(scene), made = Object.fromEntries(states.flatMap(s => Object.entries(s.item).filter(([, v]) => v.copyOf).map(([i, v]) => [i, v.copyOf])));
   events.forEach((E, i) => {
     for (const e of E) seen[e.ev] = (seen[e.ev] || 0) + 1;
     if (!i) return;
@@ -116,6 +118,24 @@ for (const {tool, run, scene} of runs) {
       if (J(over.sort()) !== J(E2.map(e => `${e.item} to ${e.who}`).sort())) no(BORROW, ...at, over);
       for (const e of E2) if (e.left !== b.item[e.item].borrows.length || e.auto !== (o.op !== 'unborrow') || (e.auto && e.who in b.item)) no(BORROW, ...at, e);
       for (const i in a.item) if (a.item[i].borrows?.length && place(a, i) !== place(b, i)) no(STAYS, ...at, i); }
+    if (tool.startsWith('rpc')) { const p = a.calls?.[o.id], q = b.calls?.[o.id], w = q && scene.wires.find(w => w.id === q.wire), R = by('ran'), K = by('deduped'), here = ['rpc', 'reply', 'timeout'].includes(o.op);
+      if (o.op === 'rpc' ? R.length + K.length !== q.arrived - (p?.arrived || 0) || q.arrived - (p?.arrived || 0) !== {ok: 1, dup: 2, lost: 0}[o.fate] || R.some((e, k) => e.n !== (p?.ran || 0) + k + 1 || e.wire !== o.wire) || q.ran !== (p?.ran || 0) + R.length || (w.dedup ? q.ran > 1 : K.length) : R.length + K.length) no(RAN, ...at);
+      const done = here && p?.caller === 'wait' && q.caller === 'done', late = here && q.late > (p?.late || 0);
+      if (by('completed').length !== +done || by('late').length !== +late || (done && by('completed')[0].attempt !== q.attempt) || (o.op === 'reply' && o.fate === 'ok' && done === late) || (o.op === 'reply' && o.fate === 'ok' && q.caller === 'wait')) no(ANSWER, ...at);
+      if (done && scene.entities.find(e => e.id === w.a[0]).type === 'thread' && b.ent[w.a[0]].state === 'blocked') no(ANSWER, ...at, 'still blocked'); }
+    if (tool.startsWith('compare')) { const type = scene.entities[0].type;
+      // the two sides written down once more, in another way than the core does it: {place: what is there}
+      const root = i => { while (!scene.items[i]?.label) { if (!made[i]) return i; i = made[i]; } return scene.items[i].label; };   // made: whose copy, also of those that are gone
+      const side = (s, id) => { const x = s.ent[id], e = scene.entities.find(e => e.id === id); return type === 'array' ? Object.fromEntries(x.vals.map((q, i) => [i, q ? `${q.v}` : ''])) : type === 'record' ? Object.fromEntries(e.fields.flatMap(f => [f.id, ...(f.fields || []).map(g => `${f.id}.${g.id}`)]).map(k => [k, `${x.vals[k] ?? ''}`])) : type === 'tensor' ? {...x.vals, shape: `${x.shape}`}
+        : type === 'tree' ? Object.fromEntries(x.nodes.map(n => ['n' + n.id, [`${n.label}`, n.parent ?? null]])) : Object.fromEntries(e.rows.map(r => [r.id, (s.loc[`${id}/${r.id}`] || []).map(i => { const q = s.item[i]; return [root(i), q.tag || '', q.done || 0, q.total || 1, q.fut?.s, q.fut?.v]; })])); };
+      const c = by('compared')[0]; if (!!c !== (o.op === 'compare')) no(DIFFER, ...at, 'one event per compare');
+      if (c) { const A = side(b, c.a), B = side(b, c.b), name = q => type === 'tree' ? 'n' + q : `${q}`, off = (u, v) => typeof u === 'number' && typeof v === 'number' ? Math.abs(u - v) > 1e-9 : J(u) !== J(v), nums = s => Object.keys(s).length > 1;
+        if (type === 'tensor' && (A.shape !== B.shape || !nums(A) || !nums(B))) { if (c.what !== 'shape' || c.same !== (A.shape === B.shape) || c.diff.length) no(DIFFER, ...at, 'shape'); }
+        else { const all = [...new Set([...Object.keys(A), ...Object.keys(B)])], both = k => type === 'tensor' || (k in A && k in B), want = [all.filter(k => both(k) && off(A[k], B[k])), all.filter(k => !both(k) && k in A), all.filter(k => !both(k) && k in B)].map(L => J(L.sort()));
+          if (J([c.diff.map(d => name(d.at)), c.onlyA.map(name), c.onlyB.map(name)].map(L => J(L.sort()))) !== J(want) || c.same !== want.every(L => L === '[]')) no(DIFFER, ...at, want);
+          if (type === 'tree') for (const d of c.diff) { const [u, v] = [A, B].map(s => s['n' + d.at]), l = u[0] !== v[0], p = u[1] !== v[1]; if (d.how !== (l && p ? 'both' : l ? 'label' : 'parent')) no(DIFFER, ...at, d); } } }
+      const s = by('stale')[0], dropped = !!a.compare && !b.compare && o.op !== 'uncompare';
+      if (!!s !== dropped || (s && ((s.by !== s.a && s.by !== s.b) || J(side(a, s.by)) === J(side(b, s.by)))) || (a.compare && b.compare && o.op !== 'compare' && ['a', 'b'].some(k => J(side(a, a.compare[k])) !== J(side(b, a.compare[k]))))) no(STALE, ...at, s); }
     if (t === 'version' && o.op === 'swap' && by('replaced').length !== (w.vs.find(v => v.s === 'cur').id !== o.to ? 1 : 0)) no(VERSION, ...at);
   });
 }

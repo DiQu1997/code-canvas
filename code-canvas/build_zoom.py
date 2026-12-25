@@ -8,7 +8,8 @@ cards[].code with the real lines (dedented, tabs expanded, ⋯ between ranges),
 validates every cross-reference, and injects the data into template/zoom.html.
 Exit code 1 if any ERROR. See zoom-spec.md for the format.
 """
-import argparse, json, math, operator, re, sys
+import argparse, itertools, json, math, operator, re, sys
+from decimal import Decimal
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -345,6 +346,7 @@ class Waits:
         self.E, self.items, self.alive = E, items, alive
         self.ent, self.fut, self.hand = {}, {}, {}   # hand: item -> the entity it is in
         self.asleep = {}                             # thread -> what it waits for
+        self.says = {}                               # item -> its fields right now: as declared, and what set has changed since
         self.borrows = {}                            # item -> [{"who", "mut"}] in the order they came: it cannot go anywhere until all are given back
         for i, e in E.items():
             x = self.ent[i] = {"state": e.get("state") or "idle", "on": e.get("on") or ""}
@@ -354,7 +356,7 @@ class Waits:
                       "timer": {"armed": False, "left": 0, "for": "", "fired": 0}}.get(e.get("type"), {}))
 
     def name(self, i):
-        return self.E[i].get("title") or i if i in self.E else self.items[i].get("label") or i
+        return self.E.get(i, {}).get("title") or self.items.get(i, {}).get("label") or i   # a call has nothing but its id
 
     def is_thread(self, who):
         return self.E.get(who, {}).get("type") == "thread"
@@ -399,6 +401,7 @@ class Waits:
                 if i in f["waiters"]:
                     out.append(f"{i} is gone while it still awaits {fid}")
             self.hand.pop(i, None)
+            self.says.pop(i, None)
             self.borrows.pop(i, None)
             for k in self.borrows:                                 # what it had borrowed is given back
                 self.borrows[k] = [q for q in self.borrows[k] if q["who"] != i]
@@ -407,6 +410,8 @@ class Waits:
     def arrive(self, o, loc):
         """spawn / move put an item somewhere."""
         i = o.get("item")
+        if o["op"] == "spawn":
+            self.says[i] = {**self.items.get(i, {}), **self.says.get(i, {})}
         if self.items.get(i, {}).get("kind") == "future":
             self.fut.setdefault(i, {"s": "wait", "v": "", "waiters": [], "then": []})
         if not (isinstance(loc, list) and loc and loc[0] in self.E):
@@ -2409,8 +2414,9 @@ class Shares:
             return [f"{op}: {new} is declared as {own['kind']}, and what it is copied from is {'a' if f else 'no'} future"]
         return self.named(op, new, i)
 
-    def make(self, i, new, result):
-        """result: what the future i has come to, None when it is not one (i itself may be gone by now)."""
+    def make(self, i, new, result, says):
+        """result: what the future i has come to, None when it is not one; says: its fields (i itself may be gone by now)."""
+        self.w.says[new] = {**says, **self.w.items.get(new, {})}
         self.w.items[new] = {**self.w.items[i], **self.w.items.get(new, {}), "copyOf": i}
         self.w.alive.add(new)
         if result:
@@ -2478,10 +2484,253 @@ class Shares:
         return [], []
 
 
+# calls to another machine
+CALL_OPS = {"rpc": ("ok", "lost", "dup"), "reply": ("ok", "lost"), "timeout": None}   # the fates each may have
+SIGNS = 3                                                          # how many calls can stand at each end of a wire
+SIGNH = 21                                                         # from one sign to the next: the same number as in zoom.html
+
+
+class Calls:
+    """What becomes of a call to another machine. The scene says what the network did to each message (fate); how often the call is carried out,
+    who still waits and which answer comes too late follow here. Same rules as in sceneCore of template/zoom.html (rpc, reply, timeout): change both together."""
+
+    def __init__(self, waits, wires, shown):
+        self.w, self.wires, self.shown = waits, {w["id"]: w for w in wires}, shown
+        self.calls = {}                                            # id -> {wire, attempt, caller: wait / done / timeout, arrived, ran, owed: arrivals not answered yet, late}
+
+    def apply(self, o):
+        """One op. Returns what is wrong with it (and then changes nothing)."""
+        op, i = o["op"], o.get("id")
+        if not is_id(i):
+            return [f"{op} needs id: the name of the call"]
+        if CALL_OPS[op] and o.get("fate") not in CALL_OPS[op]:
+            return [f"{op}: fate must be one of {list(CALL_OPS[op])}, got {o.get('fate')}"]
+        if op != "rpc" and i not in self.calls:
+            return [f"{op}: no call {i} was ever sent"]
+        if "wire" in o and i in self.calls and o["wire"] != self.calls[i]["wire"]:
+            return [f"{op}: call {i} runs along {self.calls[i]['wire']}, not {o['wire']}; another wire is another call"]
+        wire = o.get("wire") if op == "rpc" else self.calls[i]["wire"]
+        if wire is None:
+            return ["rpc needs wire: the one it runs along"]
+        if wire not in self.wires:
+            return []                                              # reported by the caller
+        if op != "timeout" and not self.shown[wire]:
+            return [f"{op}: wire {wire} is hidden; nothing can run along it"]
+        return getattr(self, op)(o, i, self.wires[wire])
+
+    def rpc(self, o, i, w):
+        who, L = w["a"][0], [k for k, c in self.calls.items() if c["wire"] == w["id"]]
+        c = dict(self.calls.get(i) or {"wire": w["id"], "attempt": 0, "caller": "", "arrived": 0, "ran": 0, "owed": 0, "late": 0})
+        if i in self.w.E or i in self.w.items:
+            return [f"rpc: {i} is already the name of an {'entity' if i in self.w.E else 'item'}; give the call another id"]
+        if c["caller"] == "wait":
+            return [f"rpc: {who} still waits for {i}; it can only send it again after a timeout"]
+        if c["caller"] == "done":
+            return [f"rpc: {i} has its answer already; a new call needs a new id"]
+        if who in self.w.asleep:
+            return [f"{who} is blocked on {self.w.asleep[who]}; it cannot rpc until it is let go"]
+        if i not in L and len(L) == SIGNS:
+            return [f"rpc: wire {w['id']} already shows {', '.join(L)}; there is no room for a call more than {SIGNS} at its ends"]
+        c.update(attempt=c["attempt"] + 1, caller="wait")
+        for _ in range({"ok": 1, "dup": 2, "lost": 0}[o["fate"]]):   # carried out every time it gets there, unless the other side knows it
+            c["arrived"] += 1
+            c["owed"] += 1
+            if not (w.get("dedup") and c["ran"]):
+                c["ran"] += 1
+        bad = self.expected(o, {"ran": c["ran"]}, f"{i} has been carried out {c['ran']} times by now") or self.room(w, i, c)
+        if not bad:
+            self.calls[i] = c
+            self.w.block(who, i)
+        return bad
+
+    def reply(self, o, i, w):
+        c, who, by = self.calls[i], w["a"][0], w["b"][0]
+        if not c["owed"]:
+            return [f"reply: {by} has no request {i} left to answer: {c['arrived']} got there, all of them answered" if c["arrived"] else f"reply: no request {i} ever got to {by}"]
+        if by in self.w.asleep:
+            return [f"{by} is blocked on {self.w.asleep[by]}; it cannot reply until it is let go"]
+        how = "lost" if o["fate"] == "lost" else "done" if c["caller"] == "wait" else "late"
+        bad = self.expected(o, how, f"the answer to {i} is {how}")
+        n = dict(c, owed=c["owed"] - 1, late=c["late"] + (how == "late"), caller="done" if how == "done" else c["caller"])
+        bad = bad or self.room(w, i, n)
+        if not bad:
+            self.calls[i] = n
+            if how == "done":
+                self.w.wake(who)
+        return bad
+
+    def timeout(self, o, i, w):
+        if "expect" in o:
+            return ["timeout has nothing to expect: the caller stops waiting"]
+        if self.calls[i]["caller"] != "wait":
+            return [f"timeout: {w['a'][0]} does not wait for {i}: {'it has its answer' if self.calls[i]['caller'] == 'done' else 'it has given up already'}"]
+        self.calls[i]["caller"] = "timeout"
+        self.w.wake(w["a"][0])
+        return []
+
+    @staticmethod
+    def expected(o, got, said):
+        return [f"{o['op']}: {said}, and the scene expects {o['expect']}"] if "expect" in o and o["expect"] != got else []
+
+    @staticmethod
+    def signs(i, c, dedup):
+        """What stands at the caller's and at the other end (signText in zoom.html)."""
+        late = f" · 迟到 ×{c['late']}" if c["late"] else ""
+        return (f"{i} " + (f"等应答 · 第 {c['attempt']} 次" if c["caller"] == "wait" else ("✓ 拿到了" if c["caller"] == "done" else "超时") + late),
+                f"{i} " + ("重复 · 没再执行" if dedup and c["arrived"] > c["ran"] else f"执行 ×{c['ran']}" if c["ran"] else "没收到"))
+
+    def room(self, w, i, c):
+        """The signs at both ends must not meet in the middle of a level wire, nor of one that runs straight up or down."""
+        a, b = (self.w.E.get(w[k][0], {}) for k in "ab")
+        if not all(is_num(e.get(k)) for e in (a, b) for k in "xywh"):
+            return []
+        sides = {w["a"][1], w["b"][1]}
+        (ax, ay), (bx, by) = [(e["x"] + {"l": 0, "r": e["w"]}.get(q[1], e["w"] * (q[2] if len(q) > 2 else .5)), e["y"] + {"t": 0, "b": e["h"]}.get(q[1], e["h"] * (q[2] if len(q) > 2 else .5))) for e, q in ((a, w["a"]), (b, w["b"]))]
+        L = {k: q for k, q in self.calls.items() if q["wire"] == w["id"]}
+        L[i] = c
+        if sides == {"l", "r"} and abs(ay - by) < len(L) * SIGNH + 14:
+            need, has = sum(max(text_units(t) for t in side) * 11 + 24 for side in zip(*(self.signs(k, q, w.get("dedup")) for k, q in L.items()))) + 12, abs(ax - bx)
+        elif sides == {"t", "b"} and abs(ax - bx) < 40:
+            need, has = 2 * (len(L) * SIGNH + 16), abs(ay - by)
+        else:
+            return []
+        return [f"no room for the signs at both ends of wire {w['id']}: they need {need:.0f} between {w['a'][0]} and {w['b'][0]}, and there is {has:.0f}"] if need > has else []
+
+
+# two things side by side
+PAIR_OPS = ("compare", "uncompare")
+PAIR_TYPES = ("array", "record", "tensor", "tree", "map")
+NEAR = 1e-9                                                        # numbers this close count as equal, as everywhere in a tensor
+
+
+def shown_text(v):
+    """A value as the page writes it (String(v) in JavaScript): "18" and 18 look the same, so they are the same."""
+    if isinstance(v, bool):
+        return str(v).lower()
+    if isinstance(v, float):
+        return str(int(v)) if v == int(v) else format(Decimal(repr(v)), "f")
+    return "" if v is None else str(v)
+
+
+class Pairs:
+    """Where two things of one kind differ. The scene only says "hold these two side by side". The finding stands until one of the two changes.
+    Same rules as in sceneCore of template/zoom.html (placesOf, differ): change both together."""
+
+    def __init__(self, waits, trees):
+        self.w, self.E, self.trees, self.now = waits, waits.E, trees, None      # now: {a, b, what, same, diff, onlyA, onlyB}
+        self.cells = {i: {} for i, e in self.E.items() if e.get("type") == "array"}   # array -> {cell: what is written in it}
+        self.labels = {i: {n["id"]: n.get("label") for n in self.E[i].get("nodes") or [] if isinstance(n, dict) and "id" in n} for i in trees}   # tree -> {node: label}
+        self.rows = {(i, r.get("id")): [] for i, e in self.E.items() if e.get("type") == "map" for r in e.get("rows") or []}   # (map, row) -> the items in it
+
+    def written(self, o):
+        """put / clear on an array, node / unnode on a tree: what stands there now."""
+        ent = o["ent"]
+        if ent in self.cells:
+            self.cells[ent][cell_index(self.E[ent], o["at"])] = shown_text(o.get("v")) if o["op"] == "put" else ""
+        else:
+            L, n = self.labels[ent], o.get("id")
+            if n not in self.trees[ent]:
+                L.pop(n, None)
+            elif n not in L:
+                L[n] = o.get("label")
+            elif isinstance(o.get("set"), dict) and "label" in o["set"]:
+                L[n] = o["set"]["label"]
+
+    def left(self, i):
+        for L in self.rows.values():
+            if i in L:
+                L.remove(i)
+
+    def face(self, i):
+        """What an item says. An item is only ever in one place, so two rows never hold the very same one."""
+        q, f, label, root = self.w.says.get(i, {}), self.w.fut.get(i), None, i
+        while label is None and root is not None:
+            d = self.w.items.get(root, {})
+            label, name, root = d.get("label"), root, d.get("copyOf")
+        return [name if label is None else label, shown_text(q.get("tag")), q.get("done") or 0, q.get("total") or 1, [f["s"], shown_text(f["v"])] if f else None]
+
+    def places(self, i):
+        """Every place in the thing: (at, what is there, in a tree what the node hangs from)."""
+        e, x = self.E[i], self.w.ent[i]
+        typ = e["type"]
+        if typ == "array":
+            return [(n, self.cells[i].get(n, ""), None) for n in range(e["cols"] * e["rowsN"])]
+        if typ == "record":
+            return [(k, shown_text(x["vals"].get(k)), None) for f in e["fields"] for k in [f["id"]] + [f"{f['id']}.{g['id']}" for g in f.get("fields") or []]]
+        if typ == "tensor":
+            return [(list(at), x["vals"].get(",".join(map(str, at))), None) for at in itertools.product(*map(range, x["shape"]))]
+        if typ == "tree":
+            return [(n, shown_text(n if self.labels[i].get(n) is None else self.labels[i][n]), p) for n, p in self.trees[i].items()]
+        return [(r["id"], [self.face(k) for k in self.rows[i, r["id"]]], None) for r in e["rows"]]
+
+    def look(self):
+        """What the two that are compared look like, None when none are."""
+        return self.now and [(self.w.ent[self.now[k]].get("shape"), self.places(self.now[k])) for k in "ab"]
+
+    def differ(self, a, b):
+        typ, A, B = self.E[a]["type"], self.places(a), self.places(b)
+        out = {"a": a, "b": b, "what": "values", "same": True, "diff": [], "onlyA": [], "onlyB": []}
+        if typ == "tensor":
+            eq = self.w.ent[a]["shape"] == self.w.ent[b]["shape"]
+            if not eq or any(all(v is None for _, v, _ in L) for L in (A, B)):
+                return dict(out, what="shape", same=eq)            # two shapes, or nothing but a shape on one side: no cells to compare
+        there = {str(at): (v, p) for at, v, p in B}
+        for at, v, p in A:
+            if str(at) not in there:
+                out["onlyA"].append(at)
+                continue
+            w, q = there.pop(str(at))
+            other, moved = abs(v - w) > NEAR if is_num(v) and is_num(w) else v != w, p != q
+            if other or moved:
+                out["diff"].append({"at": at, "how": "both" if other and moved else "parent" if moved else {"tree": "label", "map": "items"}.get(typ, "value")})
+        out["onlyB"] = [at for at, _, _ in B if str(at) in there]
+        out["same"] = not (out["diff"] or out["onlyA"] or out["onlyB"])
+        return out
+
+    def apply(self, o):
+        """One op. Returns what is wrong with it (and then changes nothing)."""
+        if o["op"] == "uncompare":
+            bad = [] if self.now else ["uncompare: nothing is compared right now (a comparison is dropped by itself when one of the two changes)"]
+            self.now = None
+            return bad
+        a, b = o.get("a"), o.get("b")
+        for i in (a, b):
+            if not isinstance(i, str) or i not in self.E:
+                return [f"compare needs a and b, two entities of this scene; got {i}"]
+        ta, tb = self.E[a].get("type"), self.E[b].get("type")
+        if a == b:
+            return [f"compare: a and b are both {a}"]
+        if ta != tb:
+            return [f"compare: {a} is a {ta} and {b} is a {tb}; only two of the same type can be compared"]
+        if ta not in PAIR_TYPES:
+            return [f"compare: a {ta} cannot be compared (only {', '.join(PAIR_TYPES)})"]
+        if ta == "array" and any(self.E[a][k] != self.E[b][k] for k in ("cols", "rowsN")):
+            return [f"compare: {a} has {self.E[a]['rowsN']} x {self.E[a]['cols']} cells and {b} has {self.E[b]['rowsN']} x {self.E[b]['cols']}; they must have the same shape"]
+        now = self.differ(a, b)
+        bad = self.expected(o["expect"], now) if "expect" in o else []
+        if not bad:
+            self.now = now
+        return bad
+
+    @staticmethod
+    def expected(want, now):
+        if not isinstance(want, dict) or not want or set(want) - {"same", "diff"}:
+            return [f"compare: expect takes same (true or false) and diff (how many places), got {want}"]
+        n = len(now["diff"]) + len(now["onlyA"]) + len(now["onlyB"])   # what the sign on the page says
+        if want.get("same", now["same"]) is not now["same"]:
+            return [f"compare: {now['a']} and {now['b']} are {'the same' if now['same'] else 'not the same'}, and the scene expects same: {want['same']}"]
+        if "diff" in want and now["what"] == "shape" and not now["same"]:
+            return [f"compare: {now['a']} and {now['b']} have different shapes, so there are no places to count; leave out diff"]
+        if want.get("diff", n) != n:
+            return [f"compare: {now['a']} and {now['b']} differ in {n} places, and the scene expects {want['diff']}"]
+        return []
+
+
 def replay_scene(sc, R, upto=None):
     """Play every op, reporting the ones that meet a state they cannot. Stops after step `upto` (0: after the setup; None: all).
     Returns {"ent": {id: state}, "counts": {counter: value}, "fut": {item: state}, "hand": {item: the entity it is in},
-    "stacks": {stack: its items, the top last}, "borrows": {item: who borrows it}, "copies": {item: what it was copied from}} as it is at that point."""
+    "stacks": {stack: its items, the top last}, "borrows": {item: who borrows it}, "copies": {item: what it was copied from},
+    "calls": {call: how it stands}, "compare": what differs between the two held side by side, or None} as it is at that point."""
     E = {e["id"]: e for e in sc.get("entities") or []}
     # a tree's nodes come and go while the scene runs: replay them, so every op meets the tree it expects
     trees = {e["id"]: {n["id"]: n.get("parent") for n in e.get("nodes") or [] if isinstance(n, dict) and "id" in n}
@@ -2514,12 +2763,14 @@ def replay_scene(sc, R, upto=None):
     maths = Maths(waits, scene_ops(sc))
     flows = Flows(waits, scene_ops(sc))
     shares = Shares(waits, sc.get("wires") or [])
+    calls = Calls(waits, sc.get("wires") or [], shares.shown)
+    pairs = Pairs(waits, trees)
     for e in E.values():
         if e.get("type") == "list":
             for m in structs.list_room(e, len(e["nodes"])): R.e(f"scene entity {m}")
     on = {}   # item -> [list or graph, node] it sits on
     OPS = {"spawn", "move", "gone", "set", "state", "var", "wire", "segs", "batch", "alloc", "free", "hash", "pulse", "flash", "run", "node", "unnode",
-           "put", "clear", "cursor", "span", "point", "lookup", "count", "transfer", "cas"} | set(WAIT_OPS) | set(RECORD_OPS) | set(STRUCT_OPS) | set(BYTE_OPS) | set(MATH_OPS) | set(FLOW_OPS) | set(SHARE_OPS)
+           "put", "clear", "cursor", "span", "point", "lookup", "count", "transfer", "cas"} | set(WAIT_OPS) | set(RECORD_OPS) | set(STRUCT_OPS) | set(BYTE_OPS) | set(MATH_OPS) | set(FLOW_OPS) | set(SHARE_OPS) | set(CALL_OPS) | set(PAIR_OPS)
     NEEDS = {"put": ("array", "tensor"), "clear": ("array", "tensor"), "cursor": ("array", "log", "ring", "record"), "span": ("array", "log", "record"), "count": ("counter",), "cas": ("counter",)}
     def land(i, loc, op, front, where):
         """Put an item (one that is not anywhere right now) into the entity, the row or the node loc."""
@@ -2534,8 +2785,13 @@ def replay_scene(sc, R, upto=None):
         elif loc[0] in stacks:
             if front: R.e(f"{where}: front does not apply to a stack ({loc[0]}); a new item always goes on top")
             stacks[loc[0]].append(i)
+        elif E[loc[0]].get("type") == "map": pairs.rows[loc[0], loc[1]].insert(0 if front else len(pairs.rows[loc[0], loc[1]]), i)
         for m in waits.arrive({"op": op, "item": i}, loc): R.e(f"{where}: {m}")
     def chk(o, where):
+        was = pairs.look()
+        play(o, where)
+        if was and o.get("op") != "compare" and pairs.look() != was: pairs.now = None   # one of the two has changed: what was found no longer holds
+    def play(o, where):
         op, copies = o.get("op"), []
         if op not in OPS:
             R.e(f"{where}: unknown op {op}"); return
@@ -2546,7 +2802,7 @@ def replay_scene(sc, R, upto=None):
         if op in SHARE_OPS and not bad: bad, copies = shares.apply(o)
         for m in bad: R.e(f"{where}: {m}")
         if bad: return
-        result = waits.fut.get(o["item"]) if copies else None
+        result, says = (waits.fut.get(o["item"]), dict(waits.says[o["item"]])) if copies else (None, None)
         if "item" in o:
             if o["item"] not in items: R.e(f"{where}: unknown item {o['item']}")
             elif op == "spawn": alive.add(o["item"])
@@ -2555,14 +2811,16 @@ def replay_scene(sc, R, upto=None):
             if away:
                 for m in waits.leave(out) + flows.leave(out): R.e(f"{where}: {m}")
             if out["op"] == "gone": alive.discard(o["item"])
-            if away: on.pop(o["item"], None)
+            if away:
+                on.pop(o["item"], None)
+                pairs.left(o["item"])
             for sid, pile in stacks.items():   # wherever the item was, it leaves now; a stack only gives up its top
                 if away and o["item"] in pile:
                     if pile[-1] != o["item"]: R.e(f"{where}: {o['item']} is not on top of stack {sid} (top is {pile[-1]}); only the top can leave")
                     pile.remove(o["item"])
         if op in ("spawn", "move"): land(o.get("item"), o.get("at" if op == "spawn" else "to"), op, o.get("front"), where)
         for new, loc in copies:
-            shares.make(o["item"], new, result)
+            shares.make(o["item"], new, result, says)
             land(new, loc, op, False, where)
         if "ent" in o and o["ent"] not in E: R.e(f"{where}: unknown entity {o['ent']}")
         for k in ("via", "wire"):
@@ -2603,8 +2861,12 @@ def replay_scene(sc, R, upto=None):
                 if not o.get("id") or not str(o.get("label") or "").strip(): R.e(f"{where}: a new node needs id and label")
                 elif o.get("parent") is not None and o["parent"] not in nodes: R.e(f"{where}: node {o['id']}: unknown parent {o.get('parent')}")
                 else: nodes[o["id"]] = o.get("parent")
+            if nodes is not None: pairs.written(o)
         elif op in FLOW_OPS:
             for m in flows.apply(o): R.e(f"{where}: {m}")
+        if op in CALL_OPS or op in PAIR_OPS:
+            for m in (calls if op in CALL_OPS else pairs).apply(o): R.e(f"{where}: {m}")
+        if op == "set" and o.get("item") in alive and isinstance(o.get("set"), dict): waits.says[o["item"]].update(o["set"])
         if op == "state":
             if o.get("s") not in ("run", "blocked", "idle"): R.e(f"{where}: state s must be run / blocked / idle")
             elif o.get("ent") in E: waits.ent[o["ent"]].update(state=o["s"], on=o.get("on") or "")
@@ -2620,6 +2882,7 @@ def replay_scene(sc, R, upto=None):
             if not place_ok(E[o["ent"]], o.get("at")): R.e(f"{where}: {o['ent']} has no cell {o.get('at')}")
             if op == "put" and not str(o.get("v", "")).strip(): R.e(f"{where}: put needs a value v (use clear to empty a cell)")
             if o.get("who") and o["who"] != "other" and o["who"] not in items: R.e(f"{where}: unknown item {o['who']}")
+            if place_ok(E[o["ent"]], o.get("at")): pairs.written(o)
         elif op == "cursor":
             if o.get("id") not in [c.get("id") for c in E[o["ent"]].get("cursors") or []]: R.e(f"{where}: unknown cursor {o.get('id')}")
             if not place_ok(E[o["ent"]], o.get("at")): R.e(f"{where}: cursor {o.get('id')} cannot go to {o.get('at')}: outside {o['ent']}")
@@ -2674,7 +2937,8 @@ def replay_scene(sc, R, upto=None):
             for o in (beat if isinstance(beat, list) else [beat]):
                 chk(o, f"scene step {i + 1} beat {bi + 1}")
     return {"ent": waits.ent, "counts": counts, "fut": waits.fut, "hand": waits.hand, "stacks": stacks,
-            "borrows": waits.borrows, "copies": {i: items[i]["copyOf"] for i in alive if items.get(i, {}).get("copyOf")}}
+            "borrows": waits.borrows, "copies": {i: items[i]["copyOf"] for i in alive if items.get(i, {}).get("copyOf")},
+            "calls": calls.calls, "compare": pairs.now}
 
 
 def validate_scene(spec, R):
@@ -2693,6 +2957,8 @@ def validate_scene(spec, R):
             for end in (w["a"], w["b"]):
                 if end[0] not in ents:
                     R.e(f"scene wire {w['id']}: unknown entity {end[0]}")
+            if not isinstance(w.get("dedup", False), bool):
+                R.e(f"scene wire {w['id']}: dedup is true or false, got {w['dedup']}")
         for i, st in enumerate(sc.get("steps") or []):
             at = st.get("at") or {}
             if at.get("card"):

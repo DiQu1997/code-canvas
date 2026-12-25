@@ -1,0 +1,1019 @@
+{
+ "meta": {
+  "mode": "zoom",
+  "title": "工具箱示范：跨机器的调用、并排比",
+  "short": "跨机器调用 并排比",
+  "subtitle": "没有回音就再发一遍；服务记不记得请求号，决定钱扣几回",
+  "overview": [
+   "示意性的小例子：代码是为测试写的，不来自真实仓库。"
+  ],
+  "judgment": {
+   "scope": "工具箱第四批里 rpc、compare 两个动词的示范和测试夹具",
+   "shape": "lifecycle",
+   "protagonist": "扣款请求",
+   "parts": [],
+   "cut": "没有真实仓库"
+  }
+ },
+ "modules": [
+  {
+   "id": "cli",
+   "title": "客户端",
+   "kind": "component",
+   "pos": [
+    0,
+    0
+   ],
+   "span": [
+    1,
+    1
+   ],
+   "oneliner": "发请求、等应答、超时重试",
+   "anatomy": {
+    "primitive": "pipeline",
+    "items": [
+     {
+      "id": "s1",
+      "label": "发和重试",
+      "card": "call"
+     },
+     {
+      "id": "s2",
+      "label": "收应答",
+      "card": "onreply"
+     }
+    ]
+   }
+  },
+  {
+   "id": "srv",
+   "title": "账户服务",
+   "kind": "component",
+   "pos": [
+    1,
+    0
+   ],
+   "span": [
+    1,
+    1
+   ],
+   "oneliner": "扣款，可以记住见过的请求号",
+   "anatomy": {
+    "primitive": "pipeline",
+    "items": [
+     {
+      "id": "s1",
+      "label": "直接扣",
+      "card": "handle"
+     },
+     {
+      "id": "s2",
+      "label": "先查号再扣",
+      "card": "dedup"
+     }
+    ]
+   }
+  },
+  {
+   "id": "chk",
+   "title": "对账",
+   "kind": "component",
+   "pos": [
+    2,
+    0
+   ],
+   "span": [
+    1,
+    1
+   ],
+   "oneliner": "应当的余额和实际的余额比一比",
+   "anatomy": {
+    "primitive": "pipeline",
+    "items": [
+     {
+      "id": "s1",
+      "label": "逐格比",
+      "card": "check"
+     }
+    ]
+   }
+  }
+ ],
+ "channels": [
+  {
+   "from": "cli",
+   "to": "srv",
+   "kind": "call",
+   "label": "扣款"
+  },
+  {
+   "from": "srv",
+   "to": "chk",
+   "kind": "data",
+   "label": "余额"
+  }
+ ],
+ "cards": [
+  {
+   "id": "call",
+   "title": "Client.call()",
+   "file": "transfer.py",
+   "ranges": [
+    [
+     1,
+     9
+    ]
+   ],
+   "blocks": [
+    [
+     1,
+     4,
+     "发请求，每次用同一个号"
+    ],
+    [
+     5,
+     9,
+     "等应答；等不到就再发一遍"
+    ]
+   ],
+   "code": [
+    [
+     1,
+     "class Client:"
+    ],
+    [
+     2,
+     "    def call(self, srv, req):"
+    ],
+    [
+     3,
+     "        for attempt in range(3):               # 最多试 3 次"
+    ],
+    [
+     4,
+     "            srv.send(req)                      # 每次都带同一个号 req.id"
+    ],
+    [
+     5,
+     "            try:"
+    ],
+    [
+     6,
+     "                return self.wait(req.id, timeout=1.0)"
+    ],
+    [
+     7,
+     "            except Timeout:"
+    ],
+    [
+     8,
+     "                continue                       # 不知道丢的是哪一段，再发一遍"
+    ],
+    [
+     9,
+     "        raise Unavailable"
+    ]
+   ],
+   "module_hint": "cli/s1"
+  },
+  {
+   "id": "onreply",
+   "title": "Client.on_reply()",
+   "file": "transfer.py",
+   "ranges": [
+    [
+     11,
+     14
+    ]
+   ],
+   "blocks": [
+    [
+     11,
+     13,
+     "没人在等就丢掉"
+    ],
+    [
+     14,
+     14,
+     "按请求号交给等的人"
+    ]
+   ],
+   "code": [
+    [
+     11,
+     "    def on_reply(self, reply):"
+    ],
+    [
+     12,
+     "        if reply.id not in self.waiting:"
+    ],
+    [
+     13,
+     "            return                             # 没人在等：迟到的应答，丢掉"
+    ],
+    [
+     14,
+     "        self.waiting.pop(reply.id).set(reply)  # 按号对，不管答的是第几次"
+    ]
+   ],
+   "module_hint": "cli/s2"
+  },
+  {
+   "id": "handle",
+   "title": "Service.handle()",
+   "file": "transfer.py",
+   "ranges": [
+    [
+     16,
+     19
+    ]
+   ],
+   "blocks": [
+    [
+     16,
+     19,
+     "到一次就扣一次"
+    ]
+   ],
+   "code": [
+    [
+     16,
+     "class Service:"
+    ],
+    [
+     17,
+     "    def handle(self, req):"
+    ],
+    [
+     18,
+     "        self.balance[req.who] -= req.amount    # 到一次就扣一次"
+    ],
+    [
+     19,
+     "        return Reply(req.id, \"ok\")"
+    ]
+   ],
+   "module_hint": "srv/s1"
+  },
+  {
+   "id": "dedup",
+   "title": "DedupService.handle()",
+   "file": "transfer.py",
+   "ranges": [
+    [
+     21,
+     27
+    ]
+   ],
+   "blocks": [
+    [
+     21,
+     24,
+     "见过的号：直接回上次的结果"
+    ],
+    [
+     25,
+     27,
+     "第一次见：执行，并记下结果"
+    ]
+   ],
+   "code": [
+    [
+     21,
+     "class DedupService(Service):"
+    ],
+    [
+     22,
+     "    def handle(self, req):"
+    ],
+    [
+     23,
+     "        if req.id in self.seen:                # 见过这个号"
+    ],
+    [
+     24,
+     "            return self.seen[req.id]           # 把上次的结果再回一遍"
+    ],
+    [
+     25,
+     "        reply = super().handle(req)"
+    ],
+    [
+     26,
+     "        self.seen[req.id] = reply              # 记下来"
+    ],
+    [
+     27,
+     "        return reply"
+    ]
+   ],
+   "module_hint": "srv/s2"
+  },
+  {
+   "id": "check",
+   "title": "check()",
+   "file": "transfer.py",
+   "ranges": [
+    [
+     29,
+     30
+    ]
+   ],
+   "blocks": [
+    [
+     29,
+     30,
+     "逐格比两张表"
+    ]
+   ],
+   "code": [
+    [
+     29,
+     "def check(want, got):"
+    ],
+    [
+     30,
+     "    return [k for k in want if want[k] != got[k]]"
+    ]
+   ],
+   "module_hint": "chk/s1"
+  }
+ ],
+ "stories": [],
+ "scene": {
+  "title": "一次转账：请求丢了、重试、重复到达",
+  "subtitle": "没有回音就再发一遍；服务记不记得请求号，决定钱扣几回",
+  "intro": "客户端请另一台机器扣款。请求和应答都可能丢，客户端只能等到超时再发一遍。同样的事走两遍：先是不记请求号的服务，再是记得的。人物、金额、哪一次丢，都是为演示设定的。",
+  "items": {},
+  "entities": [
+   {
+    "id": "cli",
+    "type": "thread",
+    "title": "客户端",
+    "x": 40,
+    "y": 60,
+    "w": 200,
+    "h": 135,
+    "kind": "thread",
+    "state": "run",
+    "module": "cli"
+   },
+   {
+    "id": "srv",
+    "type": "thread",
+    "title": "账户服务",
+    "x": 680,
+    "y": 60,
+    "w": 200,
+    "h": 135,
+    "kind": "另一台机器",
+    "state": "idle",
+    "on": "等请求",
+    "module": "srv"
+   },
+   {
+    "id": "clock",
+    "type": "timer",
+    "title": "等应答的表",
+    "x": 75,
+    "y": 330,
+    "w": 130,
+    "h": 120
+   },
+   {
+    "id": "want",
+    "type": "array",
+    "title": "应当",
+    "kind": "余额",
+    "x": 600,
+    "y": 310,
+    "w": 360,
+    "h": 70,
+    "cols": 3,
+    "rowsN": 1,
+    "colLabels": [
+     "甲",
+     "乙",
+     "丙"
+    ],
+    "count": false,
+    "module": "chk"
+   },
+   {
+    "id": "got",
+    "type": "array",
+    "title": "实际",
+    "kind": "余额",
+    "x": 600,
+    "y": 500,
+    "w": 360,
+    "h": 70,
+    "cols": 3,
+    "rowsN": 1,
+    "colLabels": [
+     "甲",
+     "乙",
+     "丙"
+    ],
+    "count": false,
+    "module": "chk"
+   }
+  ],
+  "wires": [
+   {
+    "id": "w",
+    "a": [
+     "cli",
+     "r",
+     0.4
+    ],
+    "b": [
+     "srv",
+     "l",
+     0.4
+    ],
+    "kind": "ipc",
+    "label": "扣甲 30"
+   },
+   {
+    "id": "wd",
+    "a": [
+     "cli",
+     "r",
+     0.4
+    ],
+    "b": [
+     "srv",
+     "l",
+     0.4
+    ],
+    "kind": "ipc",
+    "label": "扣甲 30（服务记号）",
+    "dedup": true,
+    "hidden": true
+   }
+  ],
+  "setup": [
+   {
+    "op": "put",
+    "ent": "want",
+    "at": 0,
+    "v": 100
+   },
+   {
+    "op": "put",
+    "ent": "want",
+    "at": 1,
+    "v": 50
+   },
+   {
+    "op": "put",
+    "ent": "want",
+    "at": 2,
+    "v": 80
+   },
+   {
+    "op": "put",
+    "ent": "got",
+    "at": 0,
+    "v": 100
+   },
+   {
+    "op": "put",
+    "ent": "got",
+    "at": 1,
+    "v": 50
+   },
+   {
+    "op": "put",
+    "ent": "got",
+    "at": 2,
+    "v": 80
+   }
+  ],
+  "steps": [
+   {
+    "text": "客户端要请另一台机器上的账户服务，从甲的账户扣 30。上面这张表是应当的结果：甲从 100 变成 70。下面是服务里实际的余额，还没有动。",
+    "value": "甲该剩 70",
+    "tick": "第一遍 · 服务不记号",
+    "focus": [
+     "cli",
+     "srv",
+     "want",
+     "got"
+    ],
+    "at": {
+     "card": "call",
+     "line": 2
+    },
+    "beats": [
+     [
+      {
+       "op": "put",
+       "ent": "want",
+       "at": 0,
+       "v": 70
+      }
+     ]
+    ]
+   },
+   {
+    "text": "请求 c1 出发，半路丢了。服务那头什么也没收到；客户端不知道，只知道还没有应答，于是停下来等。表开始走，设定是最多等 1 秒。",
+    "value": "请求丢了",
+    "tick": "第一遍 · 服务不记号",
+    "focus": [
+     "cli",
+     "srv",
+     "clock"
+    ],
+    "at": {
+     "card": "call",
+     "line": 4
+    },
+    "beats": [
+     [
+      {
+       "op": "rpc",
+       "id": "c1",
+       "wire": "w",
+       "fate": "lost",
+       "expect": {
+        "ran": 0
+       }
+      },
+      {
+       "op": "arm",
+       "ent": "clock",
+       "for": "1 s"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "1 秒到了，客户端不等了。它分不清是请求丢了、服务太慢，还是应答丢了：三种情况在它这头看起来一样，都是没有回音。",
+    "value": "超时",
+    "tick": "第一遍 · 服务不记号",
+    "focus": [
+     "cli",
+     "clock"
+    ],
+    "at": {
+     "card": "call",
+     "line": 7
+    },
+    "beats": [
+     [
+      {
+       "op": "fire",
+       "ent": "clock"
+      }
+     ],
+     [
+      {
+       "op": "timeout",
+       "id": "c1"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "客户端重试，还用同一个号 c1。这次到了，服务执行一次：甲从 100 扣到 70。客户端又停下来等。",
+    "value": "执行 1 次",
+    "tick": "第一遍 · 服务不记号",
+    "focus": [
+     "cli",
+     "srv",
+     "clock",
+     "got"
+    ],
+    "at": {
+     "card": "handle",
+     "line": 18
+    },
+    "beats": [
+     [
+      {
+       "op": "rpc",
+       "id": "c1",
+       "wire": "w",
+       "fate": "ok",
+       "expect": {
+        "ran": 1
+       }
+      },
+      {
+       "op": "arm",
+       "ent": "clock",
+       "for": "1 s"
+      }
+     ],
+     [
+      {
+       "op": "state",
+       "ent": "srv",
+       "s": "run"
+      },
+      {
+       "op": "put",
+       "ent": "got",
+       "at": 0,
+       "v": 70
+      }
+     ]
+    ]
+   },
+   {
+    "text": "服务回了一个“好了”，但这次是应答丢在半路。服务以为自己答过了；客户端那头，情形和上一次请求丢了完全一样。",
+    "value": "应答丢了",
+    "tick": "第一遍 · 服务不记号",
+    "focus": [
+     "cli",
+     "srv"
+    ],
+    "at": {
+     "card": "handle",
+     "line": 19
+    },
+    "beats": [
+     [
+      {
+       "op": "reply",
+       "id": "c1",
+       "fate": "lost",
+       "expect": "lost"
+      },
+      {
+       "op": "state",
+       "ent": "srv",
+       "s": "idle",
+       "on": "等请求"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "又等满 1 秒，又是没有回音。其实钱已经扣过了，但客户端不可能知道。",
+    "value": "又超时",
+    "tick": "第一遍 · 服务不记号",
+    "focus": [
+     "cli",
+     "clock"
+    ],
+    "at": {
+     "card": "call",
+     "line": 7
+    },
+    "beats": [
+     [
+      {
+       "op": "fire",
+       "ent": "clock"
+      }
+     ],
+     [
+      {
+       "op": "timeout",
+       "id": "c1"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "它再重试一次。服务不记得见过 c1，当成新的请求又执行一遍，这就是第 2 次执行：甲又被扣 30，剩 40。",
+    "value": "执行 2 次",
+    "tick": "第一遍 · 服务不记号",
+    "focus": [
+     "cli",
+     "srv",
+     "clock",
+     "got"
+    ],
+    "at": {
+     "card": "handle",
+     "line": 18
+    },
+    "beats": [
+     [
+      {
+       "op": "rpc",
+       "id": "c1",
+       "wire": "w",
+       "fate": "ok",
+       "expect": {
+        "ran": 2
+       }
+      },
+      {
+       "op": "arm",
+       "ent": "clock",
+       "for": "1 s"
+      }
+     ],
+     [
+      {
+       "op": "state",
+       "ent": "srv",
+       "s": "run"
+      },
+      {
+       "op": "put",
+       "ent": "got",
+       "at": 0,
+       "v": 40
+      }
+     ]
+    ]
+   },
+   {
+    "text": "这次应答顺利回来，客户端拿到“好了”，继续往下走。在它看来一切正常，它看不出服务做了两遍。",
+    "value": "客户端以为没事",
+    "tick": "第一遍 · 服务不记号",
+    "focus": [
+     "cli",
+     "srv",
+     "clock"
+    ],
+    "at": {
+     "card": "onreply",
+     "line": 14
+    },
+    "beats": [
+     [
+      {
+       "op": "reply",
+       "id": "c1",
+       "fate": "ok",
+       "expect": "done"
+      },
+      {
+       "op": "state",
+       "ent": "srv",
+       "s": "idle",
+       "on": "等请求"
+      }
+     ],
+     [
+      {
+       "op": "cancel",
+       "ent": "clock"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "把两张表并排比：乙和丙一样，甲不一样，应当是 70，实际是 40。多扣的 30 就是那次重试造成的。",
+    "value": "1 处不同",
+    "tick": "第一遍 · 服务不记号",
+    "focus": [
+     "want",
+     "got"
+    ],
+    "at": {
+     "card": "check",
+     "line": 30
+    },
+    "beats": [
+     [
+      {
+       "op": "compare",
+       "a": "want",
+       "b": "got",
+       "expect": {
+        "same": false,
+        "diff": 1
+       }
+      }
+     ]
+    ]
+   },
+   {
+    "text": "从头再来一遍，这回账户服务会记住见过的请求号。甲的余额放回 100；表一改，刚才比出来的结论就作废，标记也撤掉了。",
+    "value": "换成记号的服务",
+    "tick": "第二遍 · 服务记号",
+    "focus": [
+     "cli",
+     "srv",
+     "want",
+     "got"
+    ],
+    "at": {
+     "card": "dedup",
+     "line": 22
+    },
+    "beats": [
+     [
+      {
+       "op": "wire",
+       "id": "w",
+       "show": false
+      },
+      {
+       "op": "put",
+       "ent": "got",
+       "at": 0,
+       "v": 100
+      }
+     ],
+     [
+      {
+       "op": "wire",
+       "id": "wd"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "新的一次扣款，号是 c2。请求到了，服务第一次见这个号：执行，甲扣到 70，并且把 c2 和它的结果记下来。",
+    "value": "执行 1 次",
+    "tick": "第二遍 · 服务记号",
+    "focus": [
+     "cli",
+     "srv",
+     "clock",
+     "got"
+    ],
+    "at": {
+     "card": "dedup",
+     "line": 25
+    },
+    "beats": [
+     [
+      {
+       "op": "rpc",
+       "id": "c2",
+       "wire": "wd",
+       "fate": "ok",
+       "expect": {
+        "ran": 1
+       }
+      },
+      {
+       "op": "arm",
+       "ent": "clock",
+       "for": "1 s"
+      }
+     ],
+     [
+      {
+       "op": "state",
+       "ent": "srv",
+       "s": "run"
+      },
+      {
+       "op": "put",
+       "ent": "got",
+       "at": 0,
+       "v": 70
+      }
+     ]
+    ]
+   },
+   {
+    "text": "这次谁也没丢，只是服务答得慢：应答还没发出来，1 秒先到了。客户端照样当作没有回音，准备重试。",
+    "value": "等不及",
+    "tick": "第二遍 · 服务记号",
+    "focus": [
+     "cli",
+     "srv",
+     "clock"
+    ],
+    "at": {
+     "card": "call",
+     "line": 7
+    },
+    "beats": [
+     [
+      {
+       "op": "fire",
+       "ent": "clock"
+      }
+     ],
+     [
+      {
+       "op": "timeout",
+       "id": "c2"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "重试的 c2 还被网络多送了一遍，一前一后到了两次。服务查到这个号做过了，两次都没再执行，甲还是 70。",
+    "value": "没再执行",
+    "tick": "第二遍 · 服务记号",
+    "focus": [
+     "cli",
+     "srv",
+     "clock",
+     "got"
+    ],
+    "at": {
+     "card": "dedup",
+     "line": 24
+    },
+    "beats": [
+     [
+      {
+       "op": "rpc",
+       "id": "c2",
+       "wire": "wd",
+       "fate": "dup",
+       "expect": {
+        "ran": 1
+       }
+      },
+      {
+       "op": "arm",
+       "ent": "clock",
+       "for": "1 s"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "服务把记下的结果回给客户端，客户端拿到了。应答按请求号来对，答的是第几次发的都算数。",
+    "value": "拿到结果",
+    "tick": "第二遍 · 服务记号",
+    "focus": [
+     "cli",
+     "srv",
+     "clock"
+    ],
+    "at": {
+     "card": "onreply",
+     "line": 14
+    },
+    "beats": [
+     [
+      {
+       "op": "reply",
+       "id": "c2",
+       "fate": "ok",
+       "expect": "done"
+      }
+     ],
+     [
+      {
+       "op": "cancel",
+       "ent": "clock"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "前面那几次也各有一份应答，其中一份现在才到。客户端已经拿到结果，没人在等它了，所以丢掉。迟到的应答没有害处。",
+    "value": "迟到",
+    "tick": "第二遍 · 服务记号",
+    "focus": [
+     "cli",
+     "srv"
+    ],
+    "at": {
+     "card": "onreply",
+     "line": 13
+    },
+    "beats": [
+     [
+      {
+       "op": "reply",
+       "id": "c2",
+       "fate": "ok",
+       "expect": "late"
+      },
+      {
+       "op": "state",
+       "ent": "srv",
+       "s": "idle",
+       "on": "等请求"
+      }
+     ]
+    ]
+   },
+   {
+    "text": "再把两张表并排比：完全相同。这一遍请求前后到了三次，钱只扣了一回，靠的就是服务记住了请求号。",
+    "value": "相同",
+    "tick": "第二遍 · 服务记号",
+    "focus": [
+     "want",
+     "got"
+    ],
+    "at": {
+     "card": "check",
+     "line": 30
+    },
+    "beats": [
+     [
+      {
+       "op": "compare",
+       "a": "want",
+       "b": "got",
+       "expect": {
+        "same": true,
+        "diff": 0
+       }
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

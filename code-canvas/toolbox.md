@@ -107,12 +107,12 @@
 | `split` / `merge` | 一个劈成几个 / 几个并成一个（分片、拼批、归并） | 凑 | 凑 |
 | `set` | 改牌子、改进度、改标签 | 有 | 有 |
 | `call` | 过去再回来 = 一次同步调用 | 有 | 无 |
-| `rpc` | 跨机器的调用：可能丢、可能超时、可能重复到达 | 无 | 无 |
+| `rpc` / `reply` / `timeout` | 跨机器的调用：请求和应答可能丢、可能重复到达（这次的运气由作者给）；被执行了几次、应答算不算迟到由工具算。连线声明 `dedup` = 被调方记得见过的请求号 | 有 | 无 |
 | `enqueue` | 交接：放下，另一个执行者取走 | 有 | 有 |
 | `callback` | 闭包先存起来，之后由别人调用 | 有 | 无 |
 | `flash` | 闪一下：判断发生在这里 | 有 | 有 |
 | `fail` | 这一步失败了（抛异常、返回错误、超时） | 凑 | 无 |
-| `compare` | 两样东西并排比，标出不同的地方（树的差异、期望值和实际值） | 无 | 无 |
+| `compare` / `uncompare` | 两个同类型的实体并排比，工具算出哪里不同并一直标着（array / record / tensor / tree / map）；比完一边变了，结论自动作废 | 有 | 无 |
 
 ## 3. 机制目录（用工具拼）
 
@@ -371,7 +371,7 @@ Log 上的 `markers` / `mark` 也已并进 `cursors` / `cursor` ✓（第一批�
 3. **第二批（等待和时间）——2D 已做完（2026-12-22）：上半 Lock、Bell、Future、Channel、Timer，示范页 `demo/toolbox-wait.html`；下半 Timeline、Gate、Version，示范页 `demo/toolbox-time.html`。3D 已跟进（2026-12-23，`mock/3d-toolbox-wait.html`、`mock/3d-toolbox-time.html`）**：Lock、Bell、Future、Channel、Timer、Timeline、Gate、Version。并发、分布式、异步这三大类靠它们。
 4. **第三批（形状特殊的容器）——2D 已全部做完（2026-12-22）：第一段 Linked list、Skip list、Heap、Hash table（`demo/toolbox-links.html`）；第二段 Ring、Log、Record、Call stack（`demo/toolbox-bytes.html`）；第三段 Tensor、Distribution、Buckets、Graph（`demo/toolbox-math.html`）。3D 已跟进（2026-12-23，`mock/3d-toolbox-links.html`、`-bytes.html`、`-math.html`）**：Ring、Heap、Linked list、Hash table、Skip list、Graph、Call stack、Record、Log、Tensor、Distribution、Buckets。
 5. **第四批——上半 2D 已做完（2026-12-23），示范页 `demo/toolbox-flow.html`；3D 已跟进（`mock/3d-toolbox-flow.html`）**：把 Loop / Pipeline / Dispatch / State machine 从静态图变成能在动画场景里走的。
-   **下半**：动词 `copy` `fanout` `borrow` 的 2D 已做完（2026-12-24），示范页 `demo/toolbox-share.html`，3D 还没跟进；`rpc` `compare` 还没做。
+   **下半**：动词 `copy` `fanout` `borrow` 的 2D 已做完（2026-12-24），示范页 `demo/toolbox-share.html`，3D 还没跟进；`rpc` `compare` 的 2D 也已做完（2026-12-24），示范页 `demo/toolbox-rpc.html`，3D 还没跟进。到这里第 2 节的 14 行动词 2D 全部到位。
 6. 每一批都是 2D 先做，3D 跟进；每做完一批，把机制目录里已经"拼得出来"的配方各做一个最小的示范，确认配方是对的。
 
 ## 7. 没验证的

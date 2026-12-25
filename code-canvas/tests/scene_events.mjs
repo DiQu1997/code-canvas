@@ -1,5 +1,5 @@
 // What the rules of the scene tools decided on their own (the events of trace(), scene-core.md): for every tool a small scene written out here,
-// and the exact events it must give, names, fields and order. Then what must hold for the events of any scene, on the eleven real ones.
+// and the exact events it must give, names, fields and order. Then what must hold for the events of any scene, on the twelve real ones.
 // Only Node, no browser. Usage: node tests/scene_events.mjs
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
@@ -176,17 +176,44 @@ plays('skip list: the way a search takes, and where a new one goes in', [ent('S'
     [[I('gone', 'b'), I('borrow', 'm', {who: 'n'}), I('borrow', 'm', {who: 't'})], [back(0, 'm', 'b', 0, true), back(0, 'n', 'b', 0, true)]],
     [[I('fanout', 'n', {wires: ['w1']})], [fanned(0, 'n', ['s1'], ['w1']), back(0, 'm', 'n', 1, true)]]], {items, setup, wires}); }
 
+/* ---- calls to another machine ---- */
+{ const wires = [['w'], ['d', true]].map(([id, dedup]) => ({id, a: ['t', 'r'], b: ['ext', 'l'], kind: 'ipc', dedup})), rpc = (id, wire, fate) => ({op: 'rpc', id, wire, fate}), reply = (id, fate) => ({op: 'reply', id, fate}), out = id => ({op: 'timeout', id});
+  const ran = (op, id, wire, n) => [op, 'ran', {id, wire, n}], known = (op, id, wire) => [op, 'deduped', {id, wire}], waits = (op, id) => [op, 'blocked', {who: 't', on: id}], goes = (op, id) => [op, 'woken', {who: 't', by: id}], got = (op, id, attempt) => [op, 'completed', {id, attempt}], late = (op, id) => [op, 'late', {id}], T = [thread('t')];
+  plays('rpc: the request is lost and says nothing of it; given up, sent again, carried out once, answered', T, [[[rpc('c', 'w', 'lost')], [waits(0, 'c')]], [[out('c')], [goes(0, 'c')]], [[rpc('c', 'w', 'ok')], [ran(0, 'c', 'w', 1), waits(0, 'c')]], [[reply('c', 'ok')], [got(0, 'c', 2), goes(0, 'c')]]], {wires});
+  plays('rpc: arrives twice, the other side knows no ids: carried out twice; the second answer is late', T, [[[rpc('c', 'w', 'dup')], [ran(0, 'c', 'w', 1), ran(0, 'c', 'w', 2), waits(0, 'c')]], [[reply('c', 'ok'), reply('c', 'ok')], [got(0, 'c', 1), goes(0, 'c'), late(1, 'c')]]], {wires});
+  plays('rpc: arrives twice, the other side knows its ids: carried out once, recognised once, and again when it is sent again', T, [[[rpc('c', 'd', 'dup')], [ran(0, 'c', 'd', 1), known(0, 'c', 'd'), waits(0, 'c')]], [[out('c'), rpc('c', 'd', 'ok')], [goes(0, 'c'), known(1, 'c', 'd'), waits(1, 'c')]]], {wires});
+  plays('rpc: the answer is lost and says nothing of it; sent again it is carried out a second time, and one answer will do', T, [[[rpc('c', 'w', 'ok'), reply('c', 'lost')], [ran(0, 'c', 'w', 1), waits(0, 'c')]], [[out('c'), rpc('c', 'w', 'ok'), reply('c', 'ok')], [goes(0, 'c'), ran(1, 'c', 'w', 2), waits(1, 'c'), got(2, 'c', 2), goes(2, 'c')]]], {wires});
+  plays('rpc: an answer to a caller that has given up is late; the answer to the first attempt completes the second; a caller that is no thread is neither blocked nor woken', T, [
+    [[rpc('c', 'w', 'ok'), out('c'), reply('c', 'ok')], [ran(0, 'c', 'w', 1), waits(0, 'c'), goes(1, 'c'), late(2, 'c')]], [[rpc('b', 'w', 'ok'), out('b'), rpc('b', 'w', 'lost'), reply('b', 'ok')], [ran(0, 'b', 'w', 1), waits(0, 'b'), goes(1, 'b'), waits(2, 'b'), got(3, 'b', 2), goes(3, 'b')]],
+    [[rpc('x', 'e', 'ok'), reply('x', 'ok')], [ran(0, 'x', 'e', 1), got(1, 'x', 1)]]], {wires: [...wires, {id: 'e', a: ['ext', 'r'], b: ['t', 'l'], kind: 'ipc'}]}); }
+
+/* ---- two things side by side ---- */
+{ const cmp = (a, b) => ({op: 'compare', a, b}), said = (op, a, b, diff = [], onlyA = [], onlyB = [], what = 'values', same = !(diff.length + onlyA.length + onlyB.length)) => [op, 'compared', {a, b, what, same, diff: diff.map(([at, how]) => ({at, how})), onlyA, onlyB}], stale = (op, a, b, by) => [op, 'stale', {a, b, by}];
+  plays('compare, array: the same, dropped when one is written to, then the cell that differs; the same value again changes nothing', ['A', 'B'].map(id => ent(id, 'array', {cols: 2, rowsN: 2})), [
+    [[cmp('A', 'B')], [said(0, 'A', 'B')]], [[O('put', 'B', {at: [1, 0], v: 7})], [stale(0, 'A', 'B', 'B')]], [[cmp('A', 'B'), O('put', 'B', {at: 2, v: '7'}), {op: 'uncompare'}, O('put', 'A', {at: 0, v: 1})], [said(0, 'A', 'B', [[2, 'value']])]]]);
+  plays('compare, record: by name, a field only one has, a field inside another; unfolding changes nothing', [['A', ['len', 'old']], ['B', ['new', 'len']]].map(([id, F]) => ent(id, 'record', {fields: [...F.map(i => ({id: i, label: i, size: 4})), {id: 'in', label: 'in', size: 4, fields: [{id: 'k', label: 'k', size: 4}]}]})), [
+    [[O('write', 'A', {field: 'len', v: 3}), O('write', 'B', {field: 'len', v: '3'}), O('write', 'B', {field: 'in.k', v: 'x'}), cmp('A', 'B')], [said(3, 'A', 'B', [['in.k', 'value']], ['old'], ['new'])]],
+    [[O('zoom', 'A', {field: 'in'}), O('write', 'A', {field: 'in.k', v: 'x'}), cmp('A', 'B')], [stale(1, 'A', 'B', 'A'), said(2, 'A', 'B', [], ['old'], ['new'])]]]);
+  plays('compare, tensor: cells within 1e-9, a cell that differs; two shapes; nothing but a shape', [ent('A', 'tensor', {shape: [1, 2], values: [[1, 2]]}), ent('B', 'tensor', {shape: [1, 2], values: [[1 + 1e-12, 2]]}), ent('C', 'tensor', {shape: [2, 2]}), ent('D', 'tensor', {shape: [1, 2]})], [
+    [[cmp('A', 'B')], [said(0, 'A', 'B')]], [[O('put', 'A', {at: [0, 1], v: 3}), cmp('A', 'B')], [stale(0, 'A', 'B', 'A'), said(1, 'A', 'B', [[[0, 1], 'value']])]], [[cmp('A', 'C'), cmp('A', 'D')], [said(0, 'A', 'C', [], [], [], 'shape', false), said(1, 'A', 'D', [], [], [], 'shape', true)]]]);
+  { const N = (...L) => ({nodes: L.map(([id, label, parent]) => ({id, label, parent}))});
+    plays('compare, tree: another label, another parent, both, and nodes only one has; a tag changes nothing', [ent('A', 'tree', N(['r', 'r'], ['a', 'x', 'r'], ['b', 'y', 'r'], ['c', 'z', 'a'], ['o', 'o', 'r'])), ent('B', 'tree', N(['r', 'r'], ['p', 'p', 'r'], ['a', 'X', 'r'], ['b', 'y', 'a'], ['c', 'Z', 'b']))], [
+      [[cmp('A', 'B'), O('node', 'A', {id: 'a', set: {tag: 't'}}), O('unnode', 'A', {id: 'o'})], [said(0, 'A', 'B', [['a', 'label'], ['b', 'parent'], ['c', 'both']], ['o'], ['p']), stale(2, 'A', 'B', 'A')]]]); }
+  plays('compare, map: a copy is the same as its original, until one of them is changed; a row only one has; an item that moves from one to the other changes both, and the first is named', [['A', ['p', 'q']], ['B', ['p', 'z']]].map(([id, R]) => ent(id, 'map', {rows: R.map(i => ({id: i, label: i}))})), [
+    [[{op: 'move', item: 'm', to: ['A', 'p']}, {op: 'copy', item: 'm', as: 'm2', to: ['B', 'p']}, cmp('A', 'B')], [said(2, 'A', 'B', [], ['q'], ['z'])]], [[{op: 'set', item: 'm2', set: {tag: 'new'}}, cmp('A', 'B')], [stale(0, 'A', 'B', 'B'), said(1, 'A', 'B', [['p', 'items']], ['q'], ['z'])]],
+    [[{op: 'move', item: 'm', to: ['B', 'z']}], [stale(0, 'A', 'B', 'A')]]], {items: things('m'), setup: spawn('m')}); }
+
 /* ---- the setup, several operations in one beat, and the list of events ---- */
 { const t = trace({entities: [ent('n', 'counter', {value: 1})], setup: [O('cas', 'n', {expect: 1, set: 2})], steps: [{text: 't', beats: [O('cas', 'n', {expect: 2, set: 3}), [O('count', 'n', {by: 1}), O('cas', 'n', {expect: 0, set: 9})]]}, {text: 't'}]});
   check('what the setup makes of itself is events[0]; op counts through all beats of a step; a step without beats has none', json(t.events) === json([[{ev: 'cas', op: 0, ent: 'n', ok: true, was: 1}], [{ev: 'cas', op: 0, ent: 'n', ok: true, was: 2}, {ev: 'cas', op: 2, ent: 'n', ok: false, was: 4}], []]), t.events); }
 const listed = [...read('scene-core.md').matchAll(/^\|[^|]*\| `(\w+)` \|/gm)].map(m => m[1]), kinds = new Set(listed);
 check(`every one of the ${kinds.size} events listed in scene-core.md is written out above, and no other`, kinds.size > 0 && json([...kinds].sort()) === json([...used].sort()), {unlisted: [...used].filter(k => !kinds.has(k)), untested: listed.filter(k => !used.has(k))});
 
-/* ---- the eleven real scenes ---- */
-const SCENES = Object.fromEntries(['kafka', 'radix', 'toolbox', 'toolbox-wait', 'toolbox-time', 'toolbox-links', 'toolbox-bytes', 'toolbox-math', 'toolbox-flow', 'toolbox-share'].map(n => [n, JSON.parse(read(`tests/fixtures/zoom-${n}.json`)).scene]));
+/* ---- the twelve real scenes ---- */
+const SCENES = Object.fromEntries(['kafka', 'radix', 'toolbox', 'toolbox-wait', 'toolbox-time', 'toolbox-links', 'toolbox-bytes', 'toolbox-math', 'toolbox-flow', 'toolbox-share', 'toolbox-rpc'].map(n => [n, JSON.parse(read(`tests/fixtures/zoom-${n}.json`)).scene]));
 SCENES.vllm = JSON.parse(read('scenes/vllm.json'));
 for (const [name, scene] of Object.entries(SCENES)) {
-  const {states, events} = trace(scene), ents = new Set(scene.entities.map(e => e.id)), items = new Set([...Object.keys(scene.items || {}), ...states.flatMap(s => Object.keys(s.item))]), some = new Set([...ents, ...items]);
+  const {states, events} = trace(scene), ents = new Set(scene.entities.map(e => e.id)), items = new Set([...Object.keys(scene.items || {}), ...states.flatMap(s => Object.keys(s.item))]), some = new Set([...ents, ...items, ...states.flatMap(s => Object.keys(s.calls || {}))]);
   const groups = [scene.setup || [], ...scene.steps.map(s => (s.beats || []).flat())], bad = [];
   events.forEach((evs, i) => evs.forEach((e, k) => {
     const o = groups[i]?.[e.op], who = [e.who, e.by, e.on, ...(e.woken || [])].filter(v => v !== undefined && e.ev !== 'transitioned');
