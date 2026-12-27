@@ -15,8 +15,9 @@
 - Hub（tailscale 域内）：`http://100.74.9.77:8340/`，systemd 服务 `canvas-hub`
 - 部署：`rsync code-canvas/ → ~/code-canvas/`；serve.py 变更后 `sudo systemctl
   restart canvas-hub`；模板变更**无需**重渲染存量画布（serve 时自动重渲染）
-- 本机测试依赖：playwright 经软链 `code-canvas/node_modules/playwright`
-  （npm 因系统时钟证书问题装不了包，勿删软链）；chromium 用
+- 本机测试依赖：playwright（连同 playwright-core）、esbuild（连同 @esbuild/darwin-arm64）、three 都是
+  `code-canvas/node_modules/` 里的真目录（不进 git；npm 因系统时钟证书问题装不了包，这几个是从本机别处拷来的，
+  **别删这个目录**——删了没法重装。版本和来历见 `code-canvas/mock/3d/tools/env.sh` 开头）；chromium 用
   `CANVAS_TEST_CHROMIUM="$HOME/Library/Caches/ms-playwright/chromium-1217/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"`
 
 ## 环境自检（改动前全绿）

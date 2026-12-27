@@ -1091,3 +1091,16 @@ AI 写代码时代，作者对仓库的认知不退化成"agent 的转述"。控
   **还留着的**：Item 头顶挂标签时名字上沿被压住一点（原有的标签画法）；借用线从前面连到副本时圆球压住"副"字一点；左右并排比较时细线从标题上方掠过；大场景里小牌的字很小；
   先搬再拷写在同一拍时副本从这一拍开始时原件的位置出发、拷完同一拍就改标签则副本一出现就是改后的样子（播放器原有的缺口：一拍里几件事）；
   没验证：手机、转动视角后的样子、副本进通道或流水线、张量超过 8 列折叠时的比较。高负载下两个新用例的走查各有一次页面 30 秒没加载出来，重跑正常。
+- **2026-12-27**：**测试依赖搬进仓库自己的 `node_modules`**（作者批准："搬，你来做"。总负责人自己做的，没有派 agent）。
+  **起因**：playwright 原来是 `code-canvas/node_modules/playwright` 这一个软链，指向桌面下另一个项目的 `node_modules`；esbuild 也在那边；three 在 Google Drive 的同步目录里。
+  桌面开着 iCloud 同步，两处的云盘都会把不常用的文件换成占位、移出本机。12-24 那次是 playwright 的 125 个文件被移走，`require('playwright')` 报出莫名其妙的错；
+  当时把占位文件读了一遍取回来。三天后再看：playwright 两个包 598 个文件里 517 个又成了占位，three 1277 个里 1110 个是占位——取回来不解决问题。
+  **做法**：把 playwright 1.59.1、playwright-core 1.59.1、esbuild 0.27.7、@esbuild/darwin-arm64、three 0.187.0 拷进 `code-canvas/node_modules/`（拷的时候读文件会触发重新下载）。
+  这个目录本来就被 `.gitignore` 忽略，也不在任何同步的盘上。先拷到临时目录，核对后再换：五个包的文件数和来源一致、没有占位文件、大小是真实的（playwright 从占位时的 156K 变回 3.5M）；
+  唯一的零字节文件 `three/src/Three.Legacy.js` 在来源里本来就是空的。然后删掉那个软链（只删链接本身，另一个项目里的那份没动）、把五个包移进来。
+  `mock/3d/tools/env.sh` 的三个默认位置改成从它自己的真实位置往上数到 `code-canvas/node_modules`——它是被 source 进来的，bash 和 zsh 都有，还可能经 `~/.claude/skills/code-3d-tour` 那个软链过来，三种情况都试过。
+  AGENTS.md 里"勿删软链"改成"别删这个目录——npm 因系统时钟证书问题装不了包，删了没法重装"。
+  **验证**：`tools/doctor.sh` 全 OK；`require('playwright')` 解析到仓库里的那份；九个场景页和老引擎的 LevelDB 页用搬过来的 esbuild 和 three 重建，和已提交的逐字节相同；
+  浏览器测试 `toolbox_share.mjs` 39、`zoom.mjs`、`scene_core.mjs` 30、`hub.mjs` 全过；3D 走查 toolbox-wait 84 条全过。全套自检和 `walk_cases.sh` 没有整套重跑。
+  **要知道的**：`node_modules` 不进 git，所以这次搬家是这台机器上的状态，提交里只有 `env.sh` 和 AGENTS.md 的改动。换机器要照 `env.sh` 开头写的版本重装。
+  chromium 本身还在 `~/Library/Caches/ms-playwright/`，那是系统的缓存目录、不同步，但"缓存"两个字意味着它也可能被清掉——这次没动它。
