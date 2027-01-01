@@ -1,0 +1,714 @@
+{
+ "meta": {
+  "mode": "zoom",
+  "title": "LayerFS：给一群 agent 用的版本化文件系统",
+  "short": "LayerFS",
+  "subtitle": "每个 agent 一个完整的文件夹，改完提交，只存变了的部分",
+  "kicker": "总览",
+  "overview": [
+   "LayerFS 解决的问题：很多 agent 同时改同一个项目。每个 agent 都要一个完整、能写的文件夹，又不能每次都复制一份；改完要能留下来，还要能合到一起。",
+   "它的做法：所有版本放在一个 Store 里，每个版本是一棵完整的目录树，相同的内容只存一份。agent 挂载一个分支得到工作区，写下的改动先放在一边，提交时才变成新版本。",
+   "这份教程分三层。最上面这层讲一次完整的来回；点任何一个有颜色的部件，进去看它自己的动画；再点进去是源码。也可以一直按“下一步”，按顺序走完。",
+   "源码摘自 github.com/Ephemeral-AI-Lab/layerfs 的提交 59a99a4（2.0.2 之后的 main），MIT 许可，© 2026 Ephemeral-AI。没有运行 LayerFS 本身：示例里的编号和字节数，是照源码用 Python 重写编码算法算出来的，和仓库测试里写死的值对过。"
+  ],
+  "judgment": {"scope": "一个项目从导入到两个 agent 合并发布：工作区、提交、历史、合并、目录树、对象、磁盘。"}
+ },
+ "modules": [
+  {
+   "id": "workspace",
+   "title": "工作区",
+   "kind": "store",
+   "oneliner": "只读的底版 + 自己的改动",
+   "scene": "scenes/workspace.json",
+   "info": {
+    "kicker": "layerfs-overlay · layerfs-vfs",
+    "role": "给一个 agent 一个完整、能写的文件夹。读到的是底版，写下的是改动，两者在读的时候叠在一起。",
+    "not": "不是项目的一份拷贝，也不保存历史：卸载就没了，想留下必须先提交。",
+    "fields": [
+     ["底版 base root", "ObjectId", "挂载时是分支头那个版本，每次提交之后换成新的；只读"],
+     ["fs_entry", "SQLite 表", "改过的名字；inode 为空表示删掉了"],
+     ["fs_inode", "SQLite 表", "改过的 inode：大小、时间、权限"],
+     ["fs_data", "SQLite 表", "写过的字节，按 4,096 字节一格存"]
+    ],
+    "pitfalls": [
+     "这个 SQLite 文件不求断电安全：日志在内存里，也不等落盘。它本来就是用完即弃的，要留下就提交。",
+     "卸载的行为变过：2.0.0 的手册里，还有没提交的改动就会拒绝，要加 --discard；这份教程钉住的提交里已经改成直接卸、直接丢。",
+     "Linux 上经 FUSE、macOS 上经本机 NFS 接到内核，命令看到的就是普通文件夹。",
+     "底版的内容从 Store 里现取，取过的留在后台进程的缓存里，几个工作区共用。",
+     "“格”是工作区记账用的，固定 4,096 字节；Store 里的“块”按内容切，两回事，见“对象”一段。",
+     "整份重写一个大文件时，写进来的块如果和底版的块一模一样，只记一个引用，不存字节（recognize.rs）。"
+    ]
+   },
+   "pos": [0, 0],
+   "span": [1, 1]
+  },
+  {
+   "id": "tree",
+   "title": "目录树",
+   "kind": "store",
+   "oneliner": "根 → inode 表 → 目录 → 内容",
+   "scene": "scenes/tree.json",
+   "info": {
+    "kicker": "layerfs-content · filesystem",
+    "role": "把一整个文件夹表示成几个不变的页：一张 inode 表，加上每个目录一张名字表。有了根的编号，就能找到这个版本里的任何文件。",
+    "not": "没有忽略规则：.git、被忽略的文件、node_modules 都照样存，所以挂载出来就能直接跑。",
+    "fields": [
+     ["根 FilesystemRoot", "129 字节的对象", "根目录是几号、inode 表在哪；还有项目标识：导入时随机取的，inode 号只在同一个项目里算数"],
+     ["inode 表", "B+ 树", "inode 号 → 种类、名字数、内容、权限和时间"],
+     ["目录", "B+ 树", "名字 → inode 号，按名字排序"],
+     ["inode 号 serial", "整数", "一个文件一个，从不回收再用"],
+     ["对象编号 ObjectId", "32 字节哈希", "由内容算出来，见“对象”一段"]
+    ],
+    "pitfalls": ["同一个文件夹导入两次，根也不一样：根里写着项目标识，每次导入随机取一个。", "两个文件内容相同，只是共用内容对象，不算硬链接；硬链接是共用 inode 号。"]
+   },
+   "pos": [1, 0],
+   "span": [1, 1]
+  },
+  {
+   "id": "commit",
+   "title": "提交",
+   "kind": "component",
+   "oneliner": "封住改动、造对象、换分支头",
+   "scene": "scenes/commit.json",
+   "info": {
+    "kicker": "layerfs-store-service · workspace/commit",
+    "role": "把一个工作区里的改动变成一个新版本，挂到它的分支上。提交期间这个工作区还能继续写。",
+    "not": "不是把整个文件夹扫一遍：只看改动表里有的行，花的功夫跟着改动的多少走。",
+    "fields": [
+     ["第几代 generation", "整数", "改动表的每一行属于哪一代；封住 = 代号加一"],
+     ["Save", "一批新对象", "这次提交新造的对象，从它进 Store"],
+     ["写锁 publish lane", "互斥锁", "只有慢路要先拿着它。SQLite 上整个 Store 一把；PostgreSQL 上一般一个分支一把，带 --force 时也是整个 Store 一把"],
+     ["expected_head", "CommitId", "这次提交是基于哪个分支头做的；对不上就不换"]
+    ],
+    "pitfalls": [
+     "源码里把写进分支也叫 publish，和往 main 发布（branch publish）不是一回事。",
+     "快路有条件，主要是：没带 --force；写了 --expected 的话，它得等于这个工作区出发时的头；对象还整套留在内存里。250 毫秒里连着抢输两次的分支，会先直接走慢路，过一会儿自动恢复。",
+     "需要合并的提交，换底版前后会短暂挡一下写。合并要动的文件，如果提交开始后你自己又写过，这次提交会被拒绝，分支上什么都不写。",
+     "有冲突之后，代码允许改掉标记再提交；项目写给 agent 的指南更保守：卸载、重新挂载、把这一步重做一遍再提交。",
+     "workspace commit --force 不合并：直接换掉分支头，被换掉的那个版本记在新版本里。"
+    ]
+   },
+   "pos": [2, 0],
+   "span": [1, 1]
+  },
+  {
+   "id": "history",
+   "title": "历史",
+   "kind": "state",
+   "oneliner": "Layer、Commit、Branch",
+   "scene": "scenes/history.json",
+   "info": {
+    "kicker": "layerfs-history · layerfs-persistence",
+    "role": "记住每个版本的根是谁、从哪来，以及每个分支现在指着哪个版本。它只存记录和指针，从不打开文件内容。",
+    "not": "main 不是普通分支：不能挂载，也不能直接写，只能从它开分支、往它上面发布。",
+    "fields": [
+     ["Commit", "不变的记录", "一次提交：根、上一个 Commit、起点；合并出来的还有第二个来历"],
+     ["Layer", "不变的记录", "main 上的一次发布：根、上一个 Layer、来自哪个 Commit"],
+     ["Branch", "会变的一行", "名字、起点 base_layer、头 head_commit、从哪分出来"],
+     ["main 的头", "会变的指针", "存在项目（LayerStack）那一行里"]
+    ],
+    "pitfalls": [
+     "L1 的根（6d72）和 C1 的根（b8f0）不一样：发布时，改过的文件会换成发布时刻的时间，所以 inode 表和根是新的，文件内容不变。",
+     "没有合并就想盖过 main，要写 --force。被跳过的 Layer 还在历史里，也会记下跳过了几个。",
+     "32 字节是哈希；33 字节的那些前面多 1 字节，标明它是哪一种记录。"
+    ]
+   },
+   "pos": [0, 1],
+   "span": [1, 1]
+  },
+  {
+   "id": "merge",
+   "title": "合并",
+   "kind": "component",
+   "oneliner": "祖先、我们、他们，逐个文件裁决",
+   "scene": "scenes/merge.json",
+   "info": {
+    "kicker": "layerfs-content · merge",
+    "role": "把两条线上的改动合成一棵树。对两边都动过的文件，按固定的顺序判一次：取谁的、逐行拼、还是算冲突。",
+    "not": "不看提交的先后，也不重放每次提交：只比三棵树的最终样子。",
+    "fields": [
+     ["祖先 base", "一棵树的根", "两边历史里最近的共同版本"],
+     ["我们 ours", "一棵树的根", "接收合并的那一边：要更新的分支"],
+     ["他们 theirs", "一棵树的根", "被合进来的那一边"],
+     ["/.lww", "文本文件", "写法像 .gitignore：匹配到的文件不合并，取后写的"]
+    ],
+    "pitfalls": [
+     "“一样”指字节一样，不看对象编号：同样的字节，切块的历史不同，编号可能不同。",
+     "文本 = 合法的 UTF-8、没有空字节、每份不超过 8 MiB；超过 1 MiB 的还限行数，提交时拿着写锁合的只到 1 MiB。不是文本又两边都改了，直接算冲突。",
+     "另存一份再改名会换一个 inode 号。这种文件按名字来对，不会变成“删一个、加一个”。",
+     "两边把同一个文件的权限改成不同的值，也算冲突。"
+    ]
+   },
+   "pos": [1, 1],
+   "span": [1, 1]
+  },
+  {
+   "id": "objects",
+   "title": "对象",
+   "kind": "store",
+   "oneliner": "编号从内容来，相同的只存一份",
+   "scene": "scenes/objects.json",
+   "info": {
+    "kicker": "layerfs-content · layerfs-storage",
+    "role": "把所有内容（文件、目录页、inode 页、根）都存成不变的对象，用内容的哈希当编号。相同的内容自然只有一份。这一段只画文件内容，目录页、inode 页和根也存在同一个库里。",
+    "not": "不是按文件名找东西：库里只有编号。名字在目录树里。",
+    "fields": [
+     ["ObjectId", "32 字节", "BLAKE3(固定前缀 + 整个信封)"],
+     ["WholeFile", "对象", "128 KiB 以下的文件，整个一份"],
+     ["Chunk", "对象", "大文件的一块：一般 8 到 32 KiB，最后一块可以更小"],
+     ["ExtentLeaf", "对象", "块清单：每块的编号、从块里第几个字节起、用多长"],
+     ["FileState", "对象", "文件头：文件多长、清单是哪个对象"]
+    ],
+    "config": [["small_file_threshold", "131072", "到这个大小就切块"], ["最小 / 目标 / 最大块", "8192 / 16384 / 32768", "切口的范围，写死在规则里"]],
+    "pitfalls": [
+     "这次插一行只变了 1 块。换个插入点，可能要过两三块切口才重新对上。",
+     "原地改几个字节（不另存）更省：没碰到的块连切都不用切，只给改动的那一小段建新块。",
+     "对象不会被改写，但会被回收：没有版本再用到的，由 store compact 清掉。",
+     "这里的字节数都是压缩前的。落到磁盘上还要小得多，见下一段“磁盘”。"
+    ]
+   },
+   "pos": [2, 1],
+   "span": [1, 1]
+  },
+  {
+   "id": "storage",
+   "title": "磁盘",
+   "kind": "store",
+   "oneliner": "压缩、只存差异、打包",
+   "scene": "scenes/storage.json",
+   "info": {
+    "kicker": "layerfs-storage",
+    "role": "把对象变成磁盘上的记录：能压就压，能只存差异就只存差异，攒成一个个不再改动的包。读的时候还原，并且核对编号。",
+    "not": "不影响编号：编号在压缩之前就由内容定了。同一个对象换种写法存，编号不变。",
+    "fields": [
+     ["包 pack", "数据库里的一行字节", "默认配置下最多 16 组、256 KiB，写完不再改"],
+     ["位置表", "数据库里的一张表", "对象编号 → 种类、长度、哪个包、第几组、第几条。参照是谁写在记录自己里，不在这张表里"],
+     ["差异 PREFIX", "一条记录", "参照的编号 + 拿参照压出来的内容"],
+     ["整份 FULL", "一条记录", "不靠别人就能还原"]
+    ],
+    "config": [["块最多接几层", "8", "0 就是不存差异"], ["整文件最多接几层", "16", "同上"]],
+    "pitfalls": [
+     "位置在程序里从 0 数起，图上从 1 数起。",
+     "没有线索的小文件（128 KiB 以下），会去找最近存过的、长得像的文件当参照；大文件的块没有线索就存整份。",
+     "树和元数据那一道一组一起压，用的是 zstd 1 级；目录页、inode 页、块清单也可以只存和旧页的差异，这里没画。",
+     "Store 也可以放在 PostgreSQL 里，包的格式一样。",
+     "README 说还不保证断电不丢（No power-loss durability is claimed yet）：重建不了的数据要另外留一份。"
+    ]
+   },
+   "pos": [0, 2],
+   "span": [1, 1]
+  }
+ ],
+ "cards": [
+  {
+   "id": "ws_open",
+   "title": "initialize()",
+   "file": "engine/crates/layerfs-overlay/src/backing/startup.rs",
+   "lines": [63, 85],
+   "blocks": [[68, 71, "只支持 macOS 和 Linux"], [72, 80, "新建一个只有自己能读写的文件；同名文件已经存在就失败"], [81, 85, "把空模板整个复制进来：表都在，一行数据也没有"]]
+  },
+  {
+   "id": "ws_write",
+   "title": "write()",
+   "file": "engine/crates/layerfs-vfs/src/operations/file/write.rs",
+   "ranges": [[11, 34], [38, 47], [56, 67], [75, 88]],
+   "blocks": [
+    [19, 29, "一次最多写一个窗口；这个 inode 必须存在"],
+    [30, 34, "目录和符号链接不能这样写"],
+    [38, 47, "从哪写起：给定的位置，或者文件末尾"],
+    [56, 67, "inode 的新值：大小、修改时间"],
+    [75, 86, "只交出新字节和这一行 inode。底版里原来的字节不用读：没盖到的继续沿用它"]
+   ]
+  },
+  {
+   "id": "ws_schema",
+   "title": "fs_entry、fs_data 两张表",
+   "file": "engine/crates/layerfs-overlay/sql/schema.sql",
+   "ranges": [[26, 34], [45, 56]],
+   "blocks": [
+    [26, 34, "名字表：哪个目录下的哪个名字，指向几号 inode。inode 为空 = 这个名字被删掉了"],
+    [45, 56, "数据表：一行是一格 4,096 字节，或连着的几格；validity 是位图，记着哪些字节真的写过"]
+   ],
+   "name": "fs_entry"
+  },
+  {
+   "id": "ws_bound",
+   "title": "SourceView::bound()",
+   "file": "engine/crates/layerfs-vfs/src/binding/view.rs",
+   "lines": [183, 213],
+   "blocks": [
+    [192, 196, "先查自己的改动。有这一行就用它；这一行写着“没了”，就当文件不存在"],
+    [197, 207, "没有这一行，再到底版的目录树里找"],
+    [208, 212, "读底版的工夫里可能刚有人写过，所以再查一次自己的改动"]
+   ]
+  },
+  {
+   "id": "ws_list",
+   "title": "SourceView::list_from_window()",
+   "file": "engine/crates/layerfs-vfs/src/operations/namespace/list.rs",
+   "ranges": [[60, 65], [107, 144]],
+   "blocks": [
+    [60, 65, "拿到自己这边的一页名字，和底版合成一份列表"],
+    [107, 115, "两边都按名字排好序，一次走一个名字"],
+    [116, 127, "比一比：下一个名字是底版的、自己的，还是两边都有"],
+    [128, 139, "自己有这一行就听自己的；写着“没了”的直接跳过"],
+    [140, 143, "只有底版有，就照底版列出来"]
+   ]
+  },
+  {
+   "id": "ws_read",
+   "title": "Overlay::compose_layers()",
+   "file": "engine/crates/layerfs-overlay/src/payload/stream.rs",
+   "ranges": [[400, 406], [457, 484]],
+   "blocks": [
+    [400, 406, "拿到这个文件在自己这边的各层"],
+    [457, 465, "从新到旧一层层看；要的字节都有着落了就停"],
+    [466, 472, "这一层写过的字节先拿走"],
+    [473, 475, "截断过的部分不再往下看"],
+    [477, 483, "还没着落的字节记成一段，出去再到底版里取"]
+   ]
+  },
+  {
+   "id": "ws_remove",
+   "title": "remove()",
+   "file": "engine/crates/layerfs-vfs/src/operations/namespace/remove.rs",
+   "ranges": [[7, 13], [27, 68]],
+   "blocks": [
+    [7, 13, "一条“没了”的记录：父目录、名字、下面原来有没有这个名字"],
+    [34, 45, "先弄清这个名字现在指着谁；信息不够就下一轮再来"],
+    [46, 51, "目录和文件不能用错命令；目录不空不能删"],
+    [52, 67, "交出去的改动有三样：文件少了一个名字、目录变了、这个名字“没了”"]
+   ]
+  },
+  {
+   "id": "ws_drop",
+   "title": "Backing::drop()",
+   "file": "engine/crates/layerfs-store-service/src/workspace/owner/roster/backing.rs",
+   "lines": [99, 117],
+   "blocks": [[101, 104, "没有走到正常卸载、或连接没关好，就不删：宁可留下文件"], [105, 113, "删掉这个 SQLite 文件"], [114, 116, "告诉名册：这个工作区没了"]],
+   "name": "drop"
+  },
+  {
+   "id": "tr_root",
+   "title": "struct FilesystemRoot",
+   "file": "core/crates/layerfs-content/src/filesystem/root.rs",
+   "ranges": [[39, 46], [89, 95]],
+   "blocks": [[39, 46, "一个版本的根：规则、项目标识、根目录是几号、inode 表在哪"], [89, 95, "改内容时只换 inode 表，别的都沿用"]],
+   "name": "FilesystemRoot"
+  },
+  {
+   "id": "tr_inode",
+   "title": "struct InodeValue",
+   "file": "core/crates/layerfs-content/src/object/inode_leaf.rs",
+   "ranges": [[148, 160], [183, 199]],
+   "blocks": [[148, 160, "一行有什么：种类、几个名字指着它、内容在哪、权限和时间"], [183, 199, "编码成固定的 73 字节；权限和时间直接写在里面"]],
+   "name": "InodeValue"
+  },
+  {
+   "id": "tr_dir",
+   "title": "CompactDirectory：目录页",
+   "file": "core/crates/layerfs-content/src/filesystem/tree/pages/format.rs",
+   "ranges": [[136, 141], [244, 251]],
+   "blocks": [[136, 141, "键是名字，值只是一个 inode 号"], [244, 251, "一行占多少：2 字节长度 + 名字 + 8 字节 inode 号"]],
+   "name": "CompactDirectory"
+  },
+  {
+   "id": "tr_resolve",
+   "title": "FilesystemRead::resolve()",
+   "file": "core/crates/layerfs-content/src/filesystem/read.rs",
+   "lines": [104, 135],
+   "blocks": [
+    [105, 108, "从根目录开始，先取它那一行"],
+    [109, 115, "一次走一段路径；走到的必须是目录"],
+    [116, 131, "在这个目录的表里查名字，查不到就是没有这个文件"],
+    [132, 134, "查到是几号，再回 inode 表取那一行，接着走下一段"]
+   ],
+   "name": "resolve"
+  },
+  {
+   "id": "tr_update",
+   "title": "update：只重写动过的目录",
+   "file": "core/crates/layerfs-content/src/filesystem/construction/operation.rs",
+   "ranges": [[475, 484], [497, 530], [563, 572]],
+   "blocks": [
+    [475, 484, "名字没变的目录，沿用原来的那一页"],
+    [497, 512, "名字变了的目录：每个名字比一下改之前和改之后是几号"],
+    [513, 529, "先加后减：改名时“几个名字”不会中途掉到 0"],
+    [563, 572, "这个目录的新页，写回它自己那一行"]
+   ],
+   "name": "change_rows"
+  },
+  {
+   "id": "tr_serial",
+   "title": "next_serial_with_low_water()",
+   "file": "engine/crates/layerfs-vfs/src/binding/serials.rs",
+   "ranges": [[6, 8], [24, 40], [53, 84]],
+   "blocks": [
+    [6, 8, "一次领 1,024 个；没用完的也作废，不回收"],
+    [24, 40, "挂载时先领一段放在手里；手里已经有就不领"],
+    [53, 76, "手里还有，就发下一个"],
+    [77, 84, "用完了，再去领一段"]
+   ]
+  },
+  {
+   "id": "tr_page",
+   "title": "分页的上下限",
+   "file": "core/crates/layerfs-content/src/filesystem/limits.rs",
+   "ranges": [[9, 10], [25, 34]],
+   "blocks": [[9, 10, "一页最大 8 KiB"], [25, 28, "一张叶子页放 50 到 100 个 inode"], [29, 34, "上层页管 64 到 127 张下层页；太空的页要合并"]],
+   "name": "MAXIMUM_INODE_LEAF_ROWS"
+  },
+  {
+   "id": "cm_idle",
+   "title": "commit_admitted()：没改动就不提交",
+   "file": "engine/crates/layerfs-store-service/src/workspace/commit/run.rs",
+   "lines": [219, 247],
+   "blocks": [[219, 225, "问一下工作区现在的状态"], [227, 233, "没有改过的文件和名字，也没有没收尾的上一次提交"], [234, 247, "分支头也没动，就回答 UpToDate：不封、不存、不排队"]],
+   "name": "UpToDate"
+  },
+  {
+   "id": "cm_capture",
+   "title": "Overlay::capture()",
+   "file": "engine/crates/layerfs-overlay/src/generation/capture.rs",
+   "lines": [51, 87],
+   "blocks": [
+    [53, 65, "上一次还没收尾，或者还有没回完的写请求，就先不封"],
+    [66, 79, "只改几个数：当前代封住，编号加一，新的写入进下一代"],
+    [80, 85, "返回一张凭据：封的是哪一代、底版是谁"]
+   ]
+  },
+  {
+   "id": "cm_build",
+   "title": "commit_admitted()：造对象",
+   "file": "engine/crates/layerfs-store-service/src/workspace/commit/run.rs",
+   "lines": [274, 299],
+   "blocks": [[277, 283, "开一次 Save：这次新造的对象都从它进 Store"], [284, 288, "照着封住的那一代造对象，得到候选的根"], [289, 299, "造到一半失败，就带着原因退回"]],
+   "name": "construct"
+  },
+  {
+   "id": "cm_fused",
+   "title": "publish_fused()",
+   "file": "engine/crates/layerfs-store-service/src/workspace/commit/fused.rs",
+   "ranges": [[225, 232], [242, 258], [278, 297]],
+   "blocks": [
+    [225, 232, "对象可能已经单独存好了，那就只差提交记录"],
+    [242, 258, "还没存的对象、名字线索、提交记录，一起放进一个事务（这里的 publish 指写进分支，不是发布到 main）"],
+    [278, 291, "成功：这次提交已经写进去了"],
+    [292, 297, "没抢到，多半是头被别人换了：对象改为单独存好，回去走慢路"]
+   ],
+   "name": "publish.fused"
+  },
+  {
+   "id": "cm_lane",
+   "title": "commit_admitted()：慢路",
+   "file": "engine/crates/layerfs-store-service/src/workspace/commit/run.rs",
+   "lines": [510, 570],
+   "blocks": [
+    [510, 513, "已经有冲突就不用再往下走"],
+    [515, 524, "快路没走通：在锁外面重读一次分支头"],
+    [525, 541, "拿写锁（lane）"],
+    [542, 547, "拿到以后再读一次：没变就不用再合"],
+    [549, 570, "变了，就把多出来的改动合进来；锁里只做小的合并"]
+   ],
+   "name": "publish_lane"
+  },
+  {
+   "id": "cm_conflict",
+   "title": "commit_admitted()：有冲突就不写进分支",
+   "file": "engine/crates/layerfs-store-service/src/workspace/commit/run.rs",
+   "lines": [723, 760],
+   "blocks": [
+    [723, 742, "有冲突：分支上什么都不写；合并结果装成这个工作区自己的底版，记着哪些文件要改"],
+    [743, 758, "没冲突：快路已经成功就用它的结果，否则在锁里写提交记录"],
+    [759, 760, "放掉锁"]
+   ],
+   "name": "conflicted"
+  },
+  {
+   "id": "cm_install",
+   "title": "Overlay::install()",
+   "file": "engine/crates/layerfs-overlay/src/generation/install.rs",
+   "lines": [16, 32],
+   "blocks": [[17, 20, "还有人在读旧底版，就先等"], [21, 29, "底版换成新的根；封住的那一代以下都算装好了"], [30, 31, "旧的行排队慢慢删，不耽误现在"]]
+  },
+  {
+   "id": "hist_fork",
+   "title": "fork()",
+   "file": "engine/crates/layerfs-persistence/src/history/graph/branch.rs",
+   "ranges": [[588, 596], [610, 651]],
+   "blocks": [
+    [588, 596, "从一个 Layer 开：起点就是它，头是空的"],
+    [610, 627, "从一个 Commit 开：它得在来源分支的历史里；起点跟着它走，头就是它"],
+    [630, 646, "要写的就是这一行：名字、起点、头、从哪分出来的"],
+    [647, 650, "读回来确认，返回"]
+   ]
+  },
+  {
+   "id": "hist_commit",
+   "title": "commit_branch()",
+   "file": "engine/crates/layerfs-persistence/src/history/graph/commit.rs",
+   "ranges": [[141, 152], [177, 226]],
+   "blocks": [
+    [141, 152, "分支的头或起点变了就拒绝；带 --force 时只看起点"],
+    [177, 183, "新的根和现在的一样：没有变化，不写"],
+    [184, 197, "写一条新的 Commit 记录"],
+    [201, 220, "换分支头，条件是它还是刚才读到的那个；改到 0 行就拒绝"],
+    [221, 226, "成功，返回这条记录"]
+   ],
+   "name": "ADVANCE_BRANCH"
+  },
+  {
+   "id": "hist_check",
+   "title": "safe_to_publish()",
+   "file": "engine/crates/layerfs-store-service/src/history/publication.rs",
+   "lines": [98, 130],
+   "blocks": [
+    [98, 106, "main 的头还是分支的起点：可以"],
+    [107, 116, "main 现在的树就是这次要发布的树，或者来自同一个 Commit：可以"],
+    [117, 130, "main 的头是这个分支自己上次发布的，而且这次包含它：可以；否则不行"]
+   ]
+  },
+  {
+   "id": "hist_layer",
+   "title": "add_layer()",
+   "file": "engine/crates/layerfs-persistence/src/history/graph/layerstack.rs",
+   "ranges": [[431, 445], [451, 460], [498, 515]],
+   "blocks": [
+    [431, 436, "main 的头和来的时候不一样：拒绝"],
+    [440, 445, "树和 main 现在的一样：没有变化"],
+    [451, 460, "一条 Layer 记录：上一个、根、来自哪个分支的哪个 Commit"],
+    [498, 513, "插入它，再换 main 的头；改到 0 行说明被人抢先"]
+   ],
+   "name": "LayerRecord"
+  },
+  {
+   "id": "hist_merge",
+   "title": "merge()：合并出来的 Commit",
+   "file": "engine/crates/layerfs-store-service/src/history/branch.rs",
+   "lines": [599, 639],
+   "blocks": [
+    [599, 611, "新的起点：合进来的是 main，就用 main 的头"],
+    [612, 619, "上一个是自己的头，第二个来历是对方，根是合并的结果"],
+    [620, 636, "说明、逐条裁决、统计"],
+    [637, 639, "一次写事务，把分支换过去"]
+   ],
+   "name": "MergeCommit"
+  },
+  {
+   "id": "mg_roots",
+   "title": "merge_roots()",
+   "file": "core/crates/layerfs-content/src/merge/roots.rs",
+   "lines": [54, 79],
+   "blocks": [[54, 65, "先假定结果就是他们的根"], [66, 75, "我们没动过，或者两边一样：用他们的"], [76, 79, "他们没动过：用我们的"]],
+   "name": "ours"
+  },
+  {
+   "id": "mg_side",
+   "title": "smaller_side()",
+   "file": "core/crates/layerfs-content/src/merge/roots.rs",
+   "lines": [147, 169],
+   "blocks": [[147, 158, "两边轮流探，看谁的 inode 表和祖先差得少"], [159, 168, "先探完的那边改动少，就沿着它走；一样多就走我们这边"]]
+  },
+  {
+   "id": "mg_walk",
+   "title": "window()：一批一批看改过的文件",
+   "file": "core/crates/layerfs-content/src/merge/serial/walk.rs",
+   "lines": [344, 371],
+   "blocks": [
+    [344, 352, "拿到这一边改过的一批 inode 号，最多 256 个"],
+    [353, 355, "用同样的 inode 号，到另一边把它们的值取来"],
+    [356, 363, "两边的值一样，就不用管"],
+    [364, 370, "不一样：第一遍做裁决，第二遍写结果"]
+   ]
+  },
+  {
+   "id": "mg_gets",
+   "title": "Decider::gets()",
+   "file": "core/crates/layerfs-content/src/merge/decide/entries.rs",
+   "lines": [386, 407],
+   "blocks": [
+    [386, 393, "给一个文件的三份，问该听哪边的"],
+    [394, 397, "两边一样，或者我们没动：取他们的"],
+    [398, 400, "他们没动：取我们的"],
+    [401, 404, "两边都动了：看 /.lww 里有没有管它的规则"],
+    [405, 406, "有，就比修改时间，晚的赢；一样晚算我们的"]
+   ]
+  },
+  {
+   "id": "mg_decide",
+   "title": "Decider::decide()",
+   "file": "core/crates/layerfs-content/src/merge/decide/entries.rs",
+   "ranges": [[419, 434], [440, 481]],
+   "blocks": [
+    [419, 434, "前两条规则能定的，直接取"],
+    [440, 452, "两边都是普通文件：拿到三份文本；不是文本或太大，就算冲突"],
+    [453, 466, "逐行合并；还有对不上的行，记成冲突"],
+    [468, 481, "一边删了、一边还在：算冲突，记下是谁删的"]
+   ],
+   "name": "merge3"
+  },
+  {
+   "id": "mg_text",
+   "title": "chunks()：逐行三方合并",
+   "file": "core/crates/layerfs-content/src/merge/decide/text.rs",
+   "lines": [67, 108],
+   "blocks": [
+    [78, 82, "这一段我们没动：用他们的"],
+    [83, 86, "他们没动，或者两边改得一样：用我们的"],
+    [87, 94, "两边改得不一样：两份都写进去，用标记隔开"],
+    [96, 107, "三份都有的行当作界线，一段一段往下比"]
+   ]
+  },
+  {
+   "id": "mg_end",
+   "title": "merge_inner()：branch merge 怎么收场",
+   "file": "engine/crates/layerfs-store-service/src/history/branch.rs",
+   "ranges": [[472, 496], [553, 583]],
+   "blocks": [
+    [472, 474, "有冲突：这次造的东西整个丢掉"],
+    [475, 496, "回一个 Conflict，写明几个文件冲突、什么都没改"],
+    [553, 568, "没冲突：给因此变了内容的文件盖上合并的时间，得到最后的根"],
+    [569, 583, "把新对象存进 Store"]
+   ],
+   "name": "stamp_branch_merge"
+  },
+  {
+   "id": "ob_env",
+   "title": "encode_bytes_object_to()",
+   "file": "core/crates/layerfs-content/src/object/codec.rs",
+   "lines": [51, 68],
+   "blocks": [[52, 62, "先查大小有没有超限"], [63, 67, "依次写：LFSO、类型、两个长度、内容"]]
+  },
+  {
+   "id": "ob_id",
+   "title": "ObjectId::for_bytes()",
+   "file": "core/crates/layerfs-content/src/object/id.rs",
+   "lines": [58, 67],
+   "blocks": [[58, 62, "大一点的对象走对齐的快算法，结果一样"], [63, 66, "固定前缀 + 信封里的全部字节，算一个 BLAKE3"]],
+   "name": "for_bytes"
+  },
+  {
+   "id": "ob_repr",
+   "title": "representation()",
+   "file": "core/crates/layerfs-content/src/policy.rs",
+   "lines": [119, 128],
+   "blocks": [[120, 127, "空文件；没到线的整存；到线的切块"]]
+  },
+  {
+   "id": "ob_scan",
+   "title": "scan_region()",
+   "file": "core/crates/layerfs-content/src/file/cdc.rs",
+   "lines": [133, 152],
+   "blocks": [[134, 138, "一次看两个字节"], [139, 144, "哈希左移、加上这个字节对应的随机数；规定的几位全是 0，就切在这里"], [145, 149, "第二个字节同样来一遍"]]
+  },
+  {
+   "id": "ob_cut",
+   "title": "Scanner::consume()",
+   "file": "core/crates/layerfs-content/src/file/cdc.rs",
+   "ranges": [[163, 168], [175, 233]],
+   "blocks": [
+    [163, 168, "流式的：来一段字节就切一段"],
+    [176, 184, "每块先攒够 8 KiB，这一段根本不找切口"],
+    [186, 199, "16 KiB 以内：要求更多位是 0"],
+    [200, 218, "过了 16 KiB：要求的位数变少，最远找到 32 KiB"],
+    [220, 226, "找到了：切出一块，接着切下一块"],
+    [228, 233, "到 32 KiB 还没找到：硬切"]
+   ]
+  },
+  {
+   "id": "ob_build",
+   "title": "construct_bytes_in()、construct_chunked()",
+   "file": "core/crates/layerfs-content/src/file/construction/bytes.rs",
+   "ranges": [[269, 296], [352, 379]],
+   "blocks": [[269, 292, "小文件：编码、算编号、交出去，它自己就是文件头"], [293, 296, "大文件去切块"], [352, 361, "一边切块一边攒块清单"], [362, 373, "最后写文件头"]],
+   "name": "construct_chunked"
+  },
+  {
+   "id": "ob_place",
+   "title": "place()：已经有了就不写",
+   "file": "core/crates/layerfs-storage/src/save/prepare/wave.rs",
+   "lines": [321, 357],
+   "blocks": [[321, 325, "按编号到库里找"], [326, 337, "有，而且种类和长度都对：直接沿用，不读回来比"], [338, 355, "没有：排进这次要写的队伍"]],
+   "name": "reused"
+  },
+  {
+   "id": "st_lane",
+   "title": "PackLane::for_role()",
+   "file": "core/crates/layerfs-storage/src/pack/layout.rs",
+   "lines": [184, 200],
+   "blocks": [[186, 187, "整文件、块，各走各的道"], [188, 198, "剩下的都是树和元数据，走同一条"]]
+  },
+  {
+   "id": "st_full",
+   "title": "encode_representation()",
+   "file": "core/crates/layerfs-storage/src/encoding/delta/full.rs",
+   "lines": [190, 247],
+   "blocks": [
+    [190, 196, "有参照：拿它当前文压，得到差异"],
+    [197, 217, "没有参照：先压开头一小段探一探，压不动就原样存"],
+    [218, 234, "整份压一遍；没变小也原样存"],
+    [238, 247, "定下走哪条道，写成一条记录"]
+   ],
+   "name": "compress_prefix"
+  },
+  {
+   "id": "st_hint",
+   "title": "PredecessorCursor::hint()：和谁比",
+   "file": "core/crates/layerfs-content/src/file/mapping/predecessor.rs",
+   "lines": [95, 130],
+   "blocks": [
+    [100, 107, "问的是：新文件从 start 开始的这一段，旧文件同一位置上是哪一块"],
+    [108, 120, "顺着旧文件的块清单往前走，第一个盖住这个位置的就是"],
+    [121, 129, "清单太长或者走完了，就不给线索，那一块存整份"]
+   ],
+   "name": "hint"
+  },
+  {
+   "id": "st_select",
+   "title": "select_after_trial()：整份还是差异",
+   "file": "core/crates/layerfs-storage/src/encoding/delta/select.rs",
+   "ranges": [[658, 689], [699, 714], [730, 739]],
+   "blocks": [
+    [658, 678, "还原出参照，拿它压一遍，得到差异"],
+    [679, 689, "差异更短才算赢；如果是改和最前面那份比的，还要求不超过整份的一半"],
+    [699, 714, "赢了：记下它是第几层"],
+    [730, 739, "没赢：存整份"]
+   ],
+   "name": "encode_prefix"
+  },
+  {
+   "id": "st_cap",
+   "title": "trial_base()：接在谁后面",
+   "file": "core/crates/layerfs-storage/src/encoding/delta/trial.rs",
+   "lines": [283, 311],
+   "blocks": [[290, 295, "到上限了吗？连同前面那些一起还原，会不会太大"], [296, 298, "都没超：就接在它后面"], [299, 310, "超了：找到最前面的那份整份，改和它比"]],
+   "name": "trial_base"
+  },
+  {
+   "id": "st_place",
+   "title": "Packer::place()",
+   "file": "core/crates/layerfs-storage/src/save/publish/seal.rs",
+   "lines": [432, 473],
+   "blocks": [
+    [440, 446, "从预留的一段里取下一个包号"],
+    [447, 453, "把几组记录拼成一个包，算一个校验，封上"],
+    [454, 469, "每个对象记下位置：哪个包、第几组、第几条"],
+    [470, 472, "排进等着写进 Store 的队伍"]
+   ]
+  },
+  {
+   "id": "st_rebuild",
+   "title": "walk()、rebuild()",
+   "file": "core/crates/layerfs-storage/src/encoding/delta/read.rs",
+   "ranges": [[284, 320], [492, 517]],
+   "blocks": [
+    [286, 301, "从要读的那条往前走：它有参照，就接着找；没有，就是整份，停"],
+    [302, 314, "查位置表取出参照；它必须是同一种对象，而且比这一条先写"],
+    [499, 506, "从整份开始，每一条都拿前一条当参照还原"],
+    [507, 513, "重新算哈希，和编号比；不一样就报错"],
+    [514, 516, "它成了下一条的参照"]
+   ],
+   "name": "rebuild"
+  }
+ ]
+}

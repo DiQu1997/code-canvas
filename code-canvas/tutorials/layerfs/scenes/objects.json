@@ -1,0 +1,282 @@
+{
+ "title": "内容怎么变成带编号的对象",
+ "subtitle": "编号从内容算出来；小文件整存，大文件按内容切块",
+ "intro": "LayerFS 里的一切最后都存成对象。看两件事：编号怎么来、为什么相同的内容只存一份；一个 146,561 字节的文件中间插一行，为什么只多存一块。",
+ "items": {"l": {"label": "旧", "color": "c6"}, "a": {"label": "新", "color": "c1"}, "ok": {"label": "沿用", "color": "c6"}},
+ "entities": [
+  {
+   "id": "env",
+   "type": "record",
+   "title": "一个对象的样子",
+   "x": 10,
+   "y": 45,
+   "w": 430,
+   "h": 122,
+   "kind": "envelope",
+   "unit": "字节",
+   "fields": [
+    {"id": "magic", "label": "LFSO 和类型", "size": 5},
+    {"id": "len", "label": "两个长度", "size": 8},
+    {"id": "head", "label": "内层的头", "size": 10},
+    {"id": "body", "label": "正文", "size": 11}
+   ],
+   "card": ["ob_env", "ob_id"]
+  },
+  {
+   "id": "size",
+   "type": "gate",
+   "title": "到切块的线了吗",
+   "x": 704,
+   "y": 45,
+   "w": 276,
+   "h": 100,
+   "kind": "128 KiB",
+   "rules": [{"id": "s", "a": "大小", "cmp": ">=", "b": "线"}],
+   "card": "ob_repr"
+  },
+  {
+   "id": "store",
+   "type": "array",
+   "title": "对象库（编号只写前 4 位）",
+   "x": 470,
+   "y": 84,
+   "w": 202,
+   "h": 116,
+   "kind": "id → bytes",
+   "cols": 4,
+   "rowsN": 4,
+   "count": false,
+   "card": "ob_place"
+  },
+  {
+   "id": "f1",
+   "type": "record",
+   "title": "catalog.csv 改之前",
+   "x": 10,
+   "y": 215,
+   "w": 970,
+   "h": 150,
+   "kind": "146,561 B",
+   "unit": "字节",
+   "fields": [
+    {"id": "c1", "label": "块 1", "size": 23952},
+    {"id": "c2", "label": "块 2", "size": 15750},
+    {"id": "c3", "label": "块 3", "size": 17625},
+    {"id": "c4", "label": "块 4", "size": 16510},
+    {"id": "c5", "label": "块 5", "size": 18120},
+    {"id": "c6", "label": "块 6", "size": 21096},
+    {"id": "c7", "label": "块 7", "size": 17992},
+    {"id": "c8", "label": "块 8", "size": 15516}
+   ],
+   "cursors": [{"id": "w", "label": "滑动窗口", "color": "c1", "at": 0}],
+   "card": ["ob_scan", "ob_cut"]
+  },
+  {
+   "id": "f2",
+   "type": "record",
+   "title": "catalog.csv 改之后（第 1,500 行后面插了一行）",
+   "x": 10,
+   "y": 395,
+   "w": 970,
+   "h": 122,
+   "kind": "146,583 B",
+   "unit": "字节",
+   "fields": [
+    {"id": "c1", "label": "块 1", "size": 23952},
+    {"id": "c2", "label": "块 2", "size": 15772},
+    {"id": "c3", "label": "块 3", "size": 17625},
+    {"id": "c4", "label": "块 4", "size": 16510},
+    {"id": "c5", "label": "块 5", "size": 18120},
+    {"id": "c6", "label": "块 6", "size": 21096},
+    {"id": "c7", "label": "块 7", "size": 17992},
+    {"id": "c8", "label": "块 8", "size": 15516}
+   ],
+   "card": "ob_build"
+  },
+  {
+   "id": "cmp",
+   "type": "array",
+   "title": "和旧版比，第几块变了",
+   "x": 10,
+   "y": 580,
+   "w": 970,
+   "h": 58,
+   "kind": "contrast",
+   "cols": 9,
+   "rowsN": 2,
+   "rowLabels": ["按内容切", "每 16 KiB 切"],
+   "count": false
+  }
+ ],
+ "wires": [{"id": "w_es", "a": ["env", "r", 0.4], "b": ["store", "l", 0.1], "kind": "data"}, {"id": "w_sf", "a": ["size", "b", 0.5], "b": ["f1", "t", 0.85], "kind": "data"}],
+ "steps": [
+  {
+   "text": "README.md 只有 11 个字节。先装进一个固定格式的信封：LFSO 四个字母和类型；两个长度，21 是内容有多长（10 + 11），25 是 21 再加上“21”这个数自己占的 4 字节；内层的头；最后才是那 11 个字节。",
+   "focus": ["env"],
+   "value": "5 + 8 + 10 + 11 = 34 字节",
+   "tick": "一个对象",
+   "at": {"card": "ob_env", "line": 63, "line2": 67},
+   "beats": [
+    [
+     {"op": "write", "ent": "env", "field": "magic", "v": "LFSO 01"},
+     {"op": "write", "ent": "env", "field": "len", "v": "25，21"},
+     {"op": "write", "ent": "env", "field": "head", "v": "LFS5SML…"}
+    ],
+    [{"op": "write", "ent": "env", "field": "body", "v": "# Shop API"}]
+   ]
+  },
+  {
+   "text": "在这 34 个字节前面接上一段固定的字，一起算 BLAKE3 哈希，得到的 32 字节就是编号。所以编号由内容决定：同样的内容，谁来存、存在哪，编号都一样。图上只写前 4 位。",
+   "focus": ["env", "store"],
+   "value": "3eb1…",
+   "tick": "编号",
+   "at": {"card": "ob_id", "line": 63, "line2": 66},
+   "beats": [[{"op": "flash", "ent": "env", "color": "c6"}], [{"op": "put", "ent": "store", "at": 0, "v": "3eb1", "who": "l"}]]
+  },
+  {
+   "text": "甲只改了三个字母，编号就完全变了，成了 510a，是另一个对象。旧的 3eb1 不会被改写，旧版本还指着它。",
+   "focus": ["env", "store"],
+   "value": "3eb1 → 510a",
+   "tick": "编号",
+   "at": {"card": "ob_id", "line": 59, "line2": 66},
+   "beats": [[{"op": "write", "ent": "env", "field": "body", "v": "# Shop SDK"}], [{"op": "put", "ent": "store", "at": 1, "v": "510a", "who": "a"}]]
+  },
+  {
+   "text": "要是有人又存了一份一模一样的内容呢？算出来的编号库里已经有，种类和长度也对得上，就直接用，不写，也不读回来比。（库里那份要是坏了，这时发现不了；读的时候会重算编号，对不上就报错。）",
+   "focus": ["store"],
+   "value": "多写 0 字节",
+   "tick": "去重",
+   "at": {"card": "ob_place", "line": 326, "line2": 337},
+   "beats": [[{"op": "lookup", "path": [["env"], ["store", 0]], "color": "c6"}]]
+  },
+  {
+   "text": "整存还是切块，只看大小：128 KiB 以下整个存成一个对象，到了这条线就切块。catalog.csv 过线了。",
+   "focus": ["size"],
+   "value": "146,561 ≥ 131,072",
+   "tick": "大文件",
+   "at": {"card": "ob_repr", "line": 120, "line2": 127},
+   "beats": [[{"op": "check", "ent": "size", "rule": "s", "a": 146561, "b": 131072, "expect": true}]]
+  },
+  {
+   "text": "怎么切？不是每隔多少字节切一刀，而是看内容：拿一个小窗口滑过去，边滑边算哈希；哈希里规定的几位正好全是 0，就在这里切一刀。",
+   "focus": ["f1"],
+   "value": "第一刀：23,952",
+   "tick": "切块",
+   "at": {"card": "ob_scan", "line": 134, "line2": 149},
+   "beats": [
+    [{"op": "cursor", "ent": "f1", "id": "w", "at": 0}],
+    [{"op": "cursor", "ent": "f1", "id": "w", "at": 23952}],
+    [{"op": "write", "ent": "f1", "field": "c1", "v": "2a3e"}]
+   ]
+  },
+  {
+   "text": "为了不切得太碎或太大：每块先跳过 8 KiB 不看；16 KiB 以内，要求更多位是 0，不容易切；过了 16 KiB，要求的位数变少；到 32 KiB 还没遇到，就硬切。这个文件切成 8 块。",
+   "focus": ["f1", "store"],
+   "value": "8 块",
+   "tick": "切块",
+   "at": {"card": "ob_cut", "line": 186, "line2": 193},
+   "beats": [
+    [
+     {"op": "cursor", "ent": "f1", "id": "w", "at": 146561},
+     {"op": "write", "ent": "f1", "field": "c2", "v": "b8e8"},
+     {"op": "write", "ent": "f1", "field": "c3", "v": "45f8"},
+     {"op": "write", "ent": "f1", "field": "c4", "v": "0c98"},
+     {"op": "write", "ent": "f1", "field": "c5", "v": "9ffb"},
+     {"op": "write", "ent": "f1", "field": "c6", "v": "e9f0"},
+     {"op": "write", "ent": "f1", "field": "c7", "v": "6961"},
+     {"op": "write", "ent": "f1", "field": "c8", "v": "e274"}
+    ],
+    [
+     {"op": "put", "ent": "store", "at": 2, "v": "2a3e", "who": "l"},
+     {"op": "put", "ent": "store", "at": 3, "v": "b8e8", "who": "l"},
+     {"op": "put", "ent": "store", "at": 4, "v": "45f8", "who": "l"},
+     {"op": "put", "ent": "store", "at": 5, "v": "0c98", "who": "l"},
+     {"op": "put", "ent": "store", "at": 6, "v": "9ffb", "who": "l"},
+     {"op": "put", "ent": "store", "at": 7, "v": "e9f0", "who": "l"},
+     {"op": "put", "ent": "store", "at": 8, "v": "6961", "who": "l"},
+     {"op": "put", "ent": "store", "at": 9, "v": "e274", "who": "l"}
+    ]
+   ]
+  },
+  {
+   "text": "8 块是 8 个对象。还要一张块清单（b698），按顺序记着每块的编号和长度；再加一个文件头（bac1），记着文件多长、清单是哪个对象。文件头的编号就代表整个文件：inode 表里 5 号那一行写的就是 bac1。",
+   "focus": ["f1", "store"],
+   "value": "8 块 + 清单 + 文件头 = 10 个对象",
+   "tick": "切块",
+   "at": {"card": "ob_build", "line": 352, "line2": 373},
+   "beats": [[{"op": "put", "ent": "store", "at": 10, "v": "b698", "who": "l"}, {"op": "put", "ent": "store", "at": 11, "v": "bac1", "who": "l"}]]
+  },
+  {
+   "text": "现在中间插了一行，22 个字节。很多编辑器是另存一份新文件，再改名盖掉旧的；系统看到的是一个全新的文件，只好从头切。前面的内容没变，第 1 块还是切在原来的地方。",
+   "focus": ["f1", "f2"],
+   "value": "第 1 块：2a3e，没变",
+   "tick": "插一行",
+   "at": {"card": "ob_cut", "line": 200, "line2": 218},
+   "beats": [[{"op": "write", "ent": "f2", "field": "c1", "v": "2a3e"}]]
+  },
+  {
+   "text": "插进去的那一行在第 2 块里，这一块变长 22 字节，编号变了。可它后面的切口是由那里的内容决定的，内容还在，于是又切在同一个地方。",
+   "focus": ["f1", "f2"],
+   "value": "8 块里只有第 2 块不同",
+   "tick": "插一行",
+   "at": {"card": "ob_scan", "line": 142, "line2": 148},
+   "beats": [
+    [
+     {"op": "write", "ent": "f2", "field": "c2", "v": "eb0e"},
+     {"op": "write", "ent": "f2", "field": "c3", "v": "45f8"},
+     {"op": "write", "ent": "f2", "field": "c4", "v": "0c98"},
+     {"op": "write", "ent": "f2", "field": "c5", "v": "9ffb"},
+     {"op": "write", "ent": "f2", "field": "c6", "v": "e9f0"},
+     {"op": "write", "ent": "f2", "field": "c7", "v": "6961"},
+     {"op": "write", "ent": "f2", "field": "c8", "v": "e274"}
+    ],
+    [{"op": "compare", "a": "f1", "b": "f2", "expect": {"same": false, "diff": 1}}]
+   ]
+  },
+  {
+   "text": "所以只要存 3 个新对象：第 2 块 eb0e（15,772 字节，加上信封的 21）、块清单 1238、文件头 8d06。其余 7 块库里已经有了，直接沿用。新写的是整个文件的九分之一，而且这还是压缩前。",
+   "focus": ["f2", "store"],
+   "value": "15,793 + 364 + 106 = 16,263 B",
+   "tick": "插一行",
+   "at": {"card": "ob_place", "line": 326, "line2": 337},
+   "beats": [
+    [
+     {"op": "put", "ent": "store", "at": 12, "v": "eb0e", "who": "a"},
+     {"op": "put", "ent": "store", "at": 13, "v": "1238", "who": "a"},
+     {"op": "put", "ent": "store", "at": 14, "v": "8d06", "who": "a"}
+    ]
+   ]
+  },
+  {
+   "text": "换成每 16 KiB 固定切一刀试试：插入点后面的字节全都往后挪了 22 个，后面每一块的内容都变了。9 块里有 7 块要重存。按内容切，就是为了躲开这件事。",
+   "focus": ["cmp"],
+   "value": "1 块 对 7 块",
+   "tick": "对比",
+   "at": {"card": "ob_scan", "line": 142, "line2": 148},
+   "beats": [
+    [
+     {"op": "uncompare"},
+     {"op": "put", "ent": "cmp", "at": [0, 0], "v": "同", "who": "ok"},
+     {"op": "put", "ent": "cmp", "at": [0, 1], "v": "变了", "who": "a"},
+     {"op": "put", "ent": "cmp", "at": [0, 2], "v": "同", "who": "ok"},
+     {"op": "put", "ent": "cmp", "at": [0, 3], "v": "同", "who": "ok"},
+     {"op": "put", "ent": "cmp", "at": [0, 4], "v": "同", "who": "ok"},
+     {"op": "put", "ent": "cmp", "at": [0, 5], "v": "同", "who": "ok"},
+     {"op": "put", "ent": "cmp", "at": [0, 6], "v": "同", "who": "ok"},
+     {"op": "put", "ent": "cmp", "at": [0, 7], "v": "同", "who": "ok"}
+    ],
+    [
+     {"op": "put", "ent": "cmp", "at": [1, 0], "v": "同", "who": "ok"},
+     {"op": "put", "ent": "cmp", "at": [1, 1], "v": "同", "who": "ok"},
+     {"op": "put", "ent": "cmp", "at": [1, 2], "v": "变了", "who": "a"},
+     {"op": "put", "ent": "cmp", "at": [1, 3], "v": "变了", "who": "a"},
+     {"op": "put", "ent": "cmp", "at": [1, 4], "v": "变了", "who": "a"},
+     {"op": "put", "ent": "cmp", "at": [1, 5], "v": "变了", "who": "a"},
+     {"op": "put", "ent": "cmp", "at": [1, 6], "v": "变了", "who": "a"},
+     {"op": "put", "ent": "cmp", "at": [1, 7], "v": "变了", "who": "a"},
+     {"op": "put", "ent": "cmp", "at": [1, 8], "v": "变了", "who": "a"}
+    ]
+   ]
+  }
+ ]
+}

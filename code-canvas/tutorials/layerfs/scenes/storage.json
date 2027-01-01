@@ -1,0 +1,245 @@
+{
+ "title": "从对象到磁盘",
+ "subtitle": "压缩、只存差异、打包，和读的时候怎么核对",
+ "intro": "上一段里，新的第 2 块（编号 eb0e）有 15,772 字节，落到磁盘上只有 81 字节。看这中间发生了什么，读的时候又怎么还原。旧的第 2 块 b8e8 上次已经存好了。（信封不落盘，读的时候补上；压缩后的大小是另外用 zstd 量的。）",
+ "items": {
+  "p00": {"label": "2a3e", "color": "c6"},
+  "p0": {"label": "b8e8 整份 3,273 B", "color": "c6"},
+  "p1": {"label": "eb0e 差异 81 B", "color": "c1"},
+  "l0": {"label": "包 1 · 第 1 组 · 第 2 条", "color": "c6"},
+  "l1": {"label": "包 2 · 第 1 组 · 第 1 条", "color": "c1"}
+ },
+ "entities": [
+  {
+   "id": "lane",
+   "type": "dispatch",
+   "title": "按种类分道",
+   "x": 10,
+   "y": 45,
+   "w": 350,
+   "h": 215,
+   "kind": "lanes",
+   "by": "match",
+   "key": "对象的种类",
+   "branches": [{"id": "chunk", "label": "块", "when": ["Chunk"]}, {"id": "file", "label": "整文件", "when": ["WholeFile"]}, {"id": "tree", "label": "树和元数据", "default": true}],
+   "card": "st_lane"
+  },
+  {
+   "id": "full",
+   "type": "record",
+   "title": "写法一：整份",
+   "x": 400,
+   "y": 45,
+   "w": 580,
+   "h": 122,
+   "kind": "FULL",
+   "unit": "字节",
+   "fields": [{"id": "tag", "label": "标记", "size": 1}, {"id": "raw", "label": "原长度", "size": 4}, {"id": "zip", "label": "压缩后的内容", "size": 3291}],
+   "card": "st_full"
+  },
+  {
+   "id": "diff",
+   "type": "record",
+   "title": "写法二：只存差异",
+   "x": 400,
+   "y": 187,
+   "w": 580,
+   "h": 122,
+   "kind": "PREFIX",
+   "unit": "字节",
+   "fields": [
+    {"id": "tag", "label": "标记", "size": 1},
+    {"id": "raw", "label": "原长度", "size": 4},
+    {"id": "base", "label": "参照是谁", "size": 32},
+    {"id": "zip", "label": "压缩后的差异", "size": 44}
+   ],
+   "card": "st_hint"
+  },
+  {
+   "id": "form",
+   "type": "gate",
+   "title": "哪条更短",
+   "x": 10,
+   "y": 320,
+   "w": 350,
+   "h": 100,
+   "kind": "select",
+   "rules": [{"id": "r", "a": "差异", "cmp": "<", "b": "整份"}],
+   "card": "st_select"
+  },
+  {
+   "id": "chain",
+   "type": "graph",
+   "title": "谁靠谁还原",
+   "x": 400,
+   "y": 338,
+   "w": 580,
+   "h": 182,
+   "kind": "delta chain",
+   "sub": "箭头从参照指向靠它还原的那条",
+   "nodes": [{"id": "b", "label": "b8e8", "note": "整份"}],
+   "edges": [],
+   "card": "st_cap"
+  },
+  {
+   "id": "packs",
+   "type": "map",
+   "title": "包：写完就不再改",
+   "x": 10,
+   "y": 552,
+   "w": 300,
+   "h": 126,
+   "kind": "pack",
+   "rows": [{"id": "k1", "label": "包 1"}, {"id": "k2", "label": "包 2"}],
+   "card": "st_place"
+  },
+  {
+   "id": "idx",
+   "type": "map",
+   "title": "位置表：编号 → 在哪",
+   "x": 345,
+   "y": 552,
+   "w": 325,
+   "h": 126,
+   "kind": "table",
+   "rows": [{"id": "b", "label": "b8e8"}, {"id": "e", "label": "eb0e"}]
+  },
+  {"id": "rd", "type": "thread", "title": "读 eb0e", "x": 705, "y": 552, "w": 275, "h": 126, "kind": "reader", "state": "idle", "on": "没人读", "card": "st_rebuild"}
+ ],
+ "wires": [
+  {"id": "w_lf", "a": ["lane", "r", 0.2], "b": ["full", "l"], "kind": "data"},
+  {"id": "w_ld", "a": ["lane", "r", 0.75], "b": ["diff", "l"], "kind": "data", "hidden": true},
+  {"id": "w_pi", "a": ["packs", "r"], "b": ["idx", "l"], "kind": "data"},
+  {"id": "w_ri", "a": ["rd", "l", 0.5], "b": ["idx", "r", 0.5], "kind": "call"}
+ ],
+ "setup": [{"op": "spawn", "item": "p00", "at": ["packs", "k1"]}, {"op": "spawn", "item": "p0", "at": ["packs", "k1"]}, {"op": "spawn", "item": "l0", "at": ["idx", "b"]}],
+ "steps": [
+  {
+   "text": "先看种类，分三条道，各攒各的包。目录页、inode 页、根都很小，几条攒成一组一起压；文件内容一条一条，各压各的。新的第 2 块是一个 Chunk，走“块”这一道。",
+   "focus": ["lane"],
+   "value": "Chunk → 块",
+   "tick": "分道",
+   "at": {"card": "st_lane", "line": 184, "line2": 199},
+   "beats": [[{"op": "choose", "ent": "lane", "key": "Chunk", "expect": "chunk"}]]
+  },
+  {
+   "text": "写法一，整份压一遍：zstd 3 级，15,772 字节压成 3,291，前面加上标记（0 = 整份）和原长度，这条记录 3,296 字节，和 b8e8 当初的 3,273 差不多。要是压了也不见小，就原样存。",
+   "focus": ["lane", "full"],
+   "value": "1 + 4 + 3,291 = 3,296",
+   "tick": "写法一",
+   "at": {"card": "st_full", "line": 218, "line2": 234},
+   "beats": [
+    [{"op": "pulse", "wire": "w_lf"}],
+    [
+     {"op": "write", "ent": "full", "field": "tag", "v": "0"},
+     {"op": "write", "ent": "full", "field": "raw", "v": "15,772"},
+     {"op": "write", "ent": "full", "field": "zip", "v": "3,291 B"}
+    ]
+   ]
+  },
+  {
+   "text": "还有更省的：只存和某个旧块的差异。和谁比？提交时带着一条线索：这个文件是从旧的 catalog.csv 改来的。旧文件里同一个位置上的，是第 2 块 b8e8，就和它比。",
+   "focus": ["full", "diff", "chain"],
+   "value": "参照：b8e8",
+   "tick": "写法二",
+   "at": {"card": "st_hint", "line": 112, "line2": 118},
+   "beats": [[{"op": "wire", "id": "w_ld"}, {"op": "flash", "ent": "chain", "color": "c6"}], [{"op": "write", "ent": "diff", "field": "base", "v": "b8e8"}]]
+  },
+  {
+   "text": "写法二，把 b8e8 交给 zstd 当参照，再压一遍。两块只差一行，压完只有 44 字节。标记是 1（差异），还要多写 32 字节说清参照是谁，这条记录一共 81 字节。",
+   "focus": ["diff"],
+   "value": "1 + 4 + 32 + 44 = 81",
+   "tick": "写法二",
+   "at": {"card": "st_select", "line": 666, "line2": 674},
+   "beats": [
+    [
+     {"op": "write", "ent": "diff", "field": "tag", "v": "1"},
+     {"op": "write", "ent": "diff", "field": "raw", "v": "15,772"},
+     {"op": "write", "ent": "diff", "field": "zip", "v": "44 B"}
+    ]
+   ]
+  },
+  {
+   "text": "两条比长短，谁短用谁。差异这条短得多，就用它。",
+   "focus": ["full", "diff", "form"],
+   "value": "81 < 3,296",
+   "tick": "二选一",
+   "at": {"card": "st_select", "line": 683, "line2": 689},
+   "beats": [[{"op": "check", "ent": "form", "rule": "r", "a": 81, "b": 3296, "expect": true}]]
+  },
+  {
+   "text": "于是 eb0e 靠 b8e8 还原：手里没有 b8e8，光有这 81 字节什么也读不出来。以后这一块再改，新的那条又可以拿 eb0e 当参照，一条接一条。",
+   "focus": ["chain"],
+   "value": "eb0e：第 1 层",
+   "tick": "一条接一条",
+   "at": {"card": "st_select", "line": 699, "line2": 701},
+   "beats": [
+    [{"op": "node", "ent": "chain", "id": "e", "label": "eb0e", "note": "差异"}, {"op": "edge", "ent": "chain", "from": "b", "to": "e"}],
+    [{"op": "node", "ent": "chain", "id": "x", "label": "下一版", "note": "以后"}, {"op": "edge", "ent": "chain", "from": "e", "to": "x"}]
+   ]
+  },
+  {
+   "text": "但不能一直接下去：接得越长，读最后那条就要先还原前面所有的，越来越慢。所以有上限：块最多接 8 层，整文件 16 层。",
+   "focus": ["chain"],
+   "value": "块 8 层，整文件 16 层",
+   "tick": "上限",
+   "at": {"card": "st_cap", "line": 290, "line2": 298},
+   "beats": [
+    [{"op": "node", "ent": "chain", "id": "m", "label": "…"}, {"op": "edge", "ent": "chain", "from": "x", "to": "m"}],
+    [{"op": "node", "ent": "chain", "id": "l", "label": "第 8 层", "note": "到头了"}, {"op": "edge", "ent": "chain", "from": "m", "to": "l"}]
+   ]
+  },
+  {
+   "text": "到头以后，再改的那一版不往后接，改成直接和最前面的整份比。可隔了这么多版，差异可能已经很大：要是超过整份的一半，就干脆重新存一份整份，另起一条。",
+   "focus": ["chain"],
+   "value": "又回到第 1 层",
+   "tick": "上限",
+   "at": {"card": "st_cap", "line": 299, "line2": 310},
+   "beats": [[{"op": "node", "ent": "chain", "id": "n", "label": "再下一版", "note": "和整份比", "color": "c1"}, {"op": "edge", "ent": "chain", "from": "b", "to": "n"}]]
+  },
+  {
+   "text": "攒够一批就封成一个包，最多 256 KiB，写完不再改。包里分组，一组里几条记录；再给每个对象记一行位置：哪个包、第几组、第几条。包和位置表在同一个数据库里，一次事务写进去，要么都在，要么都不在。",
+   "focus": ["packs", "idx"],
+   "value": "15,772 B → 81 B",
+   "tick": "打包",
+   "at": {"card": "st_place", "line": 447, "line2": 468},
+   "beats": [
+    [
+     {"op": "edge", "ent": "chain", "off": true, "from": "b", "to": "n"},
+     {"op": "edge", "ent": "chain", "off": true, "from": "m", "to": "l"},
+     {"op": "edge", "ent": "chain", "off": true, "from": "x", "to": "m"},
+     {"op": "edge", "ent": "chain", "off": true, "from": "e", "to": "x"},
+     {"op": "unnode", "ent": "chain", "id": "n"},
+     {"op": "unnode", "ent": "chain", "id": "l"},
+     {"op": "unnode", "ent": "chain", "id": "m"},
+     {"op": "unnode", "ent": "chain", "id": "x"},
+     {"op": "spawn", "item": "p1", "at": ["packs", "k2"]}
+    ],
+    [{"op": "pulse", "wire": "w_pi"}, {"op": "spawn", "item": "l1", "at": ["idx", "e"]}]
+   ]
+  },
+  {
+   "text": "读的时候倒过来走。查位置表，eb0e 在包 2；取出来一看是差异，参照是 b8e8。再查一次，b8e8 在包 1，是整份，到头了。",
+   "focus": ["rd", "idx", "packs"],
+   "value": "eb0e → b8e8",
+   "tick": "读",
+   "at": {"card": "st_rebuild", "line": 290, "line2": 312},
+   "beats": [[{"op": "state", "ent": "rd", "s": "run"}, {"op": "lookup", "path": [["rd"], ["idx", "e"], ["packs", "k2"], ["idx", "b"], ["packs", "k1"]], "color": "c1"}]]
+  },
+  {
+   "text": "然后从整份开始，一条条还原回来。每还原一条，就把得到的字节重新算一遍哈希，和它的编号比。对不上就报错，坏数据不会交出去。",
+   "focus": ["rd", "chain"],
+   "value": "算出来的编号 == eb0e",
+   "tick": "核对",
+   "at": {"card": "st_rebuild", "line": 499, "line2": 513},
+   "beats": [[{"op": "lookup", "path": [["chain", "b"], ["chain", "e"]], "color": "c6"}], [{"op": "state", "ent": "rd", "s": "idle", "on": "15,772 字节，编号对"}]]
+  },
+  {
+   "text": "所以每次提交都是一个完整的版本，磁盘上却只多一点点。项目自己公布的成绩：一个真实项目的 157 个版本，一共 100 MB；同样的东西放在 Btrfs 上，开着 zstd 压缩，要将近 20 倍的地方。",
+   "focus": ["packs", "idx"],
+   "value": "157 个版本 · 100 MB（项目公布）",
+   "tick": "收尾",
+   "beats": [[{"op": "flash", "ent": "packs", "color": "c6"}]]
+  }
+ ]
+}

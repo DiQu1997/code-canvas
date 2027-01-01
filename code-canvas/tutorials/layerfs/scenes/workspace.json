@@ -1,0 +1,198 @@
+{
+ "title": "只读的底版，加上自己的改动",
+ "subtitle": "挂载、读、写、删，都落在哪里",
+ "intro": "甲挂载了自己的分支。两个问题：为什么一挂上就是完整的项目，却什么都没复制？改的东西又放在哪？中间是甲自己的改动，动过一个文件就多一行，现在是空的；右边是底版。",
+ "items": {
+  "b1": {"label": "# Shop API", "color": "c6"},
+  "b2": {"label": "146,561 B", "color": "c6"},
+  "b3": {"label": "price = 10", "color": "c6"},
+  "o1": {"label": "README.md：# Shop SDK", "color": "c1"},
+  "r2": {"label": "# Shop SDK", "color": "c1"},
+  "o2": {"label": "catalog.csv：写了 5 字节", "color": "c1"},
+  "o3": {"label": "app.js：没了", "color": "c5"},
+  "o4": {"label": "notes.txt：7 号", "color": "c1"}
+ },
+ "entities": [
+  {"id": "jia", "type": "thread", "title": "Agent 甲", "x": 10, "y": 60, "w": 170, "h": 135, "kind": "agent", "state": "idle", "on": "还没挂载"},
+  {
+   "id": "own",
+   "type": "queue",
+   "title": "甲的改动（overlay）",
+   "x": 262,
+   "y": 92,
+   "w": 280,
+   "h": 180,
+   "kind": "SQLite 文件",
+   "dir": "v",
+   "card": ["ws_open", "ws_write", "ws_schema"]
+  },
+  {
+   "id": "base",
+   "type": "map",
+   "title": "底版 L0（只读）",
+   "x": 640,
+   "y": 50,
+   "w": 320,
+   "h": 194,
+   "kind": "immutable tree",
+   "sub": "在 Store 里，用到才取",
+   "rows": [{"id": "readme", "label": "/README.md"}, {"id": "csv", "label": "/data/catalog.csv"}, {"id": "app", "label": "/src/app.js"}],
+   "card": ["ws_bound", "ws_list"]
+  },
+  {
+   "id": "cells",
+   "type": "array",
+   "title": "catalog.csv 共 36 格，每格 4,096 字节；这里画前 8 格",
+   "x": 340,
+   "y": 390,
+   "w": 620,
+   "h": 120,
+   "kind": "cells",
+   "cols": 8,
+   "rowsN": 2,
+   "rowLabels": ["改动", "底版"],
+   "colLabels": ["0", "4096", "8192", "12288", "16384", "20480", "24576", "28672"],
+   "count": false,
+   "card": "ws_read"
+  },
+  {
+   "id": "drop",
+   "type": "thread",
+   "title": "卸载",
+   "x": 10,
+   "y": 375,
+   "w": 170,
+   "h": 120,
+   "kind": "cleanup",
+   "state": "idle",
+   "on": "还没到",
+   "card": ["ws_remove", "ws_drop"]
+  }
+ ],
+ "wires": [
+  {"id": "w_own", "a": ["jia", "r", 0.4], "b": ["own", "l", 0.2], "kind": "call"},
+  {"id": "w_base", "a": ["own", "r", 0.3], "b": ["base", "l", 0.5], "kind": "data", "label": "没有再找"},
+  {"id": "w_cell", "a": ["own", "b", 0.4], "b": ["cells", "t", 0.12], "kind": "data"},
+  {"id": "w_drop", "a": ["drop", "r", 0.4], "b": ["own", "l", 0.9], "kind": "data"}
+ ],
+ "setup": [
+  {"op": "spawn", "item": "b1", "at": ["base", "readme"]},
+  {"op": "spawn", "item": "b2", "at": ["base", "csv"]},
+  {"op": "spawn", "item": "b3", "at": ["base", "app"]},
+  {"op": "put", "ent": "cells", "at": [1, 0], "v": "旧"},
+  {"op": "put", "ent": "cells", "at": [1, 1], "v": "旧"},
+  {"op": "put", "ent": "cells", "at": [1, 2], "v": "旧"},
+  {"op": "put", "ent": "cells", "at": [1, 3], "v": "旧"},
+  {"op": "put", "ent": "cells", "at": [1, 4], "v": "旧"},
+  {"op": "put", "ent": "cells", "at": [1, 5], "v": "旧"},
+  {"op": "put", "ent": "cells", "at": [1, 6], "v": "旧"},
+  {"op": "put", "ent": "cells", "at": [1, 7], "v": "旧"}
+ ],
+ "steps": [
+  {
+   "text": "挂载：从一个空模板复制出甲自己的 SQLite 文件，表都建好了，一行数据也没有。项目里的文件一个都没复制；底版那边只读了它的“根”，一个 129 字节的小对象（下一段讲）。",
+   "focus": ["jia", "own", "base"],
+   "value": "复制的项目文件：0",
+   "tick": "挂载",
+   "at": {"card": "ws_open", "line": 80, "line2": 85},
+   "beats": [[{"op": "pulse", "wire": "w_own"}, {"op": "state", "ent": "jia", "s": "run"}], [{"op": "flash", "ent": "own", "color": "c1"}]]
+  },
+  {
+   "text": "读 README.md：先查自己的改动，没有；再到底版的目录树里找，找到旧内容。",
+   "focus": ["jia", "own", "base"],
+   "value": "读到：# Shop API",
+   "tick": "读",
+   "at": {"card": "ws_bound", "line": 194, "line2": 203},
+   "beats": [[{"op": "lookup", "path": [["jia"], ["own"], ["base", "readme"]], "color": "c6"}], [{"op": "copy", "item": "b1", "as": "r1", "to": ["jia"]}]]
+  },
+  {
+   "text": "改 README.md：新内容只写进甲自己那个文件，连同新的大小和时间。底版不动，连它原来的内容都不用读。",
+   "focus": ["jia", "own"],
+   "value": "# Shop API → # Shop SDK",
+   "tick": "写",
+   "at": {"card": "ws_write", "line": 75, "line2": 86},
+   "beats": [[{"op": "gone", "item": "r1"}, {"op": "spawn", "item": "o1", "at": ["jia"]}], [{"op": "move", "item": "o1", "to": ["own"], "via": "w_own"}]]
+  },
+  {
+   "text": "再读一次 README.md：它的内容自己这边已经有了，就用自己的，不再读底版那份。",
+   "focus": ["jia", "own"],
+   "value": "读到：# Shop SDK",
+   "tick": "读",
+   "at": {"card": "ws_read", "line": 463, "line2": 468},
+   "beats": [[{"op": "lookup", "path": [["jia"], ["own"]], "color": "c1"}], [{"op": "copy", "item": "o1", "as": "r2", "to": ["jia"]}]]
+  },
+  {
+   "text": "改大文件里的 5 个字节，从第 8,200 字节开始。落在第 3 格，就只记这一格：从格子开头存到写到的地方，标明其中 5 个是真写过的。其余 14 万多字节不用碰。",
+   "focus": ["jia", "own", "cells"],
+   "value": "第 3 格：13 字节，5 个有效",
+   "tick": "写",
+   "at": {"card": "ws_schema", "line": 49, "line2": 55},
+   "beats": [
+    [{"op": "gone", "item": "r2"}, {"op": "spawn", "item": "o2", "at": ["jia"]}],
+    [{"op": "move", "item": "o2", "to": ["own"], "via": "w_own"}],
+    [{"op": "put", "ent": "cells", "at": [0, 2], "v": "5 字节", "who": "o2"}]
+   ]
+  },
+  {
+   "text": "读这一格要拼起来：写过的 5 个字节用自己的，其余 4,091 个字节从底版现取。别的格子整格来自底版。",
+   "focus": ["own", "cells", "base"],
+   "value": "5 + 4,091 = 4,096",
+   "tick": "读",
+   "at": {"card": "ws_read", "line": 477, "line2": 481},
+   "beats": [
+    [{"op": "lookup", "path": [["cells", [0, 2]], ["cells", [1, 2]]], "color": "c1"}],
+    [{"op": "span", "ent": "cells", "id": "mix", "row": 1, "from": 2, "to": 2, "color": "c1", "label": "补 4,091"}]
+   ]
+  },
+  {
+   "text": "新建 notes.txt：给它一个从没用过的 inode 号，这里是 7 号；再记一行名字，说根目录下的 notes.txt 就是 7 号。底版里没有它。",
+   "focus": ["jia", "own"],
+   "value": "notes.txt → 7 号",
+   "tick": "建",
+   "at": {"card": "ws_schema", "line": 26, "line2": 30},
+   "beats": [
+    [{"op": "span", "ent": "cells", "id": "mix", "off": true}, {"op": "spawn", "item": "o4", "at": ["jia"]}],
+    [{"op": "move", "item": "o4", "to": ["own"], "via": "w_own"}]
+   ]
+  },
+  {
+   "text": "删除 src/app.js：底版是只读的，删不掉。于是记一行名字，但不写它是几号，意思是“这个名字没了”，把底版里的盖住。",
+   "focus": ["jia", "own", "base"],
+   "value": "app.js → 没了",
+   "tick": "删",
+   "at": {"card": "ws_remove", "line": 57, "line2": 61},
+   "beats": [[{"op": "spawn", "item": "o3", "at": ["jia"]}], [{"op": "move", "item": "o3", "to": ["own"], "via": "w_own"}], [{"op": "flash", "ent": "base", "color": "c5"}]]
+  },
+  {
+   "text": "列目录：两边都按名字排好序，合在一起走一遍，同名的以自己的为准。所以甲在 src 里看不到 app.js，在根目录里看到了 notes.txt。",
+   "focus": ["jia", "own", "base"],
+   "value": "自己的改动盖在底版上",
+   "tick": "列目录",
+   "at": {"card": "ws_list", "line": 133, "line2": 142},
+   "beats": [
+    [{"op": "lookup", "path": [["own"], ["base", "app"]], "color": "c5"}],
+    [{"op": "var", "ent": "jia", "k": "ls /", "v": "多了 notes.txt"}, {"op": "var", "ent": "jia", "k": "ls /src", "v": "空的"}]
+   ]
+  },
+  {
+   "text": "卸载：把整个 SQLite 文件删掉，没提交的改动跟着一起没了；底版从头到尾没有变过。想把改动留下来，就得在卸载之前提交，后面“提交”一段讲。",
+   "focus": ["drop", "own", "base"],
+   "value": "改动全部丢弃",
+   "tick": "卸载",
+   "at": {"card": "ws_drop", "line": 99, "line2": 112},
+   "beats": [
+    [{"op": "state", "ent": "drop", "s": "run"}, {"op": "pulse", "wire": "w_drop"}],
+    [
+     {"op": "gone", "item": "o1"},
+     {"op": "gone", "item": "o2"},
+     {"op": "gone", "item": "o3"},
+     {"op": "gone", "item": "o4"},
+     {"op": "clear", "ent": "cells", "at": [0, 2]},
+     {"op": "var", "ent": "jia", "k": "ls /", "v": "—"},
+     {"op": "var", "ent": "jia", "k": "ls /src", "v": "—"}
+    ],
+    [{"op": "state", "ent": "drop", "s": "idle", "on": "删完了"}, {"op": "state", "ent": "jia", "s": "idle", "on": "已卸载"}]
+   ]
+  }
+ ]
+}

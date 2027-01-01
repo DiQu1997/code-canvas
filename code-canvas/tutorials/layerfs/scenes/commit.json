@@ -1,0 +1,236 @@
+{
+ "title": "把改动变成一个版本",
+ "subtitle": "封住改动、造新对象、换分支头；两个人提交同一个分支会怎样",
+ "intro": "总览里一人一个分支，谁也不等谁。这里换个情形：甲、乙共用分支 dev，提交就会撞上。dev 还没有过提交，底版都是起点 L0；甲改了 README.md，乙改了 app.js。dev 上的提交叫 D1、D2，免得和总览的 C1、C2 混。",
+ "items": {
+  "r": {"label": "README.md", "color": "c1"},
+  "n": {"label": "notes.txt", "color": "c1"},
+  "a2": {"label": "app.js 同一行", "color": "c1"},
+  "a": {"label": "app.js", "color": "c2"},
+  "o1": {"label": "README 内容 · 34 B", "color": "c1"},
+  "o2": {"label": "inode 表一页 · 530 B", "color": "c1"},
+  "o3": {"label": "根 · 129 B", "color": "c1"},
+  "o4": {"label": "乙造的 3 个对象", "color": "c2"},
+  "o5": {"label": "合好的 inode 页和根：新造", "color": "c2"}
+ },
+ "entities": [
+  {
+   "id": "jia",
+   "type": "thread",
+   "title": "甲的工作区",
+   "x": 10,
+   "y": 120,
+   "w": 165,
+   "h": 130,
+   "kind": "workspace",
+   "state": "idle",
+   "on": "还没提交",
+   "card": "cm_idle"
+  },
+  {
+   "id": "g1",
+   "type": "queue",
+   "title": "甲的改动 · 第 1 代",
+   "x": 250,
+   "y": 82,
+   "w": 210,
+   "h": 75,
+   "kind": "generation",
+   "dir": "v",
+   "count": false,
+   "card": ["cm_capture", "cm_install"]
+  },
+  {"id": "g2", "type": "queue", "title": "甲的改动 · 第 2 代", "x": 250, "y": 245, "w": 210, "h": 75, "kind": "generation", "dir": "v", "count": false},
+  {"id": "made", "type": "queue", "title": "这次造出的新对象", "x": 620, "y": 95, "w": 340, "h": 130, "kind": "save", "dir": "v", "count": false, "card": "cm_build"},
+  {
+   "id": "yi",
+   "type": "thread",
+   "title": "乙的工作区",
+   "x": 10,
+   "y": 388,
+   "w": 165,
+   "h": 130,
+   "kind": "workspace",
+   "state": "idle",
+   "on": "还没提交",
+   "card": "cm_conflict"
+  },
+  {"id": "lane", "type": "lock", "title": "写锁", "x": 250, "y": 450, "w": 210, "h": 110, "sub": "publish lane", "kind": "mutex", "card": "cm_lane"},
+  {
+   "id": "dev",
+   "type": "version",
+   "title": "分支 dev 指着哪个版本，谁的底版是哪个",
+   "x": 530,
+   "y": 425,
+   "w": 440,
+   "h": 172,
+   "kind": "branch head",
+   "versions": [{"id": "L0", "label": "L0", "note": "起点"}],
+   "current": "L0",
+   "card": "cm_fused"
+  }
+ ],
+ "wires": [
+  {"id": "w_cap", "a": ["jia", "r", 0.25], "b": ["g1", "l"], "kind": "data"},
+  {"id": "w_new", "a": ["jia", "r", 0.75], "b": ["g2", "l"], "kind": "data", "hidden": true},
+  {"id": "w_mk", "a": ["g1", "r"], "b": ["made", "l", 0.3], "kind": "data", "label": "照着造"},
+  {"id": "w_fast", "a": ["made", "b"], "b": ["dev", "t", 0.6], "kind": "call", "label": "快路：一个事务", "hidden": true},
+  {"id": "w_ym", "a": ["yi", "r", 0.1], "b": ["made", "b", 0.1], "kind": "data", "label": "照着造", "hidden": true},
+  {"id": "w_yl", "a": ["yi", "r", 0.72], "b": ["lane", "l"], "kind": "call", "hidden": true},
+  {"id": "w_ld", "a": ["lane", "r"], "b": ["dev", "l"], "kind": "call", "label": "慢路", "hidden": true}
+ ],
+ "setup": [
+  {"op": "spawn", "item": "r", "at": ["g1"]},
+  {"op": "spawn", "item": "a", "at": ["yi"]},
+  {"op": "pin", "ent": "dev", "id": "L0", "who": "jia"},
+  {"op": "pin", "ent": "dev", "id": "L0", "who": "yi"},
+  {"op": "var", "ent": "g1", "k": "状态", "v": "在写"},
+  {"op": "var", "ent": "g2", "k": "状态", "v": "还没开"}
+ ],
+ "steps": [
+  {
+   "text": "甲执行 workspace commit。先看有没有事要做：改过的文件和名字都是 0、分支头也没动，就直接回答“没有变化”。这次有改动，往下走。",
+   "focus": ["jia", "g1"],
+   "value": "改过的文件：1",
+   "tick": "看一眼",
+   "at": {"card": "cm_idle", "line": 227, "line2": 233},
+   "beats": [[{"op": "state", "ent": "jia", "s": "run"}, {"op": "pulse", "wire": "w_cap"}]]
+  },
+  {
+   "text": "封住改动：第 1 代从现在起不再变，新写的进第 2 代。做法只是把“当前是第几代”加一，一行数据都不用复制。",
+   "focus": ["g1", "g2"],
+   "value": "当前代：1 → 2",
+   "tick": "封住",
+   "at": {"card": "cm_capture", "line": 71, "line2": 78},
+   "beats": [[{"op": "var", "ent": "g1", "k": "状态", "v": "封住了"}, {"op": "var", "ent": "g2", "k": "状态", "v": "在写"}]]
+  },
+  {
+   "text": "所以提交的同时，甲的命令可以照常写。这时写下的 notes.txt 落在第 2 代，不算进这次提交，留到下一次。",
+   "focus": ["jia", "g1", "g2"],
+   "value": "第 2 代：notes.txt",
+   "tick": "封住",
+   "at": {"card": "cm_capture", "line": 74, "line2": 74},
+   "beats": [[{"op": "wire", "id": "w_new"}, {"op": "spawn", "item": "n", "at": ["g2"]}]]
+  },
+  {
+   "text": "照着第 1 代造新对象：README.md 的新内容，inode 表里它所在的那一页，再加一个新的根，一共 3 个。目录没变，不用造；没改过的文件一概不碰。",
+   "focus": ["g1", "made"],
+   "value": "3 个对象 · 693 字节",
+   "tick": "造对象",
+   "at": {"card": "cm_build", "line": 284, "line2": 288},
+   "beats": [[{"op": "spawn", "item": "o1", "at": ["made"]}], [{"op": "spawn", "item": "o2", "at": ["made"]}], [{"op": "spawn", "item": "o3", "at": ["made"]}]]
+  },
+  {
+   "text": "先走快路：还没存的对象和 D1 这条记录，放进同一个数据库事务一次写完。条件是 dev 还停在甲出发时的地方，也就是 L0。条件成立，不用先占着锁。",
+   "focus": ["made", "dev"],
+   "value": "dev：L0 → D1",
+   "tick": "快路",
+   "at": {"card": "cm_fused", "line": 253, "line2": 258},
+   "beats": [
+    [{"op": "wire", "id": "w_fast"}, {"op": "fork", "ent": "dev", "id": "D1", "from": "L0", "label": "D1", "note": "甲"}],
+    [{"op": "pulse", "wire": "w_fast"}],
+    [{"op": "gone", "item": "o1"}, {"op": "gone", "item": "o2"}, {"op": "gone", "item": "o3"}, {"op": "swap", "ent": "dev", "to": "D1"}]
+   ]
+  },
+  {
+   "text": "成功以后换底版：甲的底版变成 D1，第 1 代的改动已经在里面，这几行就不要了。第 2 代的 notes.txt 原样留着，盖在新底版上面。",
+   "focus": ["jia", "g1", "g2", "dev"],
+   "value": "甲的底版：D1",
+   "tick": "换底版",
+   "at": {"card": "cm_install", "line": 21, "line2": 30},
+   "beats": [
+    [{"op": "wire", "id": "w_fast", "show": false}, {"op": "unpin", "ent": "dev", "id": "L0", "who": "jia"}, {"op": "pin", "ent": "dev", "id": "D1", "who": "jia"}],
+    [{"op": "gone", "item": "r"}, {"op": "var", "ent": "g1", "k": "状态", "v": "进了底版"}],
+    [{"op": "state", "ent": "jia", "s": "idle", "on": "提交好了"}]
+   ]
+  },
+  {
+   "text": "乙也来提交。封住、造对象都和甲一样，也先走快路。可 dev 已经是 D1，不是乙出发时的 L0：条件不成立，整个事务撤销，D2 没有写进去。",
+   "focus": ["yi", "made", "dev"],
+   "value": "没抢到：头已经变了",
+   "tick": "快路走不通",
+   "at": {"card": "cm_fused", "line": 292, "line2": 297},
+   "beats": [
+    [{"op": "state", "ent": "yi", "s": "run"}, {"op": "wire", "id": "w_ym"}, {"op": "spawn", "item": "o4", "at": ["made"]}],
+    [{"op": "wire", "id": "w_fast"}, {"op": "pulse", "wire": "w_fast"}],
+    [{"op": "flash", "ent": "dev", "color": "c5"}, {"op": "wire", "id": "w_fast", "show": false}]
+   ]
+  },
+  {
+   "text": "退回慢路。造好的对象先单独存进 Store（没有提交指着它们，还不算版本）。再重新读 dev 的头，把 D1 带来的改动自动合进来：甲改的是 README.md，乙改的是 app.js，互不相干，直接拼好。",
+   "focus": ["yi", "made"],
+   "value": "自动合并：没有冲突",
+   "tick": "慢路",
+   "at": {"card": "cm_lane", "line": 515, "line2": 517},
+   "beats": [
+    [{"op": "lookup", "path": [["yi"], ["dev"]], "color": "c2"}],
+    [{"op": "set", "item": "o4", "set": {"label": "app.js 的内容：沿用"}}, {"op": "spawn", "item": "o5", "at": ["made"]}]
+   ]
+  },
+  {
+   "text": "再去拿写锁。Store 放在 SQLite 里时，写锁只有这一把，拿着它，别人什么都写不进来，走快路的也不行，就不会又被抢先。费时间的合并和存盘都在外面做完了，只占一小会儿。",
+   "focus": ["yi", "lane"],
+   "value": "写锁：乙",
+   "tick": "慢路",
+   "at": {"card": "cm_lane", "line": 525, "line2": 536},
+   "beats": [[{"op": "wire", "id": "w_ym", "show": false}, {"op": "wire", "id": "w_yl"}, {"op": "acquire", "ent": "lane", "who": "yi"}]]
+  },
+  {
+   "text": "拿到锁再看一眼 dev 的头：还是 D1，没有人插队。要是又变了，就在锁里把多出来的那一点再合一次。",
+   "focus": ["lane", "dev"],
+   "value": "还是 D1",
+   "tick": "慢路",
+   "at": {"card": "cm_lane", "line": 542, "line2": 547},
+   "beats": [[{"op": "wire", "id": "w_ld"}, {"op": "pulse", "wire": "w_ld"}], [{"op": "flash", "ent": "dev", "color": "c6"}]]
+  },
+  {
+   "text": "把 D2 写进去：上一个版本是 D1，两个人的改动都在。然后放掉锁，乙的底版换成 D2。",
+   "focus": ["yi", "lane", "dev"],
+   "value": "dev：D1 → D2",
+   "tick": "写进去",
+   "at": {"card": "hist_commit", "line": 201, "line2": 210},
+   "beats": [
+    [{"op": "fork", "ent": "dev", "id": "D2", "from": "D1", "label": "D2", "note": "乙"}, {"op": "gone", "item": "o4"}, {"op": "gone", "item": "o5"}],
+    [{"op": "swap", "ent": "dev", "to": "D2"}],
+    [{"op": "release", "ent": "lane", "who": "yi"}, {"op": "unpin", "ent": "dev", "id": "L0", "who": "yi"}, {"op": "pin", "ent": "dev", "id": "D2", "who": "yi"}],
+    [{"op": "set", "item": "a", "set": {"label": "app.js 进了底版"}}, {"op": "state", "ent": "yi", "s": "idle", "on": "提交好了"}]
+   ]
+  },
+  {
+   "text": "甲没停手，又改了 app.js 里乙刚改过的那一行，再提交一次，封住第 2 代。快路走不通，退回慢路去合：要是别的行，照样自动拼好；偏偏是同一行，机器不替人选。于是分支上什么都不写，dev 还是 D2。",
+   "focus": ["jia", "g2", "dev"],
+   "value": "冲突：1 个文件",
+   "tick": "冲突",
+   "at": {"card": "cm_conflict", "line": 723, "line2": 729},
+   "beats": [
+    [
+     {"op": "wire", "id": "w_ld", "show": false},
+     {"op": "wire", "id": "w_yl", "show": false},
+     {"op": "spawn", "item": "a2", "at": ["g2"]},
+     {"op": "state", "ent": "jia", "s": "run"}
+    ],
+    [{"op": "var", "ent": "g2", "k": "状态", "v": "封住了"}],
+    [{"op": "flash", "ent": "dev", "color": "c5"}, {"op": "state", "ent": "jia", "s": "idle", "on": "有冲突"}]
+   ]
+  },
+  {
+   "text": "改动没有丢。合了一半的结果成了甲自己的新底版，只在甲这边，不在分支上：乙的改动和 notes.txt 都在里面，合不拢的那一行用 <<<<<<< 标出两种写法。改好再提交就行，不会重合一遍。",
+   "focus": ["jia", "g2", "dev"],
+   "value": "改好再提交",
+   "tick": "冲突",
+   "at": {"card": "cm_conflict", "line": 726, "line2": 742},
+   "beats": [
+    [{"op": "unpin", "ent": "dev", "id": "D1", "who": "jia"}, {"op": "var", "ent": "jia", "k": "底版", "v": "没合拢的那份"}],
+    [{"op": "gone", "item": "n"}, {"op": "gone", "item": "a2"}, {"op": "var", "ent": "g2", "k": "状态", "v": "进了底版"}]
+   ]
+  },
+  {
+   "text": "记住和发布的区别。往分支上提交：别人抢了先，会自动合进来再写。往 main 发布：只检查，不合；main 上有了别人新发的版本就拒绝，要你自己先 branch merge。",
+   "focus": ["dev"],
+   "value": "提交会自动合，发布只检查",
+   "tick": "和发布比",
+   "at": {"card": "hist_check", "line": 117, "line2": 119},
+   "beats": [[{"op": "flash", "ent": "dev", "color": "c6"}]]
+  }
+ ]
+}

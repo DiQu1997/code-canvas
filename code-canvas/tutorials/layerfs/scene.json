@@ -1,0 +1,278 @@
+{
+ "title": "一次完整的来回",
+ "subtitle": "两个 agent 同时改同一个项目，各提交各的，最后合到 main",
+ "intro": "两个 agent 要同时改同一个项目 shop/api。看他们怎样各改各的、谁也不等谁，最后两份改动都进了 main。虚线框是 Store：所有版本和内容都存在里面。点有颜色的部件，可以进到它的内部。",
+ "items": {
+  "ba": {"label": "L0", "color": "c6"},
+  "bb": {"label": "L0", "color": "c6"},
+  "ca": {"label": "README ✎", "color": "c1"},
+  "cb": {"label": "app.js ✎", "color": "c2"},
+  "l0": {"label": "L0", "color": "c6"},
+  "m": {"label": "C2 + L1", "color": "c3"}
+ },
+ "entities": [
+  {"id": "store", "type": "group", "title": "Store：一个数据库，所有版本和内容都在里面", "x": -16, "y": 203, "w": 660, "h": 398},
+  {"id": "jia", "type": "thread", "title": "Agent 甲", "x": 10, "y": 40, "w": 140, "h": 125, "kind": "agent", "state": "idle", "on": "还没开始"},
+  {
+   "id": "wa",
+   "type": "map",
+   "title": "甲的工作区",
+   "x": 182,
+   "y": 40,
+   "w": 205,
+   "h": 125,
+   "kind": "workspace",
+   "rows": [{"id": "base", "label": "底版"}, {"id": "own", "label": "改动"}],
+   "module": "workspace"
+  },
+  {"id": "commit", "type": "thread", "title": "提交", "x": 420, "y": 40, "w": 150, "h": 125, "kind": "commit", "state": "idle", "on": "没人提交", "module": "commit"},
+  {
+   "id": "wb",
+   "type": "map",
+   "title": "乙的工作区",
+   "x": 603,
+   "y": 40,
+   "w": 205,
+   "h": 125,
+   "kind": "workspace",
+   "rows": [{"id": "base", "label": "底版"}, {"id": "own", "label": "改动"}],
+   "module": "workspace"
+  },
+  {"id": "yi", "type": "thread", "title": "Agent 乙", "x": 840, "y": 40, "w": 140, "h": 125, "kind": "agent", "state": "idle", "on": "还没开始"},
+  {
+   "id": "hist",
+   "type": "timeline",
+   "title": "历史：每条线上的版本",
+   "x": 10,
+   "y": 258,
+   "w": 610,
+   "h": 196,
+   "kind": "history",
+   "lanes": [{"id": "main", "label": "main"}, {"id": "a", "label": "甲 agent-a"}, {"id": "b", "label": "乙 agent-b"}],
+   "cols": 7,
+   "colLabels": ["导入", "开分支", "各自提交", "甲发布", "乙被拒", "乙合并", "乙再发布"],
+   "module": "history"
+  },
+  {"id": "merge", "type": "thread", "title": "合并", "x": 680, "y": 228, "w": 300, "h": 110, "kind": "merge", "state": "idle", "on": "没有要合的", "module": "merge"},
+  {"id": "ver", "type": "tree", "title": "一个版本 = 一棵完整的目录树", "x": 680, "y": 375, "w": 300, "h": 205, "kind": "tree", "nodes": [], "module": "tree"},
+  {
+   "id": "objs",
+   "type": "array",
+   "title": "文件内容存成的对象",
+   "x": 10,
+   "y": 512,
+   "w": 450,
+   "h": 72,
+   "kind": "objects",
+   "cols": 7,
+   "rowsN": 2,
+   "count": false,
+   "module": "objects"
+  },
+  {"id": "disk", "type": "external", "title": "磁盘", "x": 495, "y": 478, "w": 125, "h": 106, "kind": "packs", "sub": "压缩后打包存", "module": "storage"}
+ ],
+ "wires": [
+  {"id": "w_ja", "a": ["jia", "r"], "b": ["wa", "l"], "kind": "call"},
+  {"id": "w_yb", "a": ["yi", "l"], "b": ["wb", "r"], "kind": "call"},
+  {"id": "w_ac", "a": ["wa", "r"], "b": ["commit", "l"], "kind": "data"},
+  {"id": "w_bc", "a": ["wb", "l"], "b": ["commit", "r"], "kind": "data"},
+  {"id": "w_ch", "a": ["commit", "b"], "b": ["hist", "t", 0.79], "kind": "data", "hidden": true},
+  {"id": "w_hm", "a": ["hist", "r", 0.3], "b": ["merge", "l"], "kind": "data", "hidden": true},
+  {"id": "w_od", "a": ["objs", "r", 0.4], "b": ["disk", "l", 0.6], "kind": "data"}
+ ],
+ "steps": [
+  {
+   "text": "先导入项目：project init。main 上有了第一个版本 L0（main 上的版本叫 Layer），是一棵完整的目录树。3 个文件的内容存成 12 个对象：catalog.csv 大，切成 8 块，另加清单和文件头。都压缩好写到磁盘上。",
+   "focus": ["hist", "ver", "objs", "disk"],
+   "value": "1 个版本 · 12 个内容对象",
+   "tick": "导入",
+   "beats": [
+    [{"op": "fill", "ent": "hist", "id": "L0", "lane": "main", "col": 1, "label": "L0", "color": "c6"}],
+    [{"op": "node", "ent": "ver", "id": "root", "label": "/"}, {"op": "var", "ent": "ver", "k": "画的是", "v": "L0"}],
+    [
+     {"op": "node", "ent": "ver", "id": "readme", "parent": "root", "label": "README.md"},
+     {"op": "node", "ent": "ver", "id": "data", "parent": "root", "label": "data"},
+     {"op": "node", "ent": "ver", "id": "src", "parent": "root", "label": "src"}
+    ],
+    [{"op": "node", "ent": "ver", "id": "csv", "parent": "data", "label": "catalog.csv"}, {"op": "node", "ent": "ver", "id": "app", "parent": "src", "label": "app.js"}],
+    [
+     {"op": "put", "ent": "objs", "at": 0, "v": "README", "who": "l0"},
+     {"op": "put", "ent": "objs", "at": 1, "v": "app.js", "who": "l0"},
+     {"op": "put", "ent": "objs", "at": 2, "v": "csv 块1", "who": "l0"},
+     {"op": "put", "ent": "objs", "at": 3, "v": "csv 块2", "who": "l0"},
+     {"op": "put", "ent": "objs", "at": 4, "v": "csv 块3", "who": "l0"},
+     {"op": "put", "ent": "objs", "at": 5, "v": "csv 块4", "who": "l0"},
+     {"op": "put", "ent": "objs", "at": 6, "v": "csv 块5", "who": "l0"},
+     {"op": "put", "ent": "objs", "at": 7, "v": "csv 块6", "who": "l0"},
+     {"op": "put", "ent": "objs", "at": 8, "v": "csv 块7", "who": "l0"},
+     {"op": "put", "ent": "objs", "at": 9, "v": "csv 块8", "who": "l0"},
+     {"op": "put", "ent": "objs", "at": 10, "v": "csv 清单", "who": "l0"},
+     {"op": "put", "ent": "objs", "at": 11, "v": "csv 头", "who": "l0"}
+    ],
+    [{"op": "pulse", "wire": "w_od"}]
+   ]
+  },
+  {
+   "text": "甲和乙各开一个分支：branch fork。分支只是一行记录，写着“从 L0 出发”，所以一个文件都不用复制。图上的“= L0”就是和 L0 一模一样。",
+   "focus": ["hist"],
+   "value": "多了 2 行 · 复制 0 个文件",
+   "tick": "开分支",
+   "at": {"card": "hist_fork", "line": 630, "line2": 646},
+   "beats": [
+    [{"op": "msg", "ent": "hist", "id": "fa", "from": ["main", 1], "to": ["a", 2]}, {"op": "msg", "ent": "hist", "id": "fb", "from": ["main", 1], "to": ["b", 2]}],
+    [
+     {"op": "fill", "ent": "hist", "id": "a0", "lane": "a", "col": 2, "label": "= L0"},
+     {"op": "fill", "ent": "hist", "id": "b0", "lane": "b", "col": 2, "label": "= L0"}
+    ]
+   ]
+  },
+  {
+   "text": "各自挂载自己的分支：workspace mount，得到一个完整、能写的文件夹。分支上的版本就是工作区的“底版”；以后的改动写进工作区自己的小数据库文件（从空模板复制，和 Store 是两个库）。项目文件一个都没复制。",
+   "focus": ["jia", "wa", "wb", "yi"],
+   "value": "复制的项目文件：0",
+   "tick": "挂载",
+   "at": {"card": "ws_open", "line": 80, "line2": 85},
+   "beats": [
+    [{"op": "state", "ent": "jia", "s": "run"}, {"op": "state", "ent": "yi", "s": "run"}],
+    [{"op": "spawn", "item": "ba", "at": ["wa", "base"]}, {"op": "spawn", "item": "bb", "at": ["wb", "base"]}]
+   ]
+  },
+  {
+   "text": "甲改了 README.md。新内容只落进甲自己的工作区，底版 L0 没有动。",
+   "focus": ["jia", "wa"],
+   "value": "甲的改动：README.md",
+   "tick": "各改各的",
+   "at": {"card": "ws_write", "line": 75, "line2": 86},
+   "beats": [[{"op": "spawn", "item": "ca", "at": ["jia"]}], [{"op": "move", "item": "ca", "to": ["wa", "own"], "via": "w_ja"}]]
+  },
+  {
+   "text": "乙这时读 README.md，看到的还是旧的。乙没改过这个文件，就到底版 L0 里去读。两个工作区互相看不见。",
+   "focus": ["yi", "wb"],
+   "value": "乙读到：旧的 README.md",
+   "tick": "各改各的",
+   "at": {"card": "ws_bound", "line": 194, "line2": 203},
+   "beats": [[{"op": "lookup", "path": [["yi"], ["wb", "own"], ["wb", "base"]], "color": "c2"}]]
+  },
+  {
+   "text": "甲提交：workspace commit。只有改过的 README.md 存成一个新的内容对象，catalog.csv 一个字节都不用再存。甲的分支上多了版本 C1（分支上的版本叫 Commit），仍然是一棵完整的树；甲的底版也换成 C1。",
+   "focus": ["wa", "commit", "hist", "ver", "objs", "disk"],
+   "value": "内容对象 +1",
+   "tick": "提交",
+   "at": {"card": "cm_build", "line": 278, "line2": 288},
+   "beats": [
+    [{"op": "move", "item": "ca", "to": ["commit"], "via": "w_ac"}, {"op": "state", "ent": "commit", "s": "run"}],
+    [{"op": "put", "ent": "objs", "at": 12, "v": "README′", "who": "ca"}, {"op": "wire", "id": "w_ch"}],
+    [
+     {"op": "gone", "item": "ca"},
+     {"op": "pulse", "wire": "w_ch"},
+     {"op": "pulse", "wire": "w_od"},
+     {"op": "fill", "ent": "hist", "id": "C1", "lane": "a", "col": 3, "label": "C1", "color": "c1"},
+     {"op": "var", "ent": "ver", "k": "画的是", "v": "C1"},
+     {"op": "node", "ent": "ver", "id": "readme", "set": {"color": "c1"}},
+     {"op": "node", "ent": "ver", "id": "app", "set": {"color": null}}
+    ],
+    [{"op": "set", "item": "ba", "set": {"label": "C1"}}]
+   ]
+  },
+  {
+   "text": "乙改了 app.js，也提交，得到 C2。两人在各自的分支上，谁也不用等谁；C2 里没有甲的改动。",
+   "focus": ["yi", "wb", "commit", "hist", "ver", "objs"],
+   "value": "内容对象 +1",
+   "tick": "提交",
+   "at": {"card": "hist_commit", "line": 201, "line2": 210},
+   "beats": [
+    [{"op": "spawn", "item": "cb", "at": ["yi"]}],
+    [{"op": "move", "item": "cb", "to": ["wb", "own"], "via": "w_yb"}],
+    [{"op": "move", "item": "cb", "to": ["commit"], "via": "w_bc"}],
+    [
+     {"op": "gone", "item": "cb"},
+     {"op": "pulse", "wire": "w_ch"},
+     {"op": "pulse", "wire": "w_od"},
+     {"op": "put", "ent": "objs", "at": 13, "v": "app.js′", "who": "cb"},
+     {"op": "fill", "ent": "hist", "id": "C2", "lane": "b", "col": 3, "label": "C2", "color": "c2"},
+     {"op": "var", "ent": "ver", "k": "画的是", "v": "C2"},
+     {"op": "node", "ent": "ver", "id": "readme", "set": {"color": null}},
+     {"op": "node", "ent": "ver", "id": "app", "set": {"color": "c2"}}
+    ],
+    [{"op": "set", "item": "bb", "set": {"label": "C2"}}]
+   ]
+  },
+  {
+   "text": "提交只动自己的分支。想让大家都拿到，还要发布：branch publish，main 往前走一格，多了 L1，里面的文件内容和 C1 一样。",
+   "focus": ["hist", "ver"],
+   "value": "main：L0 → L1",
+   "tick": "发布",
+   "at": {"card": "hist_layer", "line": 451, "line2": 460},
+   "beats": [
+    [
+     {"op": "state", "ent": "commit", "s": "idle", "on": "没人提交"},
+     {"op": "wire", "id": "w_ch", "show": false},
+     {"op": "msg", "ent": "hist", "id": "pa", "from": ["a", 3], "to": ["main", 4]}
+    ],
+    [
+     {"op": "fill", "ent": "hist", "id": "L1", "lane": "main", "col": 4, "label": "L1", "color": "c6"},
+     {"op": "var", "ent": "ver", "k": "画的是", "v": "L1"},
+     {"op": "node", "ent": "ver", "id": "readme", "set": {"color": "c1"}},
+     {"op": "node", "ent": "ver", "id": "app", "set": {"color": null}}
+    ]
+   ]
+  },
+  {
+   "text": "两个人的活都干完了，卸载：workspace unmount，工作区连同里面的改动文件一起删掉。C1、C2、L1 已经在 Store 里，不受影响；后面的发布和合并也都在 Store 里做，用不着工作区。",
+   "focus": ["jia", "wa", "wb", "yi", "hist"],
+   "value": "工作区用完即弃",
+   "tick": "卸载",
+   "at": {"card": "ws_drop", "line": 99, "line2": 112},
+   "beats": [
+    [{"op": "gone", "item": "ba"}, {"op": "gone", "item": "bb"}],
+    [{"op": "state", "ent": "jia", "s": "idle", "on": "干完了"}, {"op": "state", "ent": "yi", "s": "idle", "on": "干完了"}]
+   ]
+  },
+  {
+   "text": "乙的改动也要发布，被拒绝了。乙是从 L0 出发的，可 main 已经走到 L1；直接发布上去，甲的改动就被盖掉了。",
+   "focus": ["hist"],
+   "value": "main 已经不是 L0 了",
+   "tick": "被拒",
+   "at": {"card": "hist_check", "line": 104, "line2": 117},
+   "beats": [[{"op": "fill", "ent": "hist", "id": "no", "lane": "b", "col": 5, "label": "✕ 被拒", "color": "c5"}]]
+  },
+  {
+   "text": "那就先把 main 合进自己的分支：branch merge。甲只改了 README.md，乙只改了 app.js，各取改过的那一份，得到 C3：它是这条线上 C2 的下一个，又从 L1 连过来，两个人的改动都在。",
+   "focus": ["hist", "merge", "ver"],
+   "value": "C3 = C2 + L1",
+   "tick": "合并",
+   "at": {"card": "mg_gets", "line": 395, "line2": 400},
+   "beats": [
+    [{"op": "wire", "id": "w_hm"}, {"op": "spawn", "item": "m", "at": ["merge"]}, {"op": "state", "ent": "merge", "s": "run"}],
+    [
+     {"op": "msg", "ent": "hist", "id": "mb", "from": ["main", 4], "to": ["b", 6]},
+     {"op": "fill", "ent": "hist", "id": "C3", "lane": "b", "col": 6, "label": "C3", "color": "c2"},
+     {"op": "var", "ent": "ver", "k": "画的是", "v": "C3"},
+     {"op": "node", "ent": "ver", "id": "readme", "set": {"color": "c1"}},
+     {"op": "node", "ent": "ver", "id": "app", "set": {"color": "c2"}}
+    ]
+   ]
+  },
+  {
+   "text": "再发布一次就成了，main 走到 L2。历史里一共 6 个版本，每个都是完整的树；内容对象却只有 14 个，catalog.csv 从头到尾只存了一份。（目录和根也是对象，都很小，这里没画。）",
+   "focus": ["hist", "ver", "objs", "disk"],
+   "value": "6 个版本 · 14 个内容对象",
+   "tick": "发布",
+   "at": {"card": "hist_layer", "line": 503, "line2": 513},
+   "beats": [
+    [
+     {"op": "gone", "item": "m"},
+     {"op": "state", "ent": "merge", "s": "idle", "on": "合好了"},
+     {"op": "msg", "ent": "hist", "id": "pc", "from": ["b", 6], "to": ["main", 7]}
+    ],
+    [
+     {"op": "fill", "ent": "hist", "id": "L2", "lane": "main", "col": 7, "label": "L2", "color": "c6"},
+     {"op": "var", "ent": "ver", "k": "画的是", "v": "L2"},
+     {"op": "node", "ent": "ver", "id": "readme", "set": {"color": "c1"}},
+     {"op": "node", "ent": "ver", "id": "app", "set": {"color": "c2"}}
+    ],
+    [{"op": "flash", "ent": "objs", "color": "c6"}]
+   ]
+  }
+ ]
+}

@@ -1,0 +1,250 @@
+{
+ "title": "三份放在一起比",
+ "subtitle": "一个文件一个文件裁决：取哪边、逐行拼，还是算冲突",
+ "intro": "总览里那次合并很顺，因为两个人改的不是同一个文件。这里换一个更热闹的假设：乙要把 main 合进来，两边动过好几个相同的文件。“我们”是乙这边，“他们”是 main，“祖先”是两边共同的起点。",
+ "items": {
+  "io": {"label": "我们", "color": "c2"},
+  "it": {"label": "他们", "color": "c1"},
+  "k1": {"label": "price.txt：改了同一行", "color": "c5"},
+  "k2": {"label": "old.txt：我们删了，他们改了", "color": "c5"}
+ },
+ "entities": [
+  {
+   "id": "tab",
+   "type": "array",
+   "title": "每个文件三份，再加算出来的结果",
+   "x": 10,
+   "y": 75,
+   "w": 470,
+   "h": 272,
+   "kind": "by inode",
+   "cols": 4,
+   "rowsN": 8,
+   "rowLabels": ["整棵树的根", "README.md", "guide.md", "app.js", "dist/out.js", "menu.txt", "price.txt", "old.txt"],
+   "colLabels": ["祖先", "我们", "他们", "结果"],
+   "count": false,
+   "card": ["mg_roots", "mg_side", "mg_walk"]
+  },
+  {
+   "id": "rule",
+   "type": "dispatch",
+   "title": "按顺序，第一条对得上的算数",
+   "x": 520,
+   "y": 45,
+   "w": 460,
+   "h": 225,
+   "kind": "rules",
+   "by": "match",
+   "key": "这个文件",
+   "branches": [
+    {"id": "one", "label": "取改过的那份", "when": ["只有一边改了"]},
+    {"id": "lww", "label": "取后写的那份", "when": ["命中 .lww"]},
+    {"id": "text", "label": "逐行合并", "when": ["都是文本"]},
+    {"id": "conf", "label": "算冲突", "default": true}
+   ],
+   "card": ["mg_gets", "mg_decide"]
+  },
+  {
+   "id": "txt",
+   "type": "array",
+   "title": "逐行合并：三份都有的行对齐，不按行号",
+   "x": 10,
+   "y": 450,
+   "w": 560,
+   "h": 125,
+   "kind": "merge3",
+   "cols": 4,
+   "rowsN": 4,
+   "rowLabels": ["①", "②", "③", "④"],
+   "colLabels": ["祖先", "我们", "他们", "结果"],
+   "count": false,
+   "card": "mg_text"
+  },
+  {"id": "bad", "type": "queue", "title": "冲突清单", "x": 640, "y": 440, "w": 340, "h": 110, "kind": "conflicts", "dir": "v", "count": true, "card": "mg_end"}
+ ],
+ "wires": [
+  {"id": "w_tr", "a": ["tab", "r", 0.3], "b": ["rule", "l", 0.5], "kind": "call"},
+  {"id": "w_rt", "a": ["rule", "b", 0.04], "b": ["txt", "t", 0.92], "kind": "call"},
+  {"id": "w_tb", "a": ["txt", "r", 0.5], "b": ["bad", "l", 0.6], "kind": "data", "hidden": true},
+  {"id": "w_rb", "a": ["rule", "b", 0.9], "b": ["bad", "t", 0.75], "kind": "data", "hidden": true}
+ ],
+ "steps": [
+  {
+   "text": "先比整棵树的根。要是“我们”的根和祖先一样，说明我们一点没动，直接用“他们”的整棵树就行，反过来也一样，到这里就结束了。这次三个根都不同，往下比。",
+   "focus": ["tab"],
+   "value": "三个根都不同",
+   "tick": "比根",
+   "at": {"card": "mg_roots", "line": 66, "line2": 79},
+   "beats": [
+    [
+     {"op": "put", "ent": "tab", "at": [0, 0], "v": "根 A"},
+     {"op": "put", "ent": "tab", "at": [0, 1], "v": "根 B", "who": "io"},
+     {"op": "put", "ent": "tab", "at": [0, 2], "v": "根 C", "who": "it"}
+    ]
+   ]
+  },
+  {
+   "text": "怎么知道两边说的是同一个文件？按 inode 号对，不按路径对，所以一边改名、另一边改内容，也能对上。这次我们动过 5 个文件，他们动过 6 个。两边相同的页整页跳过，项目再大也不要紧。",
+   "focus": ["tab"],
+   "value": "我们动过 5 个，他们动过 6 个",
+   "tick": "找出改过的",
+   "at": {"card": "mg_walk", "line": 353, "line2": 363},
+   "beats": [
+    [
+     {"op": "put", "ent": "tab", "at": [1, 0], "v": "旧"},
+     {"op": "put", "ent": "tab", "at": [1, 1], "v": "没动"},
+     {"op": "put", "ent": "tab", "at": [1, 2], "v": "改了", "who": "it"},
+     {"op": "put", "ent": "tab", "at": [2, 0], "v": "旧"},
+     {"op": "put", "ent": "tab", "at": [2, 1], "v": "没动"},
+     {"op": "put", "ent": "tab", "at": [2, 2], "v": "改了", "who": "it"},
+     {"op": "put", "ent": "tab", "at": [3, 0], "v": "旧"},
+     {"op": "put", "ent": "tab", "at": [3, 1], "v": "改了", "who": "io"},
+     {"op": "put", "ent": "tab", "at": [3, 2], "v": "没动"}
+    ],
+    [
+     {"op": "put", "ent": "tab", "at": [4, 0], "v": "旧"},
+     {"op": "put", "ent": "tab", "at": [4, 1], "v": "10:05 写", "who": "io"},
+     {"op": "put", "ent": "tab", "at": [4, 2], "v": "10:20 写", "who": "it"},
+     {"op": "put", "ent": "tab", "at": [5, 0], "v": "旧"},
+     {"op": "put", "ent": "tab", "at": [5, 1], "v": "改了", "who": "io"},
+     {"op": "put", "ent": "tab", "at": [5, 2], "v": "改了", "who": "it"},
+     {"op": "put", "ent": "tab", "at": [6, 0], "v": "旧"},
+     {"op": "put", "ent": "tab", "at": [6, 1], "v": "改了", "who": "io"},
+     {"op": "put", "ent": "tab", "at": [6, 2], "v": "改了", "who": "it"},
+     {"op": "put", "ent": "tab", "at": [7, 0], "v": "旧"},
+     {"op": "put", "ent": "tab", "at": [7, 1], "v": "删了", "who": "io"},
+     {"op": "put", "ent": "tab", "at": [7, 2], "v": "改了", "who": "it"}
+    ]
+   ]
+  },
+  {
+   "text": "结果不从头搭。这里算我们改得少，就拿他们的树当底，只看我们动过的 5 个文件；README.md、guide.md 只有他们动过，本来就在里面。（谁改得少是估的：比 inode 表里改过的页，打平算我们。）",
+   "focus": ["tab"],
+   "value": "以“他们”的树为底",
+   "tick": "定底",
+   "at": {"card": "mg_side", "line": 159, "line2": 168},
+   "beats": [[{"op": "put", "ent": "tab", "at": [1, 3], "v": "他们的", "who": "it"}, {"op": "put", "ent": "tab", "at": [2, 3], "v": "他们的", "who": "it"}]]
+  },
+  {
+   "text": "剩下我们动过的 5 个，一个一个裁决。app.js 只有我们改了，他们没动：取我们的。",
+   "focus": ["tab", "rule"],
+   "value": "他们 == 祖先 → 取我们的",
+   "tick": "规则一",
+   "at": {"card": "mg_gets", "line": 398, "line2": 400},
+   "beats": [[{"op": "choose", "ent": "rule", "key": "只有一边改了", "expect": "one"}], [{"op": "put", "ent": "tab", "at": [3, 3], "v": "我们的", "who": "io"}]]
+  },
+  {
+   "text": "dist/out.js 是构建出来的，两边都重新生成过，逐行合并没有意义。项目里有个 .lww 文件（last writer wins），写着 /dist/**，于是比修改时间，取晚的那份。",
+   "focus": ["tab", "rule"],
+   "value": "10:20 晚于 10:05",
+   "tick": "规则二",
+   "at": {"card": "mg_gets", "line": 401, "line2": 406},
+   "beats": [[{"op": "choose", "ent": "rule", "key": "命中 .lww", "expect": "lww"}], [{"op": "put", "ent": "tab", "at": [4, 3], "v": "他们的", "who": "it"}]]
+  },
+  {
+   "text": "menu.txt 两边都改了，又是文本，就逐行合并。三份都有的行当作界线，一段一段比：他们在开头加了一行，我们改了 coffee 那行，碰不到一起，自动拼好。",
+   "focus": ["tab", "rule", "txt"],
+   "value": "0 处冲突",
+   "tick": "规则三",
+   "at": {"card": "mg_text", "line": 81, "line2": 86},
+   "beats": [
+    [{"op": "choose", "ent": "rule", "key": "都是文本", "expect": "text"}, {"op": "var", "ent": "txt", "k": "正在合", "v": "menu.txt"}],
+    [
+     {"op": "put", "ent": "txt", "at": [0, 0], "v": "—"},
+     {"op": "put", "ent": "txt", "at": [0, 1], "v": "—"},
+     {"op": "put", "ent": "txt", "at": [0, 2], "v": "# menu", "who": "it"},
+     {"op": "put", "ent": "txt", "at": [1, 0], "v": "tea 10"},
+     {"op": "put", "ent": "txt", "at": [1, 1], "v": "tea 10"},
+     {"op": "put", "ent": "txt", "at": [1, 2], "v": "tea 10"},
+     {"op": "put", "ent": "txt", "at": [2, 0], "v": "coffee 12"},
+     {"op": "put", "ent": "txt", "at": [2, 1], "v": "coffee 13", "who": "io"},
+     {"op": "put", "ent": "txt", "at": [2, 2], "v": "coffee 12"},
+     {"op": "put", "ent": "txt", "at": [3, 0], "v": "water 0"},
+     {"op": "put", "ent": "txt", "at": [3, 1], "v": "water 0"},
+     {"op": "put", "ent": "txt", "at": [3, 2], "v": "water 0"}
+    ],
+    [
+     {"op": "put", "ent": "txt", "at": [0, 3], "v": "# menu", "who": "it"},
+     {"op": "put", "ent": "txt", "at": [1, 3], "v": "tea 10"},
+     {"op": "put", "ent": "txt", "at": [2, 3], "v": "coffee 13", "who": "io"},
+     {"op": "put", "ent": "txt", "at": [3, 3], "v": "water 0"},
+     {"op": "put", "ent": "tab", "at": [5, 3], "v": "拼好了"}
+    ]
+   ]
+  },
+  {
+   "text": "price.txt 就拼不上了：pear 那一行两边都改了，改得还不一样。机器不替人选，算出来的结果里两种写法都留着，用 <<<<<<< 和 >>>>>>> 隔开，记进冲突清单。",
+   "focus": ["tab", "rule", "txt", "bad"],
+   "value": "1 处冲突",
+   "tick": "规则三",
+   "at": {"card": "mg_text", "line": 87, "line2": 94},
+   "beats": [
+    [{"op": "choose", "ent": "rule", "key": "都是文本", "expect": "text"}, {"op": "var", "ent": "txt", "k": "正在合", "v": "price.txt"}, {"op": "wire", "id": "w_tb"}],
+    [
+     {"op": "clear", "ent": "txt", "at": [0, 3]},
+     {"op": "clear", "ent": "txt", "at": [1, 3]},
+     {"op": "clear", "ent": "txt", "at": [2, 3]},
+     {"op": "clear", "ent": "txt", "at": [3, 3]},
+     {"op": "put", "ent": "txt", "at": [0, 0], "v": "apple 3"},
+     {"op": "put", "ent": "txt", "at": [0, 1], "v": "apple 3"},
+     {"op": "put", "ent": "txt", "at": [0, 2], "v": "apple 3"},
+     {"op": "put", "ent": "txt", "at": [1, 0], "v": "pear 5"},
+     {"op": "put", "ent": "txt", "at": [1, 1], "v": "pear 6", "who": "io"},
+     {"op": "put", "ent": "txt", "at": [1, 2], "v": "pear 8", "who": "it"},
+     {"op": "put", "ent": "txt", "at": [2, 0], "v": "plum 7"},
+     {"op": "put", "ent": "txt", "at": [2, 1], "v": "plum 7"},
+     {"op": "put", "ent": "txt", "at": [2, 2], "v": "plum 7"},
+     {"op": "put", "ent": "txt", "at": [3, 0], "v": "fig 9"},
+     {"op": "put", "ent": "txt", "at": [3, 1], "v": "fig 9"},
+     {"op": "put", "ent": "txt", "at": [3, 2], "v": "fig 9"}
+    ],
+    [
+     {"op": "put", "ent": "txt", "at": [0, 3], "v": "apple 3"},
+     {"op": "put", "ent": "txt", "at": [1, 3], "v": "<<< 6 === 8 >>>"},
+     {"op": "put", "ent": "txt", "at": [2, 3], "v": "plum 7"},
+     {"op": "put", "ent": "txt", "at": [3, 3], "v": "fig 9"},
+     {"op": "put", "ent": "tab", "at": [6, 3], "v": "带标记"}
+    ],
+    [{"op": "spawn", "item": "k1", "at": ["bad"]}]
+   ]
+  },
+  {
+   "text": "old.txt：我们删了，他们却改了。照删，他们的改动就丢了；留着，又违背我们的意思。前面几条都对不上，算冲突，记进清单；结果里留着他们改过的内容，也加上标记，写明“我们这边已删”。",
+   "focus": ["tab", "rule", "bad"],
+   "value": "delete/modify",
+   "tick": "其余",
+   "at": {"card": "mg_decide", "line": 468, "line2": 480},
+   "beats": [
+    [{"op": "choose", "ent": "rule", "key": "一边删，一边改", "expect": "conf"}, {"op": "wire", "id": "w_tb", "show": false}, {"op": "wire", "id": "w_rb"}],
+    [{"op": "put", "ent": "tab", "at": [7, 3], "v": "带标记"}],
+    [{"op": "spawn", "item": "k2", "at": ["bad"]}]
+   ]
+  },
+  {
+   "text": "清单上有 2 个，怎么收场看是谁叫的合并。branch merge 一点都不留，只告诉你是哪两个文件：先把它们换成对方的版本，合过去，再补上自己的改动。提交时的自动合并，会把带标记的结果留在你这边。",
+   "focus": ["bad"],
+   "value": "branch merge：什么都没改",
+   "tick": "有冲突",
+   "at": {"card": "mg_end", "line": 472, "line2": 496},
+   "beats": [[{"op": "flash", "ent": "bad", "color": "c5"}]]
+  },
+  {
+   "text": "假如 price.txt 两边改得一样、old.txt 两边都删了，清单就是空的：把结果写成新的 inode 页和新的根，文件内容大多早在 Store 里。再给因此变了内容的文件盖上合并的时间（.lww 管的除外），合好的版本就有了。",
+   "focus": ["tab", "bad"],
+   "value": "一个新的根",
+   "tick": "没冲突",
+   "at": {"card": "mg_end", "line": 553, "line2": 568},
+   "beats": [
+    [{"op": "gone", "item": "k1"}, {"op": "gone", "item": "k2"}, {"op": "wire", "id": "w_rb", "show": false}],
+    [
+     {"op": "put", "ent": "tab", "at": [6, 1], "v": "改成一样", "who": "io"},
+     {"op": "put", "ent": "tab", "at": [6, 2], "v": "改成一样", "who": "it"},
+     {"op": "put", "ent": "tab", "at": [6, 3], "v": "一样的"},
+     {"op": "put", "ent": "tab", "at": [7, 2], "v": "也删了", "who": "it"},
+     {"op": "put", "ent": "tab", "at": [7, 3], "v": "删了"}
+    ],
+    [{"op": "put", "ent": "tab", "at": [0, 3], "v": "根 D"}]
+   ]
+  }
+ ]
+}

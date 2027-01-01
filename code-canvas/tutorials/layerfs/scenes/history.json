@@ -1,0 +1,228 @@
+{
+ "title": "谁指着谁",
+ "subtitle": "Layer、Commit、Branch 三种记录，和两次“对得上才换”",
+ "intro": "回到总览的故事，这回看它记了些什么。Commit 是分支上的一次提交，Layer 是 main 上的一次发布，写下就不再变；Branch 是一行会变的指针（try-1 是后面才开的）。看开分支为什么不花钱，发布为什么有时会被拒绝。",
+ "items": {
+  "mh": {"label": "头 L0", "color": "c6"},
+  "ab": {"label": "起点 L0", "color": "c6"},
+  "ah": {"label": "头 空", "color": "c1"},
+  "bb": {"label": "起点 L0", "color": "c6"},
+  "bh": {"label": "头 空", "color": "c2"},
+  "tb": {"label": "起点 L0", "color": "c6"},
+  "th": {"label": "头 C1", "color": "c3"}
+ },
+ "entities": [
+  {
+   "id": "g",
+   "type": "timeline",
+   "title": "每条线上的版本",
+   "x": 10,
+   "y": 85,
+   "w": 610,
+   "h": 240,
+   "kind": "history",
+   "lanes": [{"id": "main", "label": "main"}, {"id": "a", "label": "甲 agent-a"}, {"id": "t", "label": "try-1"}, {"id": "b", "label": "乙 agent-b"}],
+   "cols": 8,
+   "colLabels": ["导入", "开分支", "各自提交", "再开分支", "甲发布", "乙被拒", "乙合并", "乙再发布"],
+   "card": "hist_merge"
+  },
+  {
+   "id": "refs",
+   "type": "map",
+   "title": "现在的指针",
+   "x": 665,
+   "y": 45,
+   "w": 315,
+   "h": 288,
+   "kind": "pointers",
+   "sub": "main 只有头；分支有起点和头",
+   "rows": [{"id": "main", "label": "main"}, {"id": "a", "label": "甲 agent-a"}, {"id": "t", "label": "try-1"}, {"id": "b", "label": "乙 agent-b"}],
+   "card": "hist_fork"
+  },
+  {
+   "id": "gate",
+   "type": "gate",
+   "title": "起点以后，main 上有别人新发的吗",
+   "x": 10,
+   "y": 400,
+   "w": 300,
+   "h": 110,
+   "kind": "check",
+   "rules": [{"id": "r", "a": "别人新发的", "cmp": "==", "b": "应当是"}],
+   "card": ["hist_check", "hist_layer"]
+  },
+  {
+   "id": "rec",
+   "type": "record",
+   "title": "最近写下的一条 Commit",
+   "x": 355,
+   "y": 400,
+   "w": 625,
+   "h": 125,
+   "kind": "commit row",
+   "unit": "字节",
+   "fields": [
+    {"id": "root", "label": "这棵树的根", "size": 32},
+    {"id": "parent", "label": "上一个 Commit", "size": 33},
+    {"id": "base", "label": "起点 Layer", "size": 33},
+    {"id": "second", "label": "合进来的那个", "size": 33}
+   ],
+   "card": "hist_commit"
+  }
+ ],
+ "wires": [],
+ "setup": [{"op": "fill", "ent": "g", "id": "L0", "lane": "main", "col": 1, "label": "L0", "color": "c6"}, {"op": "spawn", "item": "mh", "at": ["refs", "main"]}],
+ "steps": [
+  {
+   "text": "项目刚导入，只有 L0。一个 Layer 里没有文件，主要记三样：这棵树的根是哪个对象、上一个 Layer 是谁、来自哪个 Commit（导入的没有）。main 现在的头就是它。",
+   "focus": ["g", "refs"],
+   "value": "main 的头：L0",
+   "tick": "开始",
+   "at": {"card": "hist_layer", "line": 451, "line2": 460},
+   "beats": [[{"op": "flash", "ent": "g", "color": "c6"}]]
+  },
+  {
+   "text": "开分支就是插一行。起点记着它基于 main 的哪个 Layer，这里是 L0；头空着，就当它停在起点上。不读文件，也不复制，开一千个分支也只是一千行。",
+   "focus": ["g", "refs"],
+   "value": "新增 2 行",
+   "tick": "开分支",
+   "at": {"card": "hist_fork", "line": 641, "line2": 646},
+   "beats": [
+    [
+     {"op": "msg", "ent": "g", "id": "fa", "from": ["main", 1], "to": ["a", 2]},
+     {"op": "fill", "ent": "g", "id": "a0", "lane": "a", "col": 2, "label": "= L0"},
+     {"op": "spawn", "item": "ab", "at": ["refs", "a"]},
+     {"op": "spawn", "item": "ah", "at": ["refs", "a"]}
+    ],
+    [
+     {"op": "msg", "ent": "g", "id": "fb", "from": ["main", 1], "to": ["b", 2]},
+     {"op": "fill", "ent": "g", "id": "b0", "lane": "b", "col": 2, "label": "= L0"},
+     {"op": "spawn", "item": "bb", "at": ["refs", "b"]},
+     {"op": "spawn", "item": "bh", "at": ["refs", "b"]}
+    ]
+   ]
+  },
+  {
+   "text": "甲在 agent-a 上提交 C1。一条 Commit 记着：这棵树的根是对象 b8f0，上一个 Commit 没有，起点是 L0。它指向一棵完整的树，不是一份差异。",
+   "focus": ["g", "rec"],
+   "value": "C1 的根：b8f0",
+   "tick": "提交",
+   "at": {"card": "hist_commit", "line": 184, "line2": 197},
+   "beats": [
+    [
+     {"op": "write", "ent": "rec", "field": "root", "v": "b8f0…"},
+     {"op": "write", "ent": "rec", "field": "parent", "v": "没有"},
+     {"op": "write", "ent": "rec", "field": "base", "v": "L0"},
+     {"op": "write", "ent": "rec", "field": "second", "v": "没有"}
+    ],
+    [{"op": "fill", "ent": "g", "id": "C1", "lane": "a", "col": 3, "label": "C1", "color": "c1"}]
+   ]
+  },
+  {
+   "text": "光写下记录还不算数，得把分支的头从“空”换成 C1。这条更新带着条件：头还是我刚才读到的那个，才换。两步在同一个事务里，要么都成，要么都不成。",
+   "focus": ["refs", "g"],
+   "value": "头：空 → C1",
+   "tick": "提交",
+   "at": {"card": "hist_commit", "line": 201, "line2": 210},
+   "beats": [[{"op": "set", "item": "ah", "set": {"label": "头 C1"}}]]
+  },
+  {
+   "text": "不只能从 main 开分支，从分支历史里的任何一个 Commit 都行。try-1 从 C1 出发：头直接就是 C1，起点照抄 C1 的，还是 L0。分支上再分分支，每次也只是一行。",
+   "focus": ["refs", "g"],
+   "value": "新增 1 行",
+   "tick": "再开分支",
+   "at": {"card": "hist_fork", "line": 610, "line2": 627},
+   "beats": [
+    [
+     {"op": "msg", "ent": "g", "id": "ft", "from": ["a", 3], "to": ["t", 4]},
+     {"op": "fill", "ent": "g", "id": "t0", "lane": "t", "col": 4, "label": "= C1"},
+     {"op": "spawn", "item": "tb", "at": ["refs", "t"]},
+     {"op": "spawn", "item": "th", "at": ["refs", "t"]}
+    ]
+   ]
+  },
+  {
+   "text": "甲要发布 agent-a。先查：从起点往后，main 上有没有别人新发的 Layer？有的话，这么发就把它盖掉了。main 的头还是起点 L0，没有，可以发。",
+   "focus": ["gate", "refs"],
+   "value": "main 的头 == 起点 L0",
+   "tick": "发布",
+   "at": {"card": "hist_check", "line": 104, "line2": 106},
+   "beats": [[{"op": "var", "ent": "gate", "k": "谁在发", "v": "甲"}, {"op": "check", "ent": "gate", "rule": "r", "a": 0, "b": 0, "expect": true}]]
+  },
+  {
+   "text": "于是插入 L1，再把 main 的头从 L0 换成 L1。以后甲接着改、再发布，也放行：起点虽然还是 L0，可 L0 往后只有甲自己发的 L1，没有别人的。",
+   "focus": ["g", "refs", "gate"],
+   "value": "main 的头：L0 → L1",
+   "tick": "发布",
+   "at": {"card": "hist_layer", "line": 498, "line2": 503},
+   "beats": [
+    [
+     {"op": "msg", "ent": "g", "id": "pa", "from": ["a", 3], "to": ["main", 5]},
+     {"op": "fill", "ent": "g", "id": "L1", "lane": "main", "col": 5, "label": "L1", "color": "c6"}
+    ],
+    [{"op": "set", "item": "mh", "set": {"label": "头 L1"}}],
+    [{"op": "var", "ent": "gate", "k": "谁在发", "v": "甲，第二次"}, {"op": "check", "ent": "gate", "rule": "r", "a": 0, "b": 0, "expect": true}]
+   ]
+  },
+  {
+   "text": "乙在 agent-b 上提交了 C2，也要发布。乙的起点是 L0，往后多了一个甲发的 L1：直接发，甲的改动就被盖掉了，所以拒绝。",
+   "focus": ["gate", "refs", "g"],
+   "value": "别人新发的：L1",
+   "tick": "被拒",
+   "at": {"card": "hist_check", "line": 117, "line2": 119},
+   "beats": [
+    [
+     {"op": "fill", "ent": "g", "id": "C2", "lane": "b", "col": 3, "label": "C2", "color": "c2"},
+     {"op": "set", "item": "bh", "set": {"label": "头 C2"}},
+     {"op": "write", "ent": "rec", "field": "root", "v": "a31b…"}
+    ],
+    [
+     {"op": "var", "ent": "gate", "k": "谁在发", "v": "乙"},
+     {"op": "check", "ent": "gate", "rule": "r", "a": 1, "b": 0, "expect": false},
+     {"op": "fill", "ent": "g", "id": "no", "lane": "b", "col": 6, "label": "✕ 被拒", "color": "c5"}
+    ]
+   ]
+  },
+  {
+   "text": "先把 main 合进 agent-b，得到 C3。这条 Commit 有两个来历：上一个是 C2，合进来的是 L1。分支的起点也跟着改成 L1。",
+   "focus": ["g", "rec", "refs"],
+   "value": "C3 = C2 + L1",
+   "tick": "合并",
+   "at": {"card": "hist_merge", "line": 604, "line2": 619},
+   "beats": [
+    [
+     {"op": "msg", "ent": "g", "id": "mb", "from": ["main", 5], "to": ["b", 7]},
+     {"op": "fill", "ent": "g", "id": "C3", "lane": "b", "col": 7, "label": "C3", "color": "c2"},
+     {"op": "write", "ent": "rec", "field": "root", "v": "3b58…"},
+     {"op": "write", "ent": "rec", "field": "parent", "v": "C2"},
+     {"op": "write", "ent": "rec", "field": "second", "v": "L1"},
+     {"op": "write", "ent": "rec", "field": "base", "v": "L1"}
+    ],
+    [{"op": "set", "item": "bb", "set": {"label": "起点 L1"}}, {"op": "set", "item": "bh", "set": {"label": "头 C3"}}]
+   ]
+  },
+  {
+   "text": "再发布。起点已经是 L1，往后没有别人新发的，放行，于是有了 L2。",
+   "focus": ["gate", "g", "refs"],
+   "value": "main 的头：L1 → L2",
+   "tick": "发布",
+   "at": {"card": "hist_check", "line": 104, "line2": 106},
+   "beats": [
+    [{"op": "check", "ent": "gate", "rule": "r", "a": 0, "b": 0, "expect": true}],
+    [
+     {"op": "msg", "ent": "g", "id": "pc", "from": ["b", 7], "to": ["main", 8]},
+     {"op": "fill", "ent": "g", "id": "L2", "lane": "main", "col": 8, "label": "L2", "color": "c6"}
+    ],
+    [{"op": "set", "item": "mh", "set": {"label": "头 L2"}}]
+   ]
+  },
+  {
+   "text": "要是两个人同一时刻发布呢？检查的时候都没有，可总有一个先写进去。所以写的那个事务里会再核对一次 main 的头，更新语句也带着同样的条件：后到的发现头变了，被拒绝，历史里什么都没写，回头再合一次。",
+   "focus": ["refs", "gate"],
+   "value": "后到的被拒绝",
+   "tick": "同时发布",
+   "at": {"card": "hist_layer", "line": 431, "line2": 436},
+   "beats": [[{"op": "var", "ent": "gate", "k": "谁在发", "v": "后到的，写入时再查"}, {"op": "check", "ent": "gate", "rule": "r", "a": 1, "b": 0, "expect": false}]]
+  }
+ ]
+}

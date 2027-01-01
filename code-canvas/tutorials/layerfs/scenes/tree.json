@@ -1,0 +1,243 @@
+{
+ "title": "名字 → inode 号 → 内容",
+ "subtitle": "一个版本的根、inode 表、目录，和改一个文件要换掉哪几页",
+ "intro": "工作区的底版是一个完整的版本。它在 Store 里长什么样？从哪里开始，怎么找到 /src/app.js？改了一个文件，又要重写多少东西？对象的编号是一长串哈希，这里都只写前 4 位。",
+ "items": {
+  "r1": {"label": "README.md→2", "color": "c6"},
+  "r2": {"label": "data→3", "color": "c6"},
+  "r3": {"label": "src→4", "color": "c6"},
+  "s1": {"label": "app.js→6", "color": "c6"},
+  "s2": {"label": "copy.js→6", "color": "c2"},
+  "t1": {"label": "catalog.csv→5", "color": "c6"},
+  "d": {"label": "改过", "color": "c2"}
+ },
+ "entities": [
+  {
+   "id": "root",
+   "type": "record",
+   "title": "根对象：一个版本从这里开始",
+   "x": 10,
+   "y": 45,
+   "w": 470,
+   "h": 122,
+   "kind": "FilesystemRoot",
+   "unit": "字节",
+   "fields": [
+    {"id": "head", "label": "格式和规则", "size": 57},
+    {"id": "scope", "label": "项目标识", "size": 32},
+    {"id": "top", "label": "根目录", "size": 8},
+    {"id": "table", "label": "inode 表", "size": 32}
+   ],
+   "card": "tr_root"
+  },
+  {
+   "id": "tab",
+   "type": "array",
+   "title": "inode 表：一行一个文件或目录",
+   "x": 10,
+   "y": 275,
+   "w": 470,
+   "h": 235,
+   "kind": "B+ tree",
+   "cols": 4,
+   "rowsN": 6,
+   "rowLabels": ["1 号", "2 号", "3 号", "4 号", "5 号", "6 号"],
+   "colLabels": ["是什么", "几个名字", "内容在哪个对象", "修改时间"],
+   "count": false,
+   "card": "tr_inode"
+  },
+  {"id": "dr", "type": "queue", "title": "目录 /", "x": 530, "y": 85, "w": 132, "h": 105, "kind": "name → inode", "dir": "v", "count": false, "card": "tr_dir"},
+  {"id": "dd", "type": "queue", "title": "目录 /data", "x": 706, "y": 85, "w": 132, "h": 105, "kind": "name → inode", "dir": "v", "count": false, "card": "tr_resolve"},
+  {"id": "ds", "type": "queue", "title": "目录 /src", "x": 882, "y": 85, "w": 132, "h": 105, "kind": "name → inode", "dir": "v", "count": false, "card": "tr_update"},
+  {
+   "id": "pages",
+   "type": "tree",
+   "title": "表大了就分页",
+   "x": 515,
+   "y": 285,
+   "w": 320,
+   "h": 225,
+   "kind": "inode table",
+   "sub": "一页里是几号到几号",
+   "nodes": [],
+   "card": "tr_page"
+  },
+  {"id": "ser", "type": "counter", "title": "下一个新号", "x": 866, "y": 285, "w": 148, "h": 120, "kind": "allocator", "value": 7, "card": "tr_serial"}
+ ],
+ "wires": [
+  {"id": "w_rt", "a": ["root", "b", 0.88], "b": ["tab", "t", 0.6], "kind": "data"},
+  {"id": "w_tp", "a": ["tab", "r", 0.425], "b": ["pages", "l", 0.4], "kind": "data", "hidden": true}
+ ],
+ "setup": [
+  {"op": "write", "ent": "root", "field": "head", "v": "LFS6FSR…"},
+  {"op": "write", "ent": "root", "field": "scope", "v": "随机数"},
+  {"op": "write", "ent": "root", "field": "top", "v": "1 号"},
+  {"op": "write", "ent": "root", "field": "table", "v": "a7b7"},
+  {"op": "var", "ent": "root", "k": "这个根的编号", "v": "a713"}
+ ],
+ "steps": [
+  {
+   "text": "一个版本就是一个根对象。L0 的根只有 129 字节，要紧的是后两样：根目录是 1 号 inode，inode 表在对象 a7b7 里。历史里记的每个版本，记的就是这样一个根的编号。",
+   "focus": ["root"],
+   "value": "L0 的根：a713",
+   "tick": "一个版本",
+   "at": {"card": "tr_root", "line": 41, "line2": 46},
+   "beats": [[{"op": "flash", "ent": "root", "color": "c6"}]]
+  },
+  {
+   "text": "inode 表里，每个文件和目录占一行，按 inode 号排：它是什么、有几个名字指着它（根目录没有名字，是 0）、内容在哪个对象、什么时候改的。表一页一页地存，每页也是一个对象；现在 6 行，一页就够。",
+   "focus": ["root", "tab"],
+   "value": "6 行 = 1 页",
+   "tick": "inode 表",
+   "at": {"card": "tr_inode", "line": 151, "line2": 159},
+   "beats": [
+    [{"op": "lookup", "path": [["root", "table"], ["tab"]], "color": "c6"}],
+    [
+     {"op": "put", "ent": "tab", "at": [0, 0], "v": "目录"},
+     {"op": "put", "ent": "tab", "at": [0, 1], "v": "0"},
+     {"op": "put", "ent": "tab", "at": [0, 2], "v": "aaa3"},
+     {"op": "put", "ent": "tab", "at": [0, 3], "v": "原来的"},
+     {"op": "put", "ent": "tab", "at": [1, 0], "v": "文件"},
+     {"op": "put", "ent": "tab", "at": [1, 1], "v": "1"},
+     {"op": "put", "ent": "tab", "at": [1, 2], "v": "3eb1"},
+     {"op": "put", "ent": "tab", "at": [1, 3], "v": "原来的"},
+     {"op": "put", "ent": "tab", "at": [2, 0], "v": "目录"},
+     {"op": "put", "ent": "tab", "at": [2, 1], "v": "1"},
+     {"op": "put", "ent": "tab", "at": [2, 2], "v": "38a1"},
+     {"op": "put", "ent": "tab", "at": [2, 3], "v": "原来的"},
+     {"op": "put", "ent": "tab", "at": [3, 0], "v": "目录"},
+     {"op": "put", "ent": "tab", "at": [3, 1], "v": "1"},
+     {"op": "put", "ent": "tab", "at": [3, 2], "v": "0bec"},
+     {"op": "put", "ent": "tab", "at": [3, 3], "v": "原来的"},
+     {"op": "put", "ent": "tab", "at": [4, 0], "v": "文件"},
+     {"op": "put", "ent": "tab", "at": [4, 1], "v": "1"},
+     {"op": "put", "ent": "tab", "at": [4, 2], "v": "bac1"},
+     {"op": "put", "ent": "tab", "at": [4, 3], "v": "原来的"},
+     {"op": "put", "ent": "tab", "at": [5, 0], "v": "文件"},
+     {"op": "put", "ent": "tab", "at": [5, 1], "v": "1"},
+     {"op": "put", "ent": "tab", "at": [5, 2], "v": "90b6"},
+     {"op": "put", "ent": "tab", "at": [5, 3], "v": "原来的"}
+    ]
+   ]
+  },
+  {
+   "text": "目录就是一张“名字 → inode 号”的表，也存成对象：/ 的表在 aaa3，就是 1 号那一行写的。表里不写文件内容在哪，只写是几号。这一点是后面所有好处的来源。",
+   "focus": ["tab", "dr", "dd", "ds"],
+   "value": "src → 4 号，app.js → 6 号",
+   "tick": "目录",
+   "at": {"card": "tr_dir", "line": 139, "line2": 141},
+   "beats": [
+    [
+     {"op": "spawn", "item": "r1", "at": ["dr"]},
+     {"op": "spawn", "item": "r2", "at": ["dr"]},
+     {"op": "spawn", "item": "r3", "at": ["dr"]},
+     {"op": "var", "ent": "dr", "k": "对象", "v": "aaa3"}
+    ],
+    [
+     {"op": "spawn", "item": "t1", "at": ["dd"]},
+     {"op": "var", "ent": "dd", "k": "对象", "v": "38a1"},
+     {"op": "spawn", "item": "s1", "at": ["ds"]},
+     {"op": "var", "ent": "ds", "k": "对象", "v": "0bec"}
+    ]
+   ]
+  },
+  {
+   "text": "找 /src/app.js：根目录是 1 号，到它的表里查 src，是 4 号；到 4 号的表里查 app.js，是 6 号；6 号的内容在 90b6。每一层只查一个名字。",
+   "focus": ["root", "tab", "dr", "ds"],
+   "value": "1 号 → 4 号 → 6 号 → 90b6",
+   "tick": "找文件",
+   "at": {"card": "tr_resolve", "line": 109, "line2": 132},
+   "beats": [[{"op": "lookup", "path": [["root", "top"], ["tab", [0, 2]], ["dr"], ["tab", [3, 2]], ["ds"], ["tab", [5, 2]]], "color": "c2"}]]
+  },
+  {
+   "text": "乙改了 app.js 的内容。新内容存成对象 28d1；6 号这一行换成新的编号和时间，所以 inode 表的这一页是新的，根也是新的。三张目录表一个字节都没动。",
+   "focus": ["root", "tab", "dr", "dd", "ds"],
+   "value": "新对象 3 个：内容、inode 页、根",
+   "tick": "改内容",
+   "at": {"card": "tr_root", "line": 89, "line2": 95},
+   "beats": [
+    [{"op": "put", "ent": "tab", "at": [5, 2], "v": "28d1", "who": "d"}, {"op": "put", "ent": "tab", "at": [5, 3], "v": "10:02", "who": "d"}],
+    [{"op": "write", "ent": "root", "field": "table", "v": "76bb"}],
+    [{"op": "var", "ent": "root", "k": "这个根的编号", "v": "a31b"}]
+   ]
+  },
+  {
+   "text": "换成 git 就不一样：git 的目录里直接写着内容的编号，改一个文件，它上面每一层目录都得重写一遍。这里目录只写 inode 号，文件埋得再深，目录也不用碰。",
+   "focus": ["dr", "dd", "ds"],
+   "value": "重写的目录：0",
+   "tick": "改内容",
+   "at": {"card": "tr_update", "line": 475, "line2": 483},
+   "beats": [[{"op": "flash", "ent": "dr", "color": "c6"}, {"op": "flash", "ent": "dd", "color": "c6"}, {"op": "flash", "ent": "ds", "color": "c6"}]]
+  },
+  {
+   "text": "把 app.js 改名成 main.js：只动 /src 这张表，新名字还是指着 6 号。文件内容不用读，也不用重存。/src 自己是 4 号，它那一行记下新表在 e47f；inode 页和根照例换新的。",
+   "focus": ["ds", "tab", "root"],
+   "value": "main.js → 6 号",
+   "tick": "改名",
+   "at": {"card": "tr_update", "line": 513, "line2": 528},
+   "beats": [
+    [
+     {"op": "put", "ent": "tab", "at": [5, 2], "v": "28d1"},
+     {"op": "put", "ent": "tab", "at": [5, 3], "v": "10:02"},
+     {"op": "set", "item": "s1", "set": {"label": "main.js→6"}},
+     {"op": "var", "ent": "ds", "k": "对象", "v": "e47f"}
+    ],
+    [{"op": "put", "ent": "tab", "at": [3, 2], "v": "e47f", "who": "d"}, {"op": "put", "ent": "tab", "at": [3, 3], "v": "10:05", "who": "d"}],
+    [{"op": "write", "ent": "root", "field": "table", "v": "031e"}, {"op": "var", "ent": "root", "k": "这个根的编号", "v": "a0b0"}]
+   ]
+  },
+  {
+   "text": "硬链接就是两个名字指着同一个号：copy.js 也写 6 号，6 号的“几个名字”变成 2。删掉一个名字只是减 1，减到 0，这一行才消失。",
+   "focus": ["ds", "tab", "root"],
+   "value": "6 号：2 个名字",
+   "tick": "硬链接",
+   "at": {"card": "tr_update", "line": 515, "line2": 522},
+   "beats": [
+    [{"op": "spawn", "item": "s2", "at": ["ds"]}, {"op": "var", "ent": "ds", "k": "对象", "v": "e3c1"}],
+    [
+     {"op": "put", "ent": "tab", "at": [5, 1], "v": "2", "who": "d"},
+     {"op": "put", "ent": "tab", "at": [3, 2], "v": "e3c1", "who": "d"},
+     {"op": "put", "ent": "tab", "at": [3, 3], "v": "10:06", "who": "d"}
+    ],
+    [{"op": "write", "ent": "root", "field": "table", "v": "65ee"}, {"op": "var", "ent": "root", "k": "这个根的编号", "v": "3439"}]
+   ]
+  },
+  {
+   "text": "两个 agent 各自新建文件，会不会都叫 7 号？不会。号由 Store 统一发，每个工作区挂载时先领一段，一次 1,024 个，用过的不再发。所以 inode 号能在合并时拿来认文件。",
+   "focus": ["ser"],
+   "value": "甲 7–1030，乙 1031–2054",
+   "tick": "发号",
+   "at": {"card": "tr_serial", "line": 28, "line2": 39},
+   "beats": [
+    [{"op": "count", "ent": "ser", "by": 1024}, {"op": "var", "ent": "ser", "k": "甲领到", "v": "7–1030"}],
+    [{"op": "count", "ent": "ser", "by": 1024}, {"op": "var", "ent": "ser", "k": "乙领到", "v": "1031–2054"}]
+   ]
+  },
+  {
+   "text": "项目大了，一页放不下。每页最多 100 行，上面再加一层，记着哪段 inode 号在哪一页。这里画的是另一个项目，300 个 inode 分成三页的样子。",
+   "focus": ["tab", "pages"],
+   "value": "每页最多 100 行",
+   "tick": "分页",
+   "at": {"card": "tr_page", "line": 25, "line2": 28},
+   "beats": [
+    [{"op": "wire", "id": "w_tp"}, {"op": "node", "ent": "pages", "id": "r", "label": "上层页"}],
+    [
+     {"op": "node", "ent": "pages", "id": "p1", "parent": "r", "label": "1–100"},
+     {"op": "node", "ent": "pages", "id": "p2", "parent": "r", "label": "101–200"},
+     {"op": "node", "ent": "pages", "id": "p3", "parent": "r", "label": "201–300"}
+    ]
+   ]
+  },
+  {
+   "text": "这时改 150 号文件，只换它所在的那一页、上面的那一页，再加一个新的根。别的页编号不变，新旧两个版本共用。一张上层页最多管 127 张下层页，所以文件再多，也只是多一两层。",
+   "focus": ["pages"],
+   "value": "换 2 页，共用 2 页",
+   "tick": "分页",
+   "at": {"card": "tr_page", "line": 29, "line2": 32},
+   "beats": [
+    [{"op": "node", "ent": "pages", "id": "p2", "set": {"label": "101–200′", "color": "c2"}}],
+    [{"op": "node", "ent": "pages", "id": "r", "set": {"label": "上层页′", "color": "c2"}}]
+   ]
+  }
+ ]
+}
