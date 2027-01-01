@@ -87,7 +87,7 @@ def validate(spec, R):
     if not j:
         R.w("meta.judgment missing (scope/shape/protagonist/parts/cut)")
     mods = spec.get("modules") or []
-    if len(spec.get("cards") or []) > 30:
+    if len(spec.get("cards") or []) > 30 and not any(m.get("scene") for m in mods):   # a module with its own scene is a chapter: counted below
         R.w("{} cards — the budget is 10–30; drop a side branch or split the canvas in two".format(len(spec["cards"])))
     if not mods:
         R.e("no modules")
@@ -118,7 +118,8 @@ def validate(spec, R):
         if not (isinstance(pos, list) and len(pos) == 2):
             R.e(f"module {mid}: pos [col,row] required")
             continue
-        ext = m.get("kind") == "external" or not m.get("anatomy")
+        own = m.get("scene")
+        ext = m.get("kind") == "external" or not (m.get("anatomy") or own)
         sw, sh = m.get("span") or ([.55, .5] if ext else [1, 1])
         boxes.append((mid, pos[0] * CW, pos[1] * RH, sw * CW - G, sh * RH - G))
         if len(str(m.get("title", ""))) > 26:
@@ -128,6 +129,18 @@ def validate(spec, R):
         if m.get("card"):
             use(m["card"], f"module {mid}")
         A = m.get("anatomy")
+        if own:   # a module shows one thing when it is opened: its own animated scene, whose entities hold the cards, or an anatomy
+            if A or m.get("card") or m.get("kind") == "external":
+                R.e(f"module {mid}: has a scene of its own, so no anatomy, no card and not external; hang the cards on the scene's entities")
+            if not spec.get("scene"):
+                R.e(f"module {mid}: has a scene of its own, but the canvas has no scene.json to zoom in from")
+            hung = [x for e in own.get("entities") or [] if e.get("card") for x in (e["card"] if isinstance(e["card"], list) else [e["card"]])]
+            if len(hung) > 8:
+                R.w(f"module {mid}: {len(hung)} cards in its scene — one scene explains itself with 8 or fewer")
+            for e in own.get("entities") or []:
+                if e.get("card"):
+                    use(e["card"], f"{mid}/{e.get('id')}")
+            continue
         if not A:
             continue
         if A.get("primitive") not in PRIMS:
@@ -2054,7 +2067,7 @@ def item_width(items, ops, i):
     if kind == "future":
         said = [text_units(label) + 1.6] + [text_units(label) + 2.2 + min(text_units(o.get("v", "")), 10) for o in ops if o.get("item") == i and o.get("op") in ("resolve", "reject")]
         return max([46] + [u * 12.5 + 18 for u in said])
-    return {"req": 150, "gray": 30}.get(kind) or max(46, text_units(label) * 8.4 + 20)
+    return {"req": 150, "gray": 30}.get(kind) or max(46, text_units(label) * 12.5 + 18)
 
 
 def loop_room(e, by):
@@ -2091,7 +2104,7 @@ def branch_text(e, i):
     if e["by"] == "round":
         return f"第 {i + 1} 个"
     if q.get("default"):
-        return "都不是"
+        return "其余"
     return " / ".join(map(str, q["when"])) if isinstance(q["when"], list) else f"{q['when']['lo']} ≤ 值 < {q['when']['hi']}"
 
 
@@ -2643,7 +2656,8 @@ class Pairs:
 
     def face(self, i):
         """What an item says. An item is only ever in one place, so two rows never hold the very same one."""
-        q, f, label, root = self.w.says.get(i, {}), self.w.fut.get(i), None, i
+        q, f, root = self.w.says.get(i, {}), self.w.fut.get(i), i
+        label, name = q.get("label"), i
         while label is None and root is not None:
             d = self.w.items.get(root, {})
             label, name, root = d.get("label"), root, d.get("copyOf")
@@ -2942,103 +2956,124 @@ def replay_scene(sc, R, upto=None):
 
 
 def validate_scene(spec, R):
-    """动画场景：每个实体、连线、Item 都存在，整个场景重放一遍，每个操作遇到的都是它该遇到的状态。"""
-    sc = spec.get("scene")
-    if sc:
-        mods = {m["id"] for m in spec.get("modules") or []}
-        cards = {c["id"]: c for c in spec.get("cards") or []}
-        ents = {e["id"] for e in sc.get("entities") or []}
-        if not any(e.get("module") for e in sc.get("entities") or []):
+    """Every scene of the canvas: the top one, and the one of each module that has its own."""
+    top = spec.get("scene")
+    if top:
+        for e in top.get("entities") or []:
+            if e.get("card"):
+                R.e(f"scene entity {e.get('id')}: opens a module, not a card; cards hang on the entities of a module's own scene")
+        if not any(e.get("module") for e in top.get("entities") or []):
             R.e("scene: no entity has a module — nothing to zoom into")
-        for e in sc.get("entities") or []:
-            if e.get("module") and e["module"] not in mods:
-                R.e(f"scene entity {e['id']}: unknown module {e['module']}")
-        for w in sc.get("wires") or []:
-            for end in (w["a"], w["b"]):
-                if end[0] not in ents:
-                    R.e(f"scene wire {w['id']}: unknown entity {end[0]}")
-            if not isinstance(w.get("dedup", False), bool):
-                R.e(f"scene wire {w['id']}: dedup is true or false, got {w['dedup']}")
-        for i, st in enumerate(sc.get("steps") or []):
-            at = st.get("at") or {}
-            if at.get("card"):
-                c = cards.get(at["card"])
-                if not c:
-                    R.e(f"scene step {i + 1}: unknown card {at['card']}")
-                elif at.get("line") not in {n for n, _ in c.get("code") or [] if n}:
-                    R.e(f"scene step {i + 1}: line {at.get('line')} not in card {at['card']}")
-            for f in st.get("focus") or []:
-                if f not in ents:
-                    R.e(f"scene step {i + 1}: focus on unknown entity {f}")
-        # every op must refer to things that exist, in an order that makes sense (replay the scene)
-        ET = {"thread", "external", "queue", "map", "log", "array", "capacity", "group", "tree", "stack", "counter",
-              "lock", "bell", "channel", "timer", "timeline", "gate", "version", "list", "skiplist", "heap", "hashtable", "ring", "record", "callstack", "tensor", "dist", "buckets", "graph",
-              "loop", "pipeline", "dispatch", "statemachine"}
-        E = {e["id"]: e for e in sc.get("entities") or []}
-        all_ops, playable = scene_ops(sc), True
-        for e in E.values():
-            if e.get("type") not in ET:
-                R.e(f"scene entity {e['id']}: type must be one of {sorted(ET)}")
-            for k in ("x", "y", "w", "h"):
-                if not isinstance(e.get(k), (int, float)):
-                    R.e(f"scene entity {e['id']}: {k} missing")
-            if e.get("type") == "array" and not (e.get("cols") and e.get("rowsN")):
-                R.e(f"scene entity {e['id']}: array needs cols and rowsN")
-            sound = check_byte_tool(e, all_ops, R)
-            if "markers" in e:
-                R.e(f"scene entity {e['id']}: unknown field markers; a log's marks are cursors: [{{id, label, color, at, side}}]")
-            for c in e.get("cursors") or []:
-                if e.get("type") not in ("array", "log", "ring", "record"):
-                    R.e(f"scene entity {e['id']}: only an array, a log, a ring or a record has cursors"); break
-                if not sound: break
-                if not c.get("id") or not place_ok(e, c.get("at")):
-                    R.e(f"scene entity {e['id']}: cursor {c.get('id')} needs an id and an at inside the {e['type']}, got {c.get('at')}")
-            for k, n in (("rowLabels", "rowsN"), ("colLabels", "cols")):
-                if e.get(k) and len(e[k]) != e.get(n):
-                    R.e(f"scene entity {e['id']}: {k} has {len(e[k])} labels for {e.get(n)}")
-            if e.get("type") == "counter" and not is_num(e.get("value", 0)):
-                R.e(f"scene entity {e['id']}: counter value must be a number")
-            if e.get("type") == "capacity" and not e.get("total"):
-                R.e(f"scene entity {e['id']}: capacity needs total")
-            if e.get("type") == "map" and not e.get("rows"):
-                R.e(f"scene entity {e['id']}: map needs rows")
-            if e.get("type") == "tree" and not isinstance(e.get("nodes"), list):
-                R.e(f"scene entity {e['id']}: tree needs nodes (the nodes it starts with; [] for an empty tree)")
-            check_waiting_tool(e, E, R)
-            playable = check_record_tool(e, R) and check_struct_tool(e, R) and check_math_tool(e, all_ops, R) and check_flow_tool(e, E, all_ops, R) and sound and playable
-        # the lanes for cursors and span labels take their room out of an array's h (arrayGeom in zoom.html): cells must stay readable
-        for e in E.values():
-            if e.get("type") != "array" or not (e.get("cols") and e.get("rowsN")) or not is_num(e.get("h")):
-                continue
-            side = {c.get("id"): c.get("side", "t") for c in e.get("cursors") or []}
-            at = [(c.get("id"), c.get("at")) for c in e.get("cursors") or []]
-            at += [(o.get("id"), o.get("at")) for o in all_ops if o.get("op") == "cursor" and o.get("ent") == e["id"]]
-            lanes = {(side.get(k), cell_index(e, a) // e["cols"]) for k, a in at if cell_index(e, a) is not None}
-            row, rows = {}, set()
-            for o in all_ops:
-                if o.get("op") == "span" and o.get("ent") == e["id"] and not o.get("off"):
-                    row[o.get("id")] = o.get("row", row.get(o.get("id"), 0))
-                    rows.add(row[o.get("id")])
-            left = e["h"] - (15 if e.get("colLabels") or e.get("index") else 0) - 28 * len(lanes) - 15 * len(rows)
-            if (lanes or rows) and left / e["rowsN"] < 16:
-                R.e(f"scene entity {e['id']}: h {e['h']} leaves {left / e['rowsN']:.0f} per row of cells (need 16) after {len(lanes)} cursor lanes (28 each) and {len(rows)} span labels (15 each); make it taller")
-        boxes = [e for e in E.values() if e.get("type") != "group" and all(isinstance(e.get(k), (int, float)) for k in "xywh")]
-        for i, p in enumerate(boxes):
-            for q in boxes[i + 1:]:
-                if p["x"] < q["x"] + q["w"] and q["x"] < p["x"] + p["w"] and p["y"] < q["y"] + q["h"] and q["y"] < p["y"] + p["h"]:
-                    R.e(f"scene: entities {p['id']} and {q['id']} overlap")
-        if playable:   # a timeline without lanes or a heap that is not one has nothing to replay against
-            replay_scene(sc, R)
-        steps = sc.get("steps") or []
-        if not (8 <= len(steps) <= 24):
-            R.w(f"scene has {len(steps)} steps (aim 10-20)")
-        for i, st in enumerate(steps):
-            if not str(st.get("text") or "").strip(): R.e(f"scene step {i + 1}: text missing")
-            if len(str(st.get("text") or "")) > 150: R.w(f"scene step {i + 1}: text {len(st['text'])} chars (max ~120)")
-            if not st.get("beats"): R.w(f"scene step {i + 1}: nothing changes on screen (no beats)")
-            if not st.get("focus"): R.w(f"scene step {i + 1}: no focus")
-        if sum(1 for st in steps if (st.get("at") or {}).get("card")) < .6 * max(1, len(steps)):
-            R.w("scene: fewer than 60% of the steps point at code (at.card + line)")
+        check_scene(top, spec, R)
+    for m in spec.get("modules") or []:
+        if m.get("scene"):
+            own = Report()
+            for e in m["scene"].get("entities") or []:
+                if e.get("module"):
+                    own.e(f"scene entity {e.get('id')}: opens cards, not a module")
+            if not any(e.get("card") for e in m["scene"].get("entities") or []):
+                own.e("scene: no entity has a card — nothing to zoom into")
+            check_scene(m["scene"], spec, own)
+            R.err += [f"module {m.get('id')}: {x}" for x in own.err]
+            R.warn += [f"module {m.get('id')}: {x}" for x in own.warn]
+
+
+def check_scene(sc, spec, R):
+    """动画场景：每个实体、连线、Item 都存在，整个场景重放一遍，每个操作遇到的都是它该遇到的状态。"""
+    mods = {m["id"] for m in spec.get("modules") or []}
+    cards = {c["id"]: c for c in spec.get("cards") or []}
+    ents = {e["id"] for e in sc.get("entities") or []}
+    for e in sc.get("entities") or []:
+        if e.get("module") and e["module"] not in mods:
+            R.e(f"scene entity {e['id']}: unknown module {e['module']}")
+    for w in sc.get("wires") or []:
+        for end in (w["a"], w["b"]):
+            if end[0] not in ents:
+                R.e(f"scene wire {w['id']}: unknown entity {end[0]}")
+        if not isinstance(w.get("dedup", False), bool):
+            R.e(f"scene wire {w['id']}: dedup is true or false, got {w['dedup']}")
+    for i, st in enumerate(sc.get("steps") or []):
+        at = st.get("at") or {}
+        if at.get("card"):
+            c = cards.get(at["card"])
+            if not c:
+                R.e(f"scene step {i + 1}: unknown card {at['card']}")
+            else:
+                for k in ("line", "line2"):
+                    if (k == "line" or k in at) and at.get(k) not in {n for n, _ in c.get("code") or [] if n}:
+                        R.e(f"scene step {i + 1}: {k} {at.get(k)} not in card {at['card']}")
+        for f in st.get("focus") or []:
+            if f not in ents:
+                R.e(f"scene step {i + 1}: focus on unknown entity {f}")
+    # every op must refer to things that exist, in an order that makes sense (replay the scene)
+    ET = {"thread", "external", "queue", "map", "log", "array", "capacity", "group", "tree", "stack", "counter",
+          "lock", "bell", "channel", "timer", "timeline", "gate", "version", "list", "skiplist", "heap", "hashtable", "ring", "record", "callstack", "tensor", "dist", "buckets", "graph",
+          "loop", "pipeline", "dispatch", "statemachine"}
+    E = {e["id"]: e for e in sc.get("entities") or []}
+    all_ops, playable = scene_ops(sc), True
+    for e in E.values():
+        if e.get("type") not in ET:
+            R.e(f"scene entity {e['id']}: type must be one of {sorted(ET)}")
+        for k in ("x", "y", "w", "h"):
+            if not isinstance(e.get(k), (int, float)):
+                R.e(f"scene entity {e['id']}: {k} missing")
+        if e.get("type") == "array" and not (e.get("cols") and e.get("rowsN")):
+            R.e(f"scene entity {e['id']}: array needs cols and rowsN")
+        sound = check_byte_tool(e, all_ops, R)
+        if "markers" in e:
+            R.e(f"scene entity {e['id']}: unknown field markers; a log's marks are cursors: [{{id, label, color, at, side}}]")
+        for c in e.get("cursors") or []:
+            if e.get("type") not in ("array", "log", "ring", "record"):
+                R.e(f"scene entity {e['id']}: only an array, a log, a ring or a record has cursors"); break
+            if not sound: break
+            if not c.get("id") or not place_ok(e, c.get("at")):
+                R.e(f"scene entity {e['id']}: cursor {c.get('id')} needs an id and an at inside the {e['type']}, got {c.get('at')}")
+        for k, n in (("rowLabels", "rowsN"), ("colLabels", "cols")):
+            if e.get(k) and len(e[k]) != e.get(n):
+                R.e(f"scene entity {e['id']}: {k} has {len(e[k])} labels for {e.get(n)}")
+        if e.get("type") == "counter" and not is_num(e.get("value", 0)):
+            R.e(f"scene entity {e['id']}: counter value must be a number")
+        if e.get("type") == "capacity" and not e.get("total"):
+            R.e(f"scene entity {e['id']}: capacity needs total")
+        if e.get("type") == "map" and not e.get("rows"):
+            R.e(f"scene entity {e['id']}: map needs rows")
+        if e.get("type") == "tree" and not isinstance(e.get("nodes"), list):
+            R.e(f"scene entity {e['id']}: tree needs nodes (the nodes it starts with; [] for an empty tree)")
+        check_waiting_tool(e, E, R)
+        playable = check_record_tool(e, R) and check_struct_tool(e, R) and check_math_tool(e, all_ops, R) and check_flow_tool(e, E, all_ops, R) and sound and playable
+    # the lanes for cursors and span labels take their room out of an array's h (arrayGeom in zoom.html): cells must stay readable
+    for e in E.values():
+        if e.get("type") != "array" or not (e.get("cols") and e.get("rowsN")) or not is_num(e.get("h")):
+            continue
+        side = {c.get("id"): c.get("side", "t") for c in e.get("cursors") or []}
+        at = [(c.get("id"), c.get("at")) for c in e.get("cursors") or []]
+        at += [(o.get("id"), o.get("at")) for o in all_ops if o.get("op") == "cursor" and o.get("ent") == e["id"]]
+        lanes = {(side.get(k), cell_index(e, a) // e["cols"]) for k, a in at if cell_index(e, a) is not None}
+        row, rows = {}, set()
+        for o in all_ops:
+            if o.get("op") == "span" and o.get("ent") == e["id"] and not o.get("off"):
+                row[o.get("id")] = o.get("row", row.get(o.get("id"), 0))
+                rows.add(row[o.get("id")])
+        left = e["h"] - (15 if e.get("colLabels") or e.get("index") else 0) - 28 * len(lanes) - 15 * len(rows)
+        if (lanes or rows) and left / e["rowsN"] < 16:
+            R.e(f"scene entity {e['id']}: h {e['h']} leaves {left / e['rowsN']:.0f} per row of cells (need 16) after {len(lanes)} cursor lanes (28 each) and {len(rows)} span labels (15 each); make it taller")
+    boxes = [e for e in E.values() if e.get("type") != "group" and all(isinstance(e.get(k), (int, float)) for k in "xywh")]
+    for i, p in enumerate(boxes):
+        for q in boxes[i + 1:]:
+            if p["x"] < q["x"] + q["w"] and q["x"] < p["x"] + p["w"] and p["y"] < q["y"] + q["h"] and q["y"] < p["y"] + p["h"]:
+                R.e(f"scene: entities {p['id']} and {q['id']} overlap")
+    if playable:   # a timeline without lanes or a heap that is not one has nothing to replay against
+        replay_scene(sc, R)
+    steps = sc.get("steps") or []
+    if not (8 <= len(steps) <= 24):
+        R.w(f"scene has {len(steps)} steps (aim 10-20)")
+    for i, st in enumerate(steps):
+        if not str(st.get("text") or "").strip(): R.e(f"scene step {i + 1}: text missing")
+        if len(str(st.get("text") or "")) > 150: R.w(f"scene step {i + 1}: text {len(st['text'])} chars (max ~120)")
+        if not st.get("beats"): R.w(f"scene step {i + 1}: nothing changes on screen (no beats)")
+        if not st.get("focus"): R.w(f"scene step {i + 1}: no focus")
+    if sum(1 for st in steps if (st.get("at") or {}).get("card")) < .6 * max(1, len(steps)):
+        R.w("scene: fewer than 60% of the steps point at code (at.card + line)")
 
 
 def main():
@@ -3055,6 +3090,13 @@ def main():
     sib = a.spec.with_name("scene.json")
     if "scene" not in spec and sib.exists():
         spec["scene"] = json.loads(sib.read_text(encoding="utf-8"))
+    # a module's own scene is a file too: "scene": "scenes/tree.json", beside the spec
+    for m in spec.get("modules") or []:
+        if isinstance(m.get("scene"), str):
+            f = a.spec.parent / m["scene"]
+            if not f.is_file():
+                sys.exit(f"module {m.get('id')}: no scene file {f}")
+            m["scene"] = json.loads(f.read_text(encoding="utf-8"))
     fill_code(spec, a.repo, R)
     validate(spec, R)
     # built from a research (research.json beside the spec): what the canvas covers, and what runs by default,

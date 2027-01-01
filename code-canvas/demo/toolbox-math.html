@@ -90,6 +90,7 @@ body.withInfo .story{left:calc(50% - 180px);width:min(700px,calc(100% - 400px))}
   .story .txt{font-size:13px}
   .hideM{display:none}
 }
+@media (max-width:900px) and (orientation:portrait){.story .txt{height:7.75em}}   /* an upright phone has the room: five lines, so that nothing has to be scrolled for */
 
 /* svg */
 .grp{fill:none;stroke:var(--line);stroke-width:1.2;stroke-dasharray:4 5;vector-effect:non-scaling-stroke}
@@ -337,7 +338,7 @@ body.withInfo .story{left:calc(50% - 180px);width:min(700px,calc(100% - 400px))}
 .scn .wire.hid{opacity:0}
 .scn .wl{font-size:11px;font-family:var(--mono);paint-order:stroke;stroke:var(--bg);stroke-width:4px;stroke-linejoin:round;transition:opacity .5s}
 .scn .wl.dim{opacity:.25}.scn .wl.hid{opacity:0}
-.scn .item rect.b{stroke-width:1.6}
+.scn .item rect.b{stroke-width:1.6}.scn .item.dim>*{opacity:.32;transition:opacity .5s}
 .scn .item text{font-family:var(--mono);font-size:12.5px;font-weight:700}
 .scn .item .pg{font-size:10px;font-weight:500}
 .scn .item .tag{font-size:10px;font-weight:600;font-family:var(--mono)}
@@ -1947,7 +1948,7 @@ const D=DATA||{meta:{title:'empty'},modules:[],cards:[]};const meta=D.meta||{};
 $('ttl').textContent=meta.title||'';$('subt').textContent=meta.subtitle||'';document.title=meta.title||'Code Canvas';
 const COLW=D.layout?.colw||330,ROWH=D.layout?.rowh||260,GAP=D.layout?.gap||44;
 const MODS=(D.modules||[]).map(m=>({...m}));const MOD={};
-MODS.forEach(M=>{MOD[M.id]=M;const ext=M.kind==='external'||!M.anatomy;const [c,r]=M.pos||[0,0];const [sw,sh]=M.span||(ext?[.55,.5]:[1,1]);M.box={x:c*COLW,y:r*ROWH,w:sw*COLW-GAP,h:sh*ROWH-GAP};M.ext=ext});
+MODS.forEach(M=>{MOD[M.id]=M;const ext=M.kind==='external'||!(M.anatomy||M.scene);const [c,r]=M.pos||[0,0];const [sw,sh]=M.span||(ext?[.55,.5]:[1,1]);M.box={x:c*COLW,y:r*ROWH,w:sw*COLW-GAP,h:sh*ROWH-GAP};M.ext=ext});
 const bnd=(()=>{if(!MODS.length)return {x:0,y:0,w:100,h:100};let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const M of MODS){const b=M.box;x0=Math.min(x0,b.x);y0=Math.min(y0,b.y);x1=Math.max(x1,b.x+b.w);y1=Math.max(y1,b.y+b.h)}return {x:x0-36,y:y0-52,w:x1-x0+72,h:y1-y0+84}})();
 // one hue per module, by position in the spec
 const HUES=['#e3a35c','#56b497','#7aa7e6','#a08ae0','#8fba58','#d98aa8','#d9bd4a','#5fb3c9'];
@@ -2104,7 +2105,7 @@ function hiLine(t,lang,st){const out=[];
 
 const LINKS={};for(const c of D.cards||[]){const nm=(c.name||String(c.title||'').replace(/\(.*$/,'').split(/\.|::|#|\s/).filter(Boolean).pop()||'');if(nm&&nm.length>2&&!LINKS[nm])LINKS[nm]=c.id}
 // which module owns which cards (computed once with a throwaway layout)
-const MODCARDS={};{const tmp=E('svg',{});for(const M of MODS){if(M.ext)continue;const c={...M,VW:640,VH:420,gA:E('g',{},tmp),gAT:E('g',{},tmp),l0:[]};layoutAnatomy(c);MODCARDS[M.id]=Object.keys(c.cardSrc||{})}
+const MODCARDS={};{const tmp=E('svg',{});for(const M of MODS){if(M.ext)continue;if(M.scene){MODCARDS[M.id]=M.scene.entities.flatMap(itemCards);continue}const c={...M,VW:640,VH:420,gA:E('g',{},tmp),gAT:E('g',{},tmp),l0:[]};layoutAnatomy(c);MODCARDS[M.id]=Object.keys(c.cardSrc||{})}
   for(const [m,ids] of Object.entries(MODCARDS))for(const id of ids)CARDS[id].mod=m}
 
 /*SCENE_CORE_BEGIN*/
@@ -2146,7 +2147,7 @@ const twin=(st,src,from,id,to)=>{const own=(S.items||{})[id],{borrows,...q}=src;
 const giveBack=(st,item,who,auto,tell)=>{const x=st.item[item];x.borrows=x.borrows.filter(q=>q.who!==who);tell('unborrowed',{item,who,left:x.borrows.length,auto})};
 const vanish=(st,id,tell)=>{unplace(st,id);delete st.item[id];for(const i in st.item)if(st.item[i].borrows?.some(q=>q.who===id))giveBack(st,i,id,true,tell)};   // whatever it had borrowed is given back
 // two things side by side: build_zoom.py (class Pairs) plays the same rules
-const faceOf=(st,id)=>{const root=i=>ITEMD[i]?.label??(ITEMD[i]?.copyOf?root(ITEMD[i].copyOf):i),q=st.item[id];return [root(id),String(q.tag??''),q.done||0,q.total||1,q.fut?[q.fut.s,String(q.fut.v??'')]:null]};   // what an item says: an item is only ever in one place, so two rows never hold the very same one
+const faceOf=(st,id)=>{const root=i=>ITEMD[i]?.label??(ITEMD[i]?.copyOf?root(ITEMD[i].copyOf):i),q=st.item[id];return [q.label??root(id),String(q.tag??''),q.done||0,q.total||1,q.fut?[q.fut.s,String(q.fut.v??'')]:null]};   // what an item says: an item is only ever in one place, so two rows never hold the very same one
 // what a comparison looks at: every place in the thing (at, as in a REF) and what is there; in a tree also what the node hangs from. null: a cell without a number
 function placesOf(st,id){const e=ENT[id],x=st.ent[id];switch(e.type){
   case 'array':return x.vals.map((q,i)=>[i,q?String(q.v):'']);
@@ -2384,7 +2385,7 @@ const TOOLS={
 function trace(){const st=init(),states=[],events=[],copy=v=>JSON.parse(JSON.stringify(v));
   for(const ops of [S.setup||[],...S.steps.map(s=>(s.beats||[]).flat())]){const out=[];ops.forEach((o,op)=>apply(st,o,(ev,f)=>out.push({ev,op,...f})));states.push(copy(st));events.push(copy(out))}return {states,events}}
 const replay=()=>trace().states;
-return {ENT,ITEMD,WIRES,nameOf,cellAt,ruleOf,placesOf,apply,trace,replay};
+return {ENT,ITEMD,WIRES,nameOf,cellAt,ruleOf,placesOf,homeOf,apply,trace,replay};
 }
 /*SCENE_CORE_END*/
 
@@ -2397,7 +2398,7 @@ const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const lerp=(a,b,t)=>a+(b-a)*t,clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const ease=t=>t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
-const core=sceneCore(S),{ENT,ITEMD,nameOf,cellAt,ruleOf,apply}=core,WIRE={},WIRES=core.WIRES.map(w=>w.ch?channelWire(w):w);
+const core=sceneCore(S),{ENT,ITEMD,nameOf,cellAt,ruleOf,homeOf,apply}=core,WIRE={},WIRES=core.WIRES.map(w=>w.ch?channelWire(w):w);
 
 const col=c=>c&&c.startsWith('c')?`var(--${c})`:(c||'var(--c6)');
 const tcol=id=>id==='other'?'var(--faint)':col((ITEMD[id]||{}).color);
@@ -2405,7 +2406,8 @@ const tw=s=>{let n=0;for(const ch of String(s))n+=ch.charCodeAt(0)>255?1:.6;retu
 
 /* ---------------- entities ---------------- */
 const TS={w:52,h:26};                                   // plain token size
-function itemSize(id){const d=ITEMD[id]||{};if(d.kind==='req')return {w:150,h:38};if(d.kind==='gray')return {w:30,h:22};if(d.kind==='future')return {w:futWidth(id),h:26};return {w:Math.max(46,tw(d.label||id)*8.4+20),h:26}}
+const SAYS={},labelOf=id=>SAYS[id]??((ITEMD[id]||{}).label||id);           // the words on every item in the picture being drawn: as declared, or what set has made of them
+function itemSize(id){const d=ITEMD[id]||{};if(d.kind==='req')return {w:150,h:38};if(d.kind==='gray')return {w:30,h:22};if(d.kind==='future')return {w:futWidth(id),h:26};return {w:Math.max(46,tw(labelOf(id))*12.5+18),h:26}}
 const titleAbove=e=>['queue','stack','array','capacity','channel','timeline'].includes(e.type);
 const barH=e=>e.cap&&e.type!=='channel'?8:0;                // the fill bar under a queue / stack
 /* array geometry: labels and lanes live inside w × h. A row gets a lane above / below its cells only if a cursor or a span ever visits it */
@@ -2430,7 +2432,7 @@ function buildEnt(e){const g=e.g=E('g',{class:'ent st-'+(e.state||'idle'),'data-
   if(e.type==='thread'||e.type==='external'){E('rect',{width:w,height:h,rx:14,class:'box','stroke-dasharray':e.type==='external'?'6 5':null},g);E('text',{x:14,y:17,class:'kind'},g,e.type==='external'?(e.kind||'external'):(e.kind||'thread'));
     E('text',{x:14,y:36,class:'et'},g,e.title);if(e.sub)E('text',{x:14,y:52,class:'es'},g,e.sub);
     if(e.type==='thread'){E('path',{d:`M14 ${h-16}H${w-14}`,class:'lane'},g);const c=E('g',{class:'chip'},g);e.chipR=E('rect',{x:w/2,y:h-10,width:10,height:20},c);e.chipT=E('text',{x:w/2,y:h+4,'text-anchor':'middle'},c,'')}
-    E('rect',{x:w/2-34,y:h-62,width:68,height:34,rx:8,class:'slot'},g)}
+    if(HOLDS.has(e.id))e.slot=E('rect',{x:w/2-34,y:h-62,width:68,height:34,rx:8,class:'slot'},g)}
   if(e.type==='queue'){const v=e.dir==='v';E('text',{x:0,y:-22,class:'kind'},g,e.kind||'queue');E('text',{x:0,y:-6,class:'et'},g,e.title);e.cntT=E('text',{x:w,y:-6,'text-anchor':'end',class:'cnt'},g,'');
     E('rect',{width:w,height:h,rx:v?12:h/2,class:'pipe'},g);
     if(e.cap){E('rect',{x:10,y:h+6,width:w-20,height:4,rx:2,fill:'var(--line)'},g);e.fill=E('rect',{x:10,y:h+6,width:0,height:4,rx:2,class:'fillbar'},g)}
@@ -2446,7 +2448,7 @@ function buildEnt(e){const g=e.g=E('g',{class:'ent st-'+(e.state||'idle'),'data-
     const top=e.sub?62:48,rh=(h-top-8)/e.rows.length;e.rowY={};e.rows.forEach((r,i)=>{const y=top+i*rh;E('path',{d:`M10 ${y}H${w-10}`,class:'rowl'},g);E('text',{x:14,y:y+rh/2+4,class:'rowk'},g,r.label);e.rowY[r.id]={y:y+rh/2,h:rh,x:14+tw(r.label.trimEnd())*11.6+12}})}
   if(e.type==='tree'){E('rect',{width:w,height:h,rx:14,class:'box'},g);E('text',{x:14,y:17,class:'kind'},g,e.kind||'tree');E('text',{x:14,y:36,class:'et'},g,e.title);if(e.sub)E('text',{x:14,y:52,class:'es'},g,e.sub);
     e.tE=E('path',{class:'tne'},g);e.tN=E('g',{},g);e.tn={}}
-  if(e.type==='array'){E('text',{x:0,y:-22,class:'kind'},g,e.kind||'array');E('text',{x:0,y:-6,class:'et'},g,e.title);e.cntT=E('text',{x:w,y:-6,'text-anchor':'end',class:'cnt'},g,'');
+  if(e.type==='array'){E('text',{x:0,y:-26,class:'kind'},g,e.kind||'array');E('text',{x:0,y:-11,class:'et'},g,e.title);e.cntT=E('text',{x:w,y:-11,'text-anchor':'end',class:'cnt'},g,'');
     E('rect',{x:-6,y:-4,width:w+12,height:h+8,rx:8,class:'pipe'},g);arrayGeom(e);e.cells=[];e.hashes=[];
     for(let i=0;i<e.cols*e.rowsN;i++){const b=e.cellBox(i);e.cells.push(E('rect',{x:b.x+1,y:b.y+1,width:b.w-2,height:b.h-2,rx:2.5,class:'cell','data-i':i,fill:'var(--panel2)'},g));
       e.hashes.push(E('path',{d:`M${b.x+b.w*.3} ${b.y+b.h*.7}L${b.x+b.w*.7} ${b.y+b.h*.3}`,class:'hash',opacity:0},g))}
@@ -2458,38 +2460,41 @@ function buildEnt(e){const g=e.g=E('g',{class:'ent st-'+(e.state||'idle'),'data-
     E('rect',{width:w,height:h,rx:6,class:'pipe'},g);e.segG=E('g',{},g);if(e.sub)E('text',{x:0,y:h+18,class:'es'},g,e.sub)}
   if(TOOLS[e.type])TOOLS[e.type].build(e,g);
   e.varG=E('g',{},g);e.varEl={}}
+const upTo=(n,i,gap)=>n.slice(0,i).reduce((a,id)=>a+itemSize(id).w+gap,0);   // the room the first i of them take in a row
 function slotPos(loc,i,n,id,st){const [eid,slot]=loc;const e=ENT[eid];const s=itemSize(id);
-  if(e.type==='tree'){const L=treeLayout(e,st.ent[eid].nodes),p=L[slot]||Object.values(L)[0]||{x:e.w/2,y:e.h/2,w:0,h:0};return {x:e.x+p.x+p.w/2-s.w/2+8-i*(s.w+4),y:e.y+p.y-p.h/2-3,o:1}}
-  if(e.type==='list'){const b=TOOLS.list.box(e,st.ent[eid],slot);return {x:e.x+b.x+b.w-s.w/2+8-i*(s.w+4),y:e.y+b.y-9,o:1}}
-  if(e.type==='graph'){const b=TOOLS.graph.box(e,st.ent[eid],slot);return {x:e.x+b.x+b.w-s.w/2+8-i*(s.w+4),y:e.y+b.y-3,o:1}}
+  if(e.type==='tree'){const L=treeLayout(e,st.ent[eid].nodes),p=L[slot]||Object.values(L)[0]||{x:e.w/2,y:e.h/2,w:0,h:0};return {x:e.x+p.x+p.w/2-s.w/2+8-upTo(n,i,4),y:e.y+p.y-p.h/2-3,o:1}}
+  if(e.type==='list'){const b=TOOLS.list.box(e,st.ent[eid],slot);return {x:e.x+b.x+b.w-s.w/2+8-upTo(n,i,4),y:e.y+b.y-9,o:1}}
+  if(e.type==='graph'){const b=TOOLS.graph.box(e,st.ent[eid],slot);return {x:e.x+b.x+b.w-s.w/2+8-upTo(n,i,4),y:e.y+b.y-3,o:1}}
   if(e.type==='queue'){if(e.dir==='v')return {x:e.x+e.w/2,y:e.y+10+s.h/2+i*(s.h+7),o:(10+(i+1)*(s.h+7)>e.h+4)?0:1};
-    const x=e.x+e.w-14-s.w/2-i*(s.w+7);return {x,y:e.y+e.h/2,o:x-s.w/2<e.x+4?0:1}}
+    const x=e.x+e.w-14-s.w/2-upTo(n,i,7);return {x,y:e.y+e.h/2,o:x-s.w/2<e.x+4?0:1}}
   if(e.type==='stack'){const fit=Math.max(1,Math.floor((e.h-4)/(s.h+7))),up=i-Math.max(0,n.length-fit);   // a pile standing on the floor; too tall, and the bottom goes out of sight, never the top
     return {x:e.x+e.w/2,y:e.y+e.h-8-s.h/2-Math.max(0,up)*(s.h+7),o:up<0?0:1}}
   if(e.type==='channel')return channelSlot(e,slot,i,s);
   if(TOOLS[e.type]?.seat)return TOOLS[e.type].seat(e,st.ent[eid],slot,i,n);
-  if(e.type==='map'){const r=e.rowY[slot]||Object.values(e.rowY)[0];return {x:e.x+r.x+s.w/2+i*(s.w+6),y:e.y+r.y,o:1}}
+  if(e.type==='map'){const r=e.rowY[slot]||Object.values(e.rowY)[0];return {x:e.x+r.x+s.w/2+upTo(n,i,6),y:e.y+r.y,o:1}}
   const gap=6;let tot=0;const ws=[];for(const t of n)ws.push(itemSize(t).w);tot=ws.reduce((a,b)=>a+b,0)+gap*(ws.length-1);let x=e.x+e.w/2-tot/2;for(let k=0;k<i;k++)x+=ws[k]+gap;
   return {x:x+s.w/2,y:e.y+e.h-45,o:1}}
 
 /* ---------------- wires ---------------- */
-function anchor([eid,side,t=.5]){const e=ENT[eid],out=e.type==='channel'?e.pad.l:0;const p=side==='l'?[e.x-out,e.y+e.h*t]:side==='r'?[e.x+e.w+out,e.y+e.h*t]:side==='t'?[e.x+e.w*t,e.y]:[e.x+e.w*t,e.y+e.h];return {p,side}}
+// where a wire ends: on the edge of what is drawn, which is the panel where there is one; under it the head of the arrow would not be seen
+function anchor([eid,side,t=.5]){const e=ENT[eid],P=e.pad;const p=side==='l'?[e.x-P.l,e.y+e.h*t]:side==='r'?[e.x+e.w+P.r,e.y+e.h*t]:side==='t'?[e.x+e.w*t,e.y-P.t]:[e.x+e.w*t,e.y+e.h+P.b];return {p,side}}
 const WK={call:['var(--c2)',null],queue:['var(--c1)',null],ret:['var(--c4)','7 6'],cb:['var(--c3)','2 6'],ipc:['var(--c6)','10 4 2 4'],data:['var(--c6)',null]};
 function buildWire(w){WIRE[w.id]=w;const a=anchor(w.a),b=anchor(w.b);const d=Math.max(30,Math.hypot(b.p[0]-a.p[0],b.p[1]-a.p[1])*(w.bend||.4));
   const cp=(q)=>q.side==='l'?[q.p[0]-d,q.p[1]]:q.side==='r'?[q.p[0]+d,q.p[1]]:q.side==='t'?[q.p[0],q.p[1]-d]:[q.p[0],q.p[1]+d];
   const c1=cp(a),c2=cp(b);const [c,dash]=WK[w.kind]||WK.call;
   const defs=svg.querySelector('defs')||E('defs',{},svg);if(!svg.querySelector('#ah-'+w.kind)){const m=E('marker',{id:'ah-'+w.kind,viewBox:'0 0 10 10',refX:9,refY:5,markerWidth:6,markerHeight:6,orient:'auto'},defs);E('path',{d:'M0 0L10 5L0 10z',fill:c},m)}
   w.el=E('path',{d:`M${a.p} C${c1} ${c2} ${b.p}`,class:'wire'+(w.hidden?' hid':''),stroke:c,'stroke-dasharray':dash,'marker-end':`url(#ah-${w.kind})`},LW);w.L=w.el.getTotalLength();w.color=c;
-  if(w.label){const m=w.el.getPointAtLength(w.L*(w.lt||.5));w.lab=E('text',{x:m.x,y:m.y-7,'text-anchor':'middle',class:'wl'+(w.hidden?' hid':''),fill:c},LWL,w.label)}}
+  if(w.label){const at=t=>w.el.getPointAtLength(w.L*t),t=w.lt||.5,m=at(t),p=at(t-.05),q=at(t+.05),up=/[tb][tb]/.test(a.side+b.side)&&Math.abs(q.x-p.x)<.4*Math.abs(q.y-p.y);   // one that runs straight up or down has its words beside it
+    w.lab=E('text',{x:up?m.x+8:m.x,y:up?m.y+4:m.y-7,'text-anchor':up?'start':'middle',class:'wl'+(w.hidden?' hid':''),fill:c},LWL,w.label)}}
 const wpt=(w,t)=>{const p=w.el.getPointAtLength(w.L*t);return [p.x,p.y]};
 
 /* ---------------- rendering (state → positions and attributes) ---------------- */
 const ITEM={};let cur=null;
 function itemEl(id){if(ITEM[id])return ITEM[id];const d=ITEMD[id]||{};const s=itemSize(id);const g=E('g',{class:'item',opacity:0},LT);const c=col(d.color);const T={id,g,x:0,y:0,o:0,sc:1,s,d};
   E('rect',{x:-s.w/2,y:-s.h/2,width:s.w,height:s.h,rx:d.kind==='req'?8:s.h/2,class:'b',fill:d.kind==='closure'?'var(--panel)':`color-mix(in srgb,${c} ${d.kind==='gray'?30:24}%,var(--panel))`,stroke:c,'stroke-dasharray':d.kind==='closure'?'4 3':null},g);
-  if(d.kind==='req'){E('text',{x:-s.w/2+10,y:-3,fill:c},g,d.label||id);T.pgT=E('text',{x:s.w/2-9,y:-3,'text-anchor':'end',class:'pg',fill:'var(--muted)'},g,'');
+  if(d.kind==='req'){T.w=E('text',{x:-s.w/2+10,y:-3,fill:c},g,labelOf(id));T.pgT=E('text',{x:s.w/2-9,y:-3,'text-anchor':'end',class:'pg',fill:'var(--muted)'},g,'');
     E('rect',{x:-s.w/2+9,y:7,width:s.w-18,height:5,rx:2.5,fill:'var(--line)'},g);T.pgB=E('rect',{x:-s.w/2+9,y:7,width:0,height:5,rx:2.5,fill:c},g);T.done=0;T.total=1}
-  else if(d.kind!=='gray')E('text',{y:4.5,'text-anchor':'middle',fill:c},g,d.label||id);
+  else if(d.kind!=='gray')T.w=E('text',{y:4.5,'text-anchor':'middle',fill:c},g,labelOf(id));
   T.tagT=E('text',{y:-s.h/2-5,'text-anchor':'middle',class:'tag',fill:c},g,'');if(d.kind==='future'){g.dataset.fut='wait';T.r=g.querySelector('rect');T.t=g.querySelector('text');T.th=E('g',{},g)}return ITEM[id]=T}
 // what a copy and a borrowed item carry on their lower edge: 副本 on the left, how many borrow it on the right
 function pill(T,cls){const g=E('g',{class:cls},T.g);E('rect',{height:15,rx:7.5},g);E('text',{y:11.2,'text-anchor':'middle'},g,'');return g}
@@ -2498,6 +2503,9 @@ function setMarks(T,k,animate){if(k.copyOf&&!T.cp)setPill(T.cp=pill(T,'cpy'),T,'
   const L=k.borrows||[],n=L.length,s=n?`×${n}${L[0].mut?' 独占':''}`:'';if((T.bs||'')===s)return;T.bs=s;
   if(!n){const g=T.bw;T.bw=null;tween(animate?400:0,t=>g.setAttribute('opacity',1-t),()=>g.remove());return}
   T.bw??=pill(T,'');T.bw.setAttribute('class','bwn'+(L[0].mut?' mut':''));setPill(T.bw,T,s,true);if(animate)ring(T.x+T.s.w/2-6,T.y+T.s.h/2,10,L[0].mut?'c3':'c4')}
+// other words: the item is as wide as they need
+function reword(T,animate){const l=labelOf(T.id);if(!T.w||T.d.kind==='future'||T.w.textContent===l)return;T.w.textContent=l;if(T.d.kind!=='req'){T.s=itemSize(T.id);const r=T.g.querySelector('rect.b');r.setAttribute('x',-T.s.w/2);r.setAttribute('width',T.s.w)}if(animate)ring(T.x,T.y,T.s.w/2+6)}
+const hearing=st=>{for(const id in st.item)SAYS[id]=st.item[id].label};
 function put(T){T.g.setAttribute('transform',`translate(${T.x},${T.y}) scale(${T.sc})`);T.g.setAttribute('opacity',T.o)}
 function setPg(T,done,total){T.done=done;T.total=total;T.pgT.textContent=`${Math.round(done)} / ${Math.round(total)}`;T.pgB.setAttribute('width',Math.max(0,(T.s.w-18)*clamp(done/Math.max(1,total),0,1)))}
 function targets(st){const out={};for(const k in st.loc){const [eid,slot]=k.split('/');st.loc[k].forEach((id,i)=>{out[id]=slotPos([eid,slot],i,st.loc[k],id,st)})}return out}
@@ -2505,7 +2513,7 @@ const stateClass=(e,x)=>e.g.setAttribute('class','ent st-'+x.state+(e.g.classLis
 function badge(e,x){const t=x.state==='run'?'● running':x.state==='blocked'?'‖ blocked'+(x.on?' on '+x.on:''):('○ '+(x.on||'idle'));e.chipT.textContent=t;const wd=tw(t)*11+18;e.chipR.setAttribute('x',e.w/2-wd/2);e.chipR.setAttribute('width',wd)}
 function renderEnt(st,animate,jobs=[]){for(const e of S.entities){const x=st.ent[e.id];if(e.type==='group')continue;
     stateClass(e,x);
-    if(e.chipT)badge(e,x);
+    if(e.chipT)badge(e,x);if(e.slot)e.slot.style.display=st.loc[e.id+'/hand']?.length?'none':'';
     if(e.type==='queue'||e.type==='stack'){const n=(st.loc[e.id+'/hand']||[]).length;e.cntT.textContent=e.cap?`${n+(x.vars._base||0)} / ${e.cap}`:(e.count===false?'':`${n}`);if(e.fill)e.fill.setAttribute('width',Math.max(n?4:0,(e.w-20)*clamp((n+(x.vars._base||0))/(e.capShow||e.cap),0,1)))}
     // vars
     const ks=Object.keys(x.vars).filter(k=>!k.startsWith('_'));ks.forEach((k,i)=>{let v=e.varEl[k];if(!v){const vg=E('g',{class:'var'},e.varG);v=e.varEl[k]={g:vg,k:E('text',{class:'k'},vg,k),v:E('text',{class:'v'},vg,''),val:null}}
@@ -2584,18 +2592,18 @@ function roll(v,a,b,animate){const el=v.v;const na=String(a??'').match(/-?\d+(\.
   return tween(650,t=>{let i=0;el.textContent=String(b).replace(/-?\d+(\.\d+)?/g,()=>{const x=lerp(+na[i],+nb[i],ease(t));i++;return Math.round(x)})},()=>{el.textContent=b})}
 const anims=new Set();
 function tween(ms,f,done){if(RM||!ms){f(1);done&&done();return Promise.resolve()}return new Promise(res=>{const t0=performance.now();const a={stop:false};anims.add(a);const step=now=>{if(a.stop){anims.delete(a);return res()}const t=clamp((now-t0)/ms,0,1);f(t);if(t<1)requestAnimationFrame(step);else{anims.delete(a);done&&done();res()}};requestAnimationFrame(step)})}
-function snap(st){for(const a of anims)a.stop=true;anims.clear();LFX.innerHTML='';for(const w of WIRES){w.el.classList.remove('hot');w.el.style.strokeDasharray=w.el.style.strokeDashoffset=''}const tg=targets(st);LT.innerHTML='';for(const id in ITEM)delete ITEM[id];   // also clears an item whose exit was cut short
+function snap(st){for(const a of anims)a.stop=true;anims.clear();LFX.innerHTML='';for(const w of WIRES){w.el.classList.remove('hot');w.el.style.strokeDasharray=w.el.style.strokeDashoffset=''}hearing(st);const tg=targets(st);LT.innerHTML='';for(const id in ITEM)delete ITEM[id];   // also clears an item whose exit was cut short
   for(const id in tg){const T=itemEl(id);Object.assign(T,{x:tg[id].x,y:tg[id].y,o:tg[id].o,sc:1});put(T);const k=st.item[id]||{};if(T.pgT)setPg(T,k.done||0,k.total||1);T.tagT.textContent=k.tag||'';if(k.fut)setFut(T,k.fut,false);setMarks(T,k,false)}
   renderEnt(st,false);renderAwaits(st,false);renderCalls(st,false);renderPair(st,false)}
 // animate from the rendered picture to state `st`, using the beat's ops as hints (which wire a token rides, pulses…)
 // evs: what the rules decided on the way (the events of apply): who got a copy, and along which wire
-async function animateTo(st,ops,ms,evs){const my=token,tg=targets(st);const jobs=[];const via={},born={},was={};for(const o of ops)if(o.op==='move'&&o.via)via[o.item]=o;
+async function animateTo(st,ops,ms,evs){const my=token;hearing(st);const tg=targets(st);const jobs=[];const via={},born={},was={};for(const o of ops)if(o.op==='move'&&o.via)via[o.item]=o;
   // a copy starts out lying exactly on its original
   for(const id in ITEM)was[id]={x:ITEM[id].x,y:ITEM[id].y};
   for(const o of ops)if(o.op==='copy'){born[o.as]=o.item;if(o.via)via[o.as]=o}
   for(const e of evs)if(e.ev==='fanned'){e.copies.forEach((id,i)=>{born[id]=e.item;via[id]={via:e.wires[i]}});const p=was[e.item]||tg[e.item];if(!e.copies.length&&p)nobodyNote(p)}
   // through a channel: in along the sender's wire, out along the receiver's
-  for(const o of ops)if(o.op==='send'||o.op==='recv')for(const id in tg)if(!via[id]&&ITEM[id]){const at=Object.keys(st.loc).find(k=>st.loc[k].includes(id)).split('/')[0],T=ITEM[id],e=ENT[o.ent],inside=T.x>e.x&&T.x<e.x+e.w&&T.y>e.y&&T.y<e.y+e.h;
+  for(const o of ops)if(o.op==='send'||o.op==='recv')for(const id in tg)if(!via[id]&&ITEM[id]){const at=homeOf(st,id),T=ITEM[id],e=ENT[o.ent],inside=T.x>e.x&&T.x<e.x+e.w&&T.y>e.y&&T.y<e.y+e.h;
     if(o.item===id&&at===o.ent)via[id]={via:`${o.ent}<${o.who??e.from}`};else if(at!==o.ent&&(inside||o.item===id)&&WIRE[`${o.ent}>${at}`])via[id]={via:`${o.ent}>${at}`}}
   for(const id in ITEM)if(!(id in tg)){const T=ITEM[id];delete ITEM[id];jobs.push(tween(ms*.5,t=>{T.o=1-t;T.sc=1-.4*t;put(T)},()=>T.g.remove()))}
   for(const id in tg){const fresh=!ITEM[id];const T=itemEl(id);const p=tg[id];const k=st.item[id]||{},from=fresh&&(was[born[id]]||tg[born[id]]);
@@ -2605,7 +2613,7 @@ async function animateTo(st,ops,ms,evs){const my=token,tg=targets(st);const jobs
       if(w){w.el.classList.add('hot');const a=wpt(w,h.rev?1:0),b=wpt(w,h.rev?0:1);jobs.push(tween(ms*1.25,t=>{const e=ease(t);const q=wpt(w,h.rev?1-e:e);T.x=q[0]+(1-e)*(x0-a[0])+e*(p.x-b[0]);T.y=q[1]+(1-e)*(y0-a[1])+e*(p.y-b[1]);T.o=lerp(o0,p.o,e)||(e<1?1:p.o);T.o=Math.max(T.o,e<.9?1:p.o);T.sc=1+.18*Math.sin(Math.PI*e);put(T)},()=>{w.el.classList.remove('hot');T.x=p.x;T.y=p.y;T.o=p.o;T.sc=1;put(T)}))}
       else{const lift=Math.min(40,Math.hypot(p.x-x0,p.y-y0)*.18);jobs.push(tween(ms,t=>{const e=ease(t);T.x=lerp(x0,p.x,e);T.y=lerp(y0,p.y,e)-lift*Math.sin(Math.PI*e);T.o=lerp(o0,p.o,e);put(T)}))}}
     if(T.pgT&&(T.done!==(k.done||0)||T.total!==(k.total||1))){const d0=T.done,t0=T.total;jobs.push(tween(ms,t=>setPg(T,lerp(d0,k.done||0,ease(t)),lerp(t0,k.total||1,ease(t)))))}
-    if(k.fut)setFut(T,k.fut,!fresh);setMarks(T,k,!fresh);
+    if(k.fut)setFut(T,k.fut,!fresh);reword(T,!fresh);setMarks(T,k,!fresh);
     if(T.tagT.textContent!==(k.tag||'')){T.tagT.textContent=k.tag||'';if(k.tag)ring(T.x,T.y,T.s.w/2+6)}}
   for(const o of ops){
     if(o.op==='pulse'){const w=WIRE[o.wire];w.el.classList.add('hot');const dot=E('circle',{r:6,fill:w.color},LFX);const go=(a,b)=>tween(ms*.8,t=>{const q=wpt(w,lerp(a,b,ease(t)));dot.setAttribute('cx',q[0]);dot.setAttribute('cy',q[1])});
@@ -3123,7 +3131,7 @@ function seatRow(L,i,mark,x){const W=L.map(id=>itemSize(id).w);if(mark)W.push(22
 function pipeGeom(e){const n=e.stages.length,L=e.onion?56:26,w=(e.w-L-(e.onion?12:26)-26*(n-1))/n,y=e.top+20,h=e.h-y-10,X=i=>L+i*(w+26);
   return {n,L,w,y,h,X,lane:(i,dir)=>e.onion&&i<n-1?[y+(dir==='out'?h/2:0),h/2]:[y,h]}}
 function dispGeom(e){const n=e.branches.length,w=(e.w-24-14*(n-1))/n,h=46+(e.parks?32:0),y=e.h-10-h;return {n,w,h,y,X:i=>12+i*(w+14),py:e.top+38}}
-const branchText=(e,i)=>{const b=e.branches[i];return e.by==='hash'?`% ${e.branches.length} = ${i}`:e.by==='round'?`第 ${i+1} 个`:b.default?'都不是':Array.isArray(b.when)?b.when.join(' / '):`${b.when.lo} ≤ 值 < ${b.when.hi}`};
+const branchText=(e,i)=>{const b=e.branches[i];return e.by==='hash'?`% ${e.branches.length} = ${i}`:e.by==='round'?`第 ${i+1} 个`:b.default?'其余':Array.isArray(b.when)?b.when.join(' / '):`${b.when.lo} ≤ 值 < ${b.when.hi}`};
 // states in one row, or two when one is too narrow. A transition is an arc: to the right above its row, to the left below it, between the rows through the gap.
 // Where several meet at one side of a state they are spread out in the order of where they come from; every label gets a lane (a height) of its own
 const SMH=34;
@@ -3213,7 +3221,7 @@ function awaitPath([id,who]){const T=ITEM[id],W=ITEM[who],e=ENT[who],B={x:T.x-T.
   const x=near(T.x,A.x,A.w),y0=d?A.y+A.h+under(e,x):A.y,y1=d?B.y:B.y+B.h,m=(y0+y1)/2;return `M${x} ${y0}C${x} ${m} ${T.x} ${m} ${T.x} ${y1}`}
 function drawAwaits(){for(const k in AW)AW[k].el.setAttribute('d',awaitPath(AW[k].ends))}
 function renderAwaits(st,animate,jobs){if(!animate){LA.innerHTML='';for(const k in AW)delete AW[k]}
-  const want={},f=si<0?null:STEPS[si].focus,home=id=>ENT[id]?id:Object.keys(st.loc).find(k=>st.loc[k].includes(id)).split('/')[0];
+  const want={},f=si<0?null:STEPS[si].focus,home=id=>ENT[id]?id:homeOf(st,id);
   for(const id in st.item)for(const who of st.item[id].fut?.waiters||[])want[id+'<'+who]={ends:[id,who],cls:'await'};
   for(const id in st.item)for(const q of st.item[id].borrows||[])want[id+'&'+q.who]={ends:[id,q.who],cls:'borrow'+(q.mut?' mut':'')};
   for(const k in AW)if(!want[k]){const el=AW[k].el;delete AW[k];jobs.push(tween(500,t=>el.setAttribute('opacity',1-t),()=>el.remove()))}
@@ -3229,9 +3237,9 @@ function signText(c,w){const late=c.late?` · 迟到 ×${c.late}`:'';   // the s
   return {a:c.caller==='wait'?[`等应答 · 第 ${c.attempt} 次`,'wait']:c.caller==='done'?['✓ 拿到了'+late,'done']:['超时'+late,'quit'],
     b:w.dedup&&c.arrived>c.ran?['重复 · 没再执行','known']:c.ran?[`执行 ×${c.ran}`,c.ran>1?'twice':'once']:['没收到','none']}}
 // beside the end of the wire, on the side the wire does not bend to; the next call goes one further out
-function signAt(w,k,i,wd){const q=w[k],s=q[1],P=ENT[q[0]].pad,[x,y]=anchor(q).p,[ox,oy]=anchor(w[k==='a'?'b':'a']).p;
-  if(s==='l'||s==='r')return [s==='r'?x+P.r+8:x-P.l-8-wd,oy>y+30?y-10-PLH-i*SIGNH:y+10+i*SIGNH];
-  return [ox>x+30?x-12-wd:x+12,s==='b'?y+P.b+12+i*SIGNH:y-P.t-12-PLH-i*SIGNH]}
+function signAt(w,k,i,wd){const q=w[k],s=q[1],[x,y]=anchor(q).p,[ox,oy]=anchor(w[k==='a'?'b':'a']).p;
+  if(s==='l'||s==='r')return [s==='r'?x+8:x-8-wd,oy>y+30?y-10-PLH-i*SIGNH:y+10+i*SIGNH];
+  return [ox>x+30?x-12-wd:x+12,s==='b'?y+12+i*SIGNH:y-12-PLH-i*SIGNH]}
 function renderCalls(st,animate,jobs,ops=[],ms=0){const my=token,n={},want=new Set();if(!animate)for(const k in SG){SG[k].g.remove();delete SG[k]}
   for(const id in st.calls||{}){const c=st.calls[id],w=WIRE[c.wire];if(!st.wires[w.id])continue;const i=n[w.id]=(n[w.id]??-1)+1,T=signText(c,w),o=ops.filter(o=>o.id===id&&(o.op==='rpc'||o.op==='reply')).pop();
     for(const k of 'ab'){const key=id+'@'+k,[s,cls]=T[k];want.add(key);
@@ -3273,24 +3281,30 @@ function renderPair(st,animate,jobs){const q=st.compare,was=PAIR,sig=JSON.string
 /* ---------------- steps ---------------- */
 const STEPS=S.steps,SNAP=core.replay();
 let si=-1,busy=false,token=0,playing=false,timer=null;
-function focusNow(){const s=STEPS[si];const f=si<0?null:s.focus;for(const e of S.entities)if(e.type!=='group')e.g.classList.toggle('dim',!!f&&!f.includes(e.id));
+function focusNow(glide){const s=STEPS[si];const f=si<0?null:s.focus;for(const e of S.entities)if(e.type!=='group')e.g.classList.toggle('dim',!!f&&!f.includes(e.id));
   for(const w of WIRES){const d=!!f&&!(f.includes(w.a[0])&&f.includes(w.b[0]));w.el.classList.toggle('dim',d);if(w.lab)w.lab.classList.toggle('dim',d)}
-  frame(f)}
-async function go(n,animate){n=clamp(n,-1,STEPS.length-1);const my=++token;const fwd=animate&&n===si+1;si=n;focusNow();onStep&&onStep(si);
-  if(!fwd){snap(SNAP[si+1]);busy=false;return}
-  busy=true;snap(SNAP[si]);const st=JSON.parse(JSON.stringify(SNAP[si]));
+  frame(f,glide)}
+// an item is as pale as what it stands on, unless the step does something with it. i: the step, st: how things stand then
+function shade(i,st){const f=i<0?null:STEPS[i].focus,used=new Set(f?(STEPS[i].beats||[]).flat().flatMap(o=>[o.item,o.as]):[]);
+  for(const id in ITEM)ITEM[id].g.classList.toggle('dim',!!f&&!used.has(id)&&!f.includes(homeOf(st,id)))}
+async function go(n,animate){n=clamp(n,-1,STEPS.length-1);const my=++token;const fwd=animate&&n===si+1;si=n;focusNow(animate);onStep&&onStep(si);
+  if(!fwd){snap(SNAP[si+1]);shade(si,SNAP[si+1]);busy=false;return}
+  busy=true;snap(SNAP[si]);shade(si-1,SNAP[si]);cam.getBoundingClientRect();shade(si,SNAP[si+1]);const st=JSON.parse(JSON.stringify(SNAP[si]));
   for(const b of STEPS[si].beats||[]){const ops=[].concat(b);const evs=[];for(const o of ops)apply(st,o,(ev,f)=>evs.push({ev,...f}));const ms=ops.find(o=>o.ms)?.ms||780;await animateTo(st,ops,ms,evs);if(my!==token)return;await wait(RM?0:160);if(my!==token)return}
   busy=false}
 /* ---------------- camera ---------------- */
 function bbox(ids){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const e of S.entities){if(ids&&!ids.includes(e.id))continue;if(ids&&e.type==='group')continue;const top=titleAbove(e)?46:(e.type==='group'?22:12);
     x0=Math.min(x0,e.x-22);y0=Math.min(y0,e.y-top);x1=Math.max(x1,e.x+e.w+22);y1=Math.max(y1,e.y+e.h+44)}return {x:x0,y:y0,w:x1-x0,h:y1-y0}}
-function frame(focus){const r0=getArea();const r={width:r0.w,height:r0.h};const all=bbox(null);let b=all;const phone=r.width<760;const narrow=phone||Math.min(r.width/all.w,r.height/all.h)<.85;   // the whole scene would be too small to read: follow the focus instead
+// glide: move there; a page that is only being put up has its camera in place from the start
+function frame(focus,glide=true){const r0=getArea();const r={width:r0.w,height:r0.h};const all=bbox(null);let b=all;const phone=r.width<760;const narrow=phone||Math.min(r.width/all.w,r.height/all.h)<.85;   // the whole scene would be too small to read: follow the focus instead
   if(narrow&&focus&&focus.length){b=bbox(focus);const minW=Math.min(all.w,r.width/(phone?0.78:1.05));if(b.w<minW){b.x-=(minW-b.w)/2;b.w=minW}}
   const pad=phone?10:26;const k=Math.min((r.width-pad*2)/b.w,(r.height-pad*2)/b.h,phone?1.15:1.6);
-  camT={k,tx:r0.x+(r.width-b.w*k)/2-b.x*k,ty:r0.y+(r.height-b.h*k)/2-b.y*k};cam.style.transform=`translate(${camT.tx}px,${camT.ty}px) scale(${k})`}
+  camT={k,tx:r0.x+(r.width-b.w*k)/2-b.x*k,ty:r0.y+(r.height-b.h*k)/2-b.y*k};cam.style.transition=glide?'':'none';cam.style.transform=`translate(${camT.tx}px,${camT.ty}px) scale(${k})`;if(!glide){cam.getBoundingClientRect();cam.style.transition=''}}
 
 
 /* ---------------- boot ---------------- */
+// who has an item when some step is over: a thread that never does shows no place for one
+const HOLDS=new Set(SNAP.flatMap(st=>Object.keys(st.loc).filter(k=>st.loc[k].length).map(k=>k.split('/')[0])));
 for(const e of S.entities)buildEnt(e);for(const w of WIRES)buildWire(w);
 // numbered badges: the order in which the walk first lights each entity up
 {let n=0;const seen=new Set();for(const s of STEPS)for(const id of s.focus||[]){const e=ENT[id];if(!e||e.type==='group'||seen.has(id))continue;seen.add(id);
@@ -3416,15 +3430,18 @@ function pageCard(ids,mod,card,line,open,keep){const a=area();const el=HT('div',
     mark(key,val,l,l2){pg.querySelectorAll('.cl.cur').forEach(e=>e.classList.remove('cur'));pg.querySelectorAll('.vn').forEach(e=>e.remove());if(!l)return;scrollTo(key,l,true);for(let i=l;i<=(l2||l);i++){const e=row(key,i);if(e)e.classList.add('cur')}
       if(anyPs){const i=stepAt(key,l);if(i>=0)pick(key,i,'init');if(phone())pg.dataset.view='s'}
       const e=row(key,l2||l);if(e&&val){const v=document.createElement('span');v.className='vn';v.textContent='→ '+val;e.querySelector('.x').appendChild(v)}}}}
-let sceneSi=-1;
-// The animated scene is the top level when the canvas has one: its entities are the things you zoom into.
-function pageScene(){const a=area();const el=HT('div','layer',stage);const svg=E('svg',{class:'scn'},el);const sc=makeScene(JSON.parse(JSON.stringify(D.scene)),svg,()=>area(),null);sc.go(sceneSi,false);
-  const zoomable=e=>e.module&&MOD[e.module]&&!MOD[e.module].ext;for(const e of sc.ents)if(zoomable(e)){e.g.dataset.key='mod:'+e.module;e.g.style.setProperty('--h',hueOf(e.module))}
-  return {type:'sys',scene:sc,el,frame:rc(a.x,a.y,a.w,a.h),dots:[],
-    rectOf:key=>{const ids=sc.ents.filter(e=>e.module===key.slice(4)).map(e=>e.id);return ids.length?sc.rectOf(ids):null},
-    targetAt(x,y){let best=null,bd=1e9;for(const e of sc.ents){if(!zoomable(e))continue;const r=sc.rectOf([e.id]);const d=Math.hypot(Math.max(r.x-x,0,x-r.x-r.w),Math.max(r.y-y,0,y-r.y-r.h));if(d<bd){bd=d;best=e}}return best?{type:'mod',id:best.module}:null},
+// A page can be an animated scene: the system's own (D.scene), whose entities are the modules you zoom into, or a module's own
+// (modules[].scene), whose entities are the function cards you zoom into. LEFT: the step every scene was left at (-1: not begun).
+const sceneOf=p=>p.type==='sys'?D.scene:p.type==='mod'?MOD[p.id].scene:null,LEFT={},keyOf=p=>p.id||'';
+function pageScene(p){const a=area();const el=HT('div','layer',stage);const svg=E('svg',{class:'scn'},el);const sc=makeScene(JSON.parse(JSON.stringify(sceneOf(p))),svg,()=>area(),null);sc.go(LEFT[keyOf(p)]??-1,false);
+  const M=p.type==='mod'?MOD[p.id]:null,inner=e=>M?itemCards(e):e.module&&MOD[e.module]&&!MOD[e.module].ext?[e.module]:[],doors=sc.ents.filter(e=>inner(e).length);
+  for(const e of doors){e.g.dataset.key=M?'item:'+e.id:'mod:'+e.module;if(M)e.g.dataset.cards=inner(e).join(',');e.g.style.setProperty('--h',M?M.hue:hueOf(e.module))}
+  return {...p,scene:sc,el,frame:rc(a.x,a.y,a.w,a.h),dots:[],
+    rectOf:key=>{const want=key.slice(key.indexOf(':')+1).split(','),ids=doors.filter(e=>inner(e).some(x=>want.includes(x))).map(e=>e.id);return ids.length?sc.rectOf(ids):null},
+    targetAt(x,y){let best=null,bd=1e9;for(const e of doors){const r=sc.rectOf([e.id]);const d=Math.hypot(Math.max(r.x-x,0,x-r.x-r.w),Math.max(r.y-y,0,y-r.y-r.h));if(d<bd){bd=d;best=e}}return best?M?{type:'card',ids:inner(best),mod:M.id}:{type:'mod',id:best.module}:null},
     mark(){}}}
-function build(p){return p.type==='sys'?(D.scene?pageScene():pageSys()):p.type==='mod'?pageMod(p.id):pageCard(p.ids,p.mod,p.card,p.line,p.open,p.keep)}
+// laid out before the zoom scales it: Chrome does not fit SVG text anew when only an ancestor's transform changes, so what is laid out small stays wrong at full size
+function build(p){const P=sceneOf(p)?pageScene(p):p.type==='sys'?pageSys():p.type==='mod'?pageMod(p.id):pageCard(p.ids,p.mod,p.card,p.line,p.open,p.keep);P.el.getBoundingClientRect();return P}
 const levelOf=p=>p.type==='sys'?0:p.type==='mod'?1:2;
 function parentOf(p){return p.type==='sys'?null:p.type==='mod'?{type:'sys'}:{type:'mod',id:p.mod}}
 const keyIn=(parent,child)=>parent.type==='sys'?'mod:'+child.id:'cards:'+child.ids.join(',');
@@ -3476,7 +3493,7 @@ function click(t,x,y){hideHint();const lk=t.closest&&t.closest('.lnk');if(lk){co
   const sl=t.closest&&t.closest('.hasps .cl[data-ln]');if(sl&&cur.pick){const rows=[...cur.pg.querySelectorAll(`.pr[data-c="${sl.dataset.c}"][data-i]`)];const r=rows.filter(e=>+e.dataset.a<=+sl.dataset.ln).pop();if(r)cur.pick(r.dataset.c,+r.dataset.i,'src')}
   const k=t.closest&&t.closest('[data-key]');
   if(cur.type==='sys'){if(k&&k.dataset.key.startsWith('mod:'))return enter({type:'mod',id:k.dataset.key.slice(4)});return}
-  if(cur.type==='mod'){if(k&&k.dataset.cards)return enter({type:'card',ids:k.dataset.cards.split(','),mod:cur.id});if(!(t.closest&&t.closest('.frame,[data-key]'))||t.classList.contains('frame'))return k?null:(t.classList&&t.classList.contains('frame')?null:leave());return}
+  if(cur.type==='mod'){if(k&&k.dataset.cards)return enter({type:'card',ids:k.dataset.cards.split(','),mod:cur.id});if(cur.scene)return;if(!(t.closest&&t.closest('.frame,[data-key]'))||t.classList.contains('frame'))return k?null:(t.classList&&t.classList.contains('frame')?null:leave());return}
   if(!t.closest('.cd'))return leave()}
 addEventListener('keydown',e=>{if(e.key==='Escape')leave();else if(e.key==='ArrowRight'&&STEPS.length){stopPlay();goStep(si+1)}else if(e.key==='ArrowLeft'&&STEPS.length){stopPlay();goStep(si-1)}});
 
@@ -3485,67 +3502,78 @@ function after(){const p=cur;const items=[[meta.short||meta.title||'系统',{typ
   if(p.type==='card')items.push([p.ids.map(i=>CARDS[i].cd.title).join(' · '),{type:'card',ids:p.ids,mod:p.mod}]);
   const el=$('crumb');el.innerHTML='';items.forEach(([n,t],i)=>{if(i){const s=document.createElement('span');s.className='sep';s.textContent='›';el.appendChild(s)}const b=document.createElement('button');b.textContent=n;if(i===items.length-1)b.className='cur';else b.onclick=()=>goto(t);el.appendChild(b)});
   const lv=levelOf(p);$('rail').querySelectorAll('.lvb').forEach(b=>{const l=+b.dataset.lv;b.classList.toggle('on',l===lv);b.disabled=false});
-  buildInfo();markStory();tickOn=p.type==='sys'}
+  play(p);buildInfo();markStory()}
 $('rail').addEventListener('click',e=>{const b=e.target.closest('.lvb');if(!b||busy)return;const lv=+b.dataset.lv,now=levelOf(cur);if(lv===now)return;
   if(lv<now){const chain=[];for(let p=parentOf(cur);p;p=parentOf(p))chain.push(p);const t=chain.find(p=>levelOf(p)<=lv)||{type:'sys'};return goto(t)}
   const t=cur.targetAt(lastPt[0],lastPt[1])||cur.targetAt(W/2,H/2);if(t)enter(t)});
 stage.addEventListener('pointermove',e=>{lastPt=[e.clientX,e.clientY]});
 const LEG=[['flow','主流程'],['call','调用'],['queue','入队 / 出队'],['return','返回 / 回程'],['async','异步 / 回调'],['data','数据读写'],['control','控制 / 配置']];
-function sceneInfo(box){const ov=meta.overview?(Array.isArray(meta.overview)?meta.overview:[meta.overview]):[];const s=storyOn?STEPS[si]:null;const a=s&&s.at;const C=a&&a.card&&CARDS[a.card];let h='';
-  if(C){const lang=EXT(C.cd.file);const lo=a.line,hi=a.line2||a.line;
-    h+=`<div class="kick">第 ${si+1} / ${STEPS.length} 步 · 这一步的代码</div><div class="ih" style="font-family:var(--mono);font-size:15px">${esc(C.cd.title)}</div>`;
-    const st=(C.cd.steps||[]).map((q,i)=>({...q,i}));if(st.length){let k=-1;st.forEach((q,i)=>{if(q.lines[0]<=lo)k=i});k=Math.max(0,k);const from=Math.max(0,k-3),to=Math.min(st.length,k+4);
-      h+=`<div class="peekh"><span>伪代码</span><span>${from>0?'… ':''}${from+1}–${to} / ${st.length}</span></div><div class="peek ps" style="position:static;max-height:none;border-right:0;font-size:12px">`+st.slice(from,to).map(q=>`<div class="pr${q.i===k?' act':''}" style="--d:${q.depth||0}"><span class="pk">${q.i+1}</span><span class="pt">${hlPs(q.title)}</span></div>`).join('')+'</div>'}
-    const st2={};let src='';for(const [ln,t] of C.cd.code||[]){if(!ln)continue;const toks=hiLine(t,lang,st2);if(ln<lo-2||ln>hi+3)continue;src+=`<div class="cl${ln>=lo&&ln<=hi?' cur':''}"><span class="n">${ln}</span><span class="x">${toks.map(([c,v])=>`<span class="t${c}">${esc(v)}</span>`).join('')}</span></div>`}
-    h+=`<div class="peekh"><span>源码</span><code>${esc(String(C.cd.file).split('/').slice(-2).join('/'))}:${lo}</code></div><div class="peek">${src}</div><button class="btn zin" id="zin">放大到这段代码 →</button>`}
-  else h+=`<div class="kick">${esc(meta.kicker||'全局')}</div><div class="ih">${esc(meta.title||'')}</div>${s?'<p class="ty">这一步发生在画面之外，没有对应的代码卡。</p>':''}${(s?[]:ov).map(x=>`<p>${esc(x)}</p>`).join('')}`;
-  h+=`<h4>可以放大的部件</h4><ul class="fl">${MODS.filter(m=>!m.ext).map(m=>`<li><button data-m="${esc(m.id)}"><b>${esc(m.title)}</b><span class="ty">${esc(m.kind||'')}</span></button></li>`).join('')}</ul>
-   <h4>怎么看</h4><ul class="pits"><li>底部 ▶ 播放动画；每走一步，这里显示这一步对应的伪代码和源码。</li><li>滚轮或双指放大画面里的某个部件，进到它的内部结构，再到函数卡；函数卡里的每一段原地展开成代码。缩小或 Esc 退回来。</li></ul>`;
-  box.innerHTML=h;box.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>goto({type:'mod',id:b.dataset.m}));const z=box.querySelector('#zin');if(z)z.onclick=()=>goto({type:'card',ids:[C.id],mod:C.mod,card:C.id,line:a.line})}
-function buildInfo(){const box=$('infoBody');const p=cur;if(p.type==='sys'&&D.scene)return sceneInfo(box);
-  if(p.type==='sys'){const used=new Set((D.channels||[]).map(c=>KC[c.kind]?c.kind:'flow'));const ov=meta.overview?(Array.isArray(meta.overview)?meta.overview:[meta.overview]):[];
-    box.innerHTML=`<div class="kick">${esc(meta.kicker||'全局')}</div><div class="ih">${esc(meta.title||'')}</div>${ov.map(x=>`<p>${esc(x)}</p>`).join('')}
-    <h4>模块</h4><ul class="fl">${MODS.filter(m=>!m.ext).map(m=>`<li><button data-m="${esc(m.id)}"><b>${esc(m.title)}</b><span class="ty">${esc(m.kind||'')}</span></button></li>`).join('')}</ul>
-    ${used.size?`<h4>连线</h4><div class="legend">${LEG.filter(l=>used.has(l[0])).map(([k,n])=>`<svg viewBox="0 0 28 10"><path d="M1 5H27" stroke="${KC[k]}" stroke-width="2" ${k==='return'?'stroke-dasharray="5 4"':k==='async'?'stroke-dasharray="2 4"':''}/></svg><span>${n}</span>`).join('')}</div>`:''}
-    <h4>怎么看</h4><ul class="pits"><li>滚轮或双指放大：指着的那个模块会长大、铺满屏幕，变成它的内部结构；缩小就退回来。</li><li>也可以直接点：模块 → 结构图里的部件 → 函数卡；函数卡里每一段点开就是它的伪代码和源码。</li><li>左侧三个层级可以直接切，Esc 退一层。系统图比屏幕宽时可以左右拖。</li>${STEPS.length?'<li>底部的故事线会带着一个例子走完全程。</li>':''}</ul>`;
-    box.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>goto({type:'mod',id:b.dataset.m}));return}
-  const M=MOD[p.type==='mod'?p.id:p.mod];const I=M.info||{};const cards=(MODCARDS[M.id]||[]).map(i=>CARDS[i]);const on=new Set(p.ids||[]);
-  box.innerHTML=`<div class="kick">${esc(I.kicker||M.kicker||M.kind||'')}</div><div class="ih">${esc(M.title)}</div><p>${esc(I.role||M.oneliner||'')}</p>${I.not?`<p class="mnot"><b>它不是：</b>${esc(I.not)}</p>`:''}
-   ${cards.length?`<h4>函数卡</h4><ul class="fl">${cards.map(c=>`<li><button data-c="${esc(c.id)}" class="${on.has(c.id)?'on':''}"><code>${esc(c.cd.title)}</code><span class="ty">${esc(String(c.cd.file).split('/').pop())}:${((c.cd.code||[]).find(l=>l[0])||[''])[0]}</span></button></li>`).join('')}</ul>`:''}
+const overview=()=>{const ov=meta.overview?(Array.isArray(meta.overview)?meta.overview:[meta.overview]):[];return `<div class="kick">${esc(meta.kicker||'全局')}</div><div class="ih">${esc(meta.title||'')}</div>${ov.map(x=>`<p>${esc(x)}</p>`).join('')}`};
+const modList=()=>`<ul class="fl">${MODS.filter(m=>!m.ext).map(m=>`<li><button data-m="${esc(m.id)}"><b>${esc(m.title)}</b><span class="ty">${m.scene?m.scene.steps.length+' 步':esc(m.kind||'')}</span></button></li>`).join('')}</ul>`;
+// the code of a step: a few lines of its pseudo-code, the lines it points at, and the way in
+const soft=s=>esc(s).replace(/::|[.(,]/g,'$&<wbr>');   // a word longer than the panel is wide breaks after one of these, not in the middle of a name
+function stepCode(C,a){const lang=EXT(C.cd.file);const lo=a.line,hi=a.line2||a.line;
+  let h=`<div class="kick">第 ${si+1} / ${STEPS.length} 步 · 这一步的代码</div><div class="ih" style="font-family:var(--mono);font-size:15px">${esc(C.cd.title)}</div>`;
+  const st=(C.cd.steps||[]).map((q,i)=>({...q,i}));if(st.length){let k=-1;st.forEach((q,i)=>{if(q.lines[0]<=lo)k=i});k=Math.max(0,k);const from=Math.max(0,k-3),to=Math.min(st.length,k+4);
+    h+=`<div class="peekh"><span>伪代码</span><span>${from>0?'… ':''}${from+1}–${to} / ${st.length}</span></div><div class="peek ps" style="position:static;max-height:none;border-right:0;font-size:12px">`+st.slice(from,to).map(q=>`<div class="pr${q.i===k?' act':''}" style="--d:${q.depth||0}"><span class="pk">${q.i+1}</span><span class="pt">${hlPs(q.title)}</span></div>`).join('')+'</div>'}
+  const st2={};let src='';for(const [ln,t] of C.cd.code||[]){if(!ln)continue;const toks=hiLine(t,lang,st2);if(ln<lo-2||ln>hi+3)continue;src+=`<div class="cl${ln>=lo&&ln<=hi?' cur':''}"><span class="n">${ln}</span><span class="x">${toks.map(([c,v])=>`<span class="t${c}">${soft(v)}</span>`).join('')}</span></div>`}
+  return h+`<div class="peekh"><span>源码</span><code>${esc(String(C.cd.file).split('/').slice(-2).join('/'))}:${lo}</code></div><div class="peek">${src}</div><button class="btn zin" id="zin">放大到这段代码 →</button>`}
+function modHead(M){const I=M.info||{};return `<div class="kick">${esc(I.kicker||M.kicker||M.kind||'')}</div><div class="ih">${esc(M.title)}</div><p>${esc(I.role||M.oneliner||'')}</p>${I.not?`<p class="mnot"><b>它不是：</b>${esc(I.not)}</p>`:''}`}
+function modRest(M,on){const I=M.info||{},cards=(MODCARDS[M.id]||[]).map(i=>CARDS[i]);return `${cards.length?`<h4>函数卡</h4><ul class="fl">${cards.map(c=>`<li><button data-c="${esc(c.id)}" class="${on.has(c.id)?'on':''}"><code>${esc(c.cd.title)}</code><span class="ty">${esc(String(c.cd.file).split('/').pop())}:${((c.cd.code||[]).find(l=>l[0])||[''])[0]}</span></button></li>`).join('')}</ul>`:''}
    ${(I.fields||[]).length?`<h4>关键状态</h4><table class="kv"><tbody>${I.fields.map(f=>`<tr><td><code>${esc(f[0])}</code><div class="ty">${esc(f[1]||'')}</div></td><td>${esc(f[2]||'')}</td></tr>`).join('')}</tbody></table>`:''}
    ${(I.methods||[]).length?`<h4>关键方法</h4><table class="kv"><tbody>${I.methods.map(m=>`<tr><td><code>${esc(m[0])}</code><div class="ty">${esc(m[1]||'')}</div></td><td>${esc(m[2]||'')}</td></tr>`).join('')}</tbody></table>`:''}
    ${(I.config||[]).length?`<h4>相关配置</h4><table class="kv"><tbody>${I.config.map(c=>`<tr><td><code>${esc(c[0])}</code></td><td>${c[1]!=null&&c[1]!==''?`<span class="dflt">默认 ${esc(c[1])}</span> `:''}${esc(c[2]||'')}</td></tr>`).join('')}</tbody></table>`:''}
-   ${(I.pitfalls||[]).length?`<h4>读代码时要注意</h4><ul class="pits">${I.pitfalls.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:''}`;
-  box.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>{const C=CARDS[b.dataset.c];goto({type:'card',ids:[C.id],mod:C.mod})})}
+   ${(I.pitfalls||[]).length?`<h4>读代码时要注意</h4><ul class="pits">${I.pitfalls.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:''}`}
+function buildInfo(){const box=$('infoBody'),p=cur,M=p.type==='sys'?null:MOD[p.type==='mod'?p.id:p.mod];let h,code=null;
+  if(p.scene){const s=STEPS[si],a=s&&s.at,C=a&&CARDS[a.card];if(C){code=[C,a];h=stepCode(C,a)}else h=(s?`<div class="kick">第 ${si+1} / ${STEPS.length} 步</div><p class="ty">这一步没有对应的代码。</p>`:'')+(M?modHead(M):overview());
+    h+=(M?modRest(M,new Set()):`<h4>可以放大的部件</h4>${modList()}`)+`<h4>怎么看</h4><ul class="pits"><li>底部 ▶ 播放动画；每走一步，这里显示这一步对应的代码。</li><li>圆圈里的数字：讲到各个部件的先后。</li><li>${M?'有颜色的部件可以点：进到它的函数卡，卡里每一段原地展开成代码。':'有颜色的部件可以点，或用滚轮、双指放大：进到它的内部，再到函数卡。'}缩小或 Esc 退回来。</li></ul>`}
+  else if(!M){const used=new Set((D.channels||[]).map(c=>KC[c.kind]?c.kind:'flow'));
+    h=`${overview()}<h4>模块</h4>${modList()}
+    ${used.size?`<h4>连线</h4><div class="legend">${LEG.filter(l=>used.has(l[0])).map(([k,n])=>`<svg viewBox="0 0 28 10"><path d="M1 5H27" stroke="${KC[k]}" stroke-width="2" ${k==='return'?'stroke-dasharray="5 4"':k==='async'?'stroke-dasharray="2 4"':''}/></svg><span>${n}</span>`).join('')}</div>`:''}
+    <h4>怎么看</h4><ul class="pits"><li>滚轮或双指放大：指着的那个模块会长大、铺满屏幕，变成它的内部结构；缩小就退回来。</li><li>也可以直接点：模块 → 结构图里的部件 → 函数卡；函数卡里每一段点开就是它的伪代码和源码。</li><li>左侧三个层级可以直接切，Esc 退一层。系统图比屏幕宽时可以左右拖。</li>${STEPS.length?'<li>底部的故事线会带着一个例子走完全程。</li>':''}</ul>`}
+  else h=modHead(M)+modRest(M,new Set(p.ids||[]));
+  box.innerHTML=h;box.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>goto({type:'mod',id:b.dataset.m}));
+  box.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>{const C=CARDS[b.dataset.c];goto({type:'card',ids:[C.id],mod:C.mod})});
+  const z=box.querySelector('#zin');if(z){const [C,a]=code;z.onclick=()=>goto({type:'card',ids:[C.id],mod:C.mod,card:C.id,line:a.line})}}
 $('infoT').onclick=()=>{const i=$('info');i.hidden=!i.hidden;$('infoT').setAttribute('aria-pressed',String(!i.hidden));relayout()};
 $('theme').onclick=()=>{const r=document.documentElement;const dark=getComputedStyle(r).colorScheme.includes('dark');r.dataset.theme=dark?'light':'dark'};
-let partV=true;$('anim').onclick=()=>{partV=!partV;$('anim').setAttribute('aria-pressed',String(partV))};
+let partV=true;$('anim').hidden=!!D.scene;$('anim').onclick=()=>{partV=!partV;$('anim').setAttribute('aria-pressed',String(partV))};
 
 /* ====================== story ====================== */
-const STORIES=(D.stories||(D.story?[D.story]:[])).filter(s=>s&&(s.steps||[]).length);if(D.scene){STORIES.length=0;STORIES.push({title:D.scene.title,steps:D.scene.steps})}
-let STORY=null,STEPS=[],si=0,storyOn=false,playing=false,timer=null;
-function stepPage(s){const a=s.at||{};if(a.card&&CARDS[a.card]){const C=CARDS[a.card];const host=(MODCARDS[C.mod]||[]);return {type:'card',ids:[C.id],mod:C.mod,card:C.id,line:a.line}}
+// What the bar at the bottom plays. Either a story that leads from page to page (D.stories), or the scene of the page one is on: SHOW is
+// that page. On a function card it stays with the scene one came from. The scenes in order are a course: the system's, then each module's.
+const COURSE=[{type:'sys'},...MODS.filter(M=>!M.ext).map(M=>({type:'mod',id:M.id}))].filter(sceneOf),STORIES=COURSE.length?[]:(D.stories||(D.story?[D.story]:[])).filter(s=>s&&(s.steps||[]).length);
+let STORY=null,STEPS=[],si=-1,SHOW=null,playing=false,timer=null;   // si: the step on show, -1 before the first
+const nextPage=()=>SHOW?COURSE[COURSE.findIndex(p=>same(p,SHOW))+1]:null;
+function stepPage(s){const a=s.at||{};if(a.card&&CARDS[a.card]){const C=CARDS[a.card];return {type:'card',ids:[C.id],mod:C.mod,card:C.id,line:a.line}}
   if(a.item){const [m]=String(a.item).split('/');if(MOD[m]&&!MOD[m].ext)return {type:'mod',id:m}}return {type:'sys'}}
-function markStory(){if(!storyOn||!cur.mark)return;const s=STEPS[si];const a=s.at||{};
+function markStory(){if(!cur.mark)return;if(si<0)return cur.mark();const s=STEPS[si];const a=s.at||{};
   if(cur.type==='sys'){const m=a.module||(a.item&&String(a.item).split('/')[0])||(a.card&&CARDS[a.card]&&CARDS[a.card].mod);cur.mark(m,s.value)}
   else if(cur.type==='mod'){if(a.item)cur.mark(String(a.item).split('/')[1],s.value)}
   else if(a.card)cur.mark(a.card,s.value,a.line,a.line2)}
-function showStep(){const s=STEPS[si];$('smeta').textContent=`${STORY.title?STORY.title+' · ':''}${si+1} / ${STEPS.length}`;$('stxt').textContent=s.text||'';$('sval').textContent=s.value||'';
-  const a=s.at||{};$('sref').textContent=a.card&&CARDS[a.card]?`${String(CARDS[a.card].cd.file).split('/').pop()}:${a.line}`:''}
-async function goSceneStep(n){if(busy||TR)return;storyOn=true;si=(n+STEPS.length)%STEPS.length;showStep();if(cur.type!=='sys')await goto({type:'sys'});if(!cur.scene)return;sceneSi=si;buildInfo();await cur.scene.go(si,true)}
-async function goStep(n){if(D.scene)return goSceneStep(n);if(!STEPS.length||busy||TR)return;storyOn=true;si=(n+STEPS.length)%STEPS.length;showStep();const t=stepPage(STEPS[si]);
+function showStep(){const s=STEPS[si],a=s&&s.at||{},nx=si===STEPS.length-1&&nextPage();
+  $('smeta').textContent=[STORY.title,s?`${si+1} / ${STEPS.length}`:`共 ${STEPS.length} 步`,s&&s.tick].filter(Boolean).join(' · ');$('stxt').textContent=(s?s.text:STORY.intro||STEPS[0].text)||'';$('stxt').scrollTop=0;$('sval').textContent=s&&s.value||'';
+  $('sref').textContent=a.card&&CARDS[a.card]?`${String(CARDS[a.card].cd.file).split('/').pop()}:${a.line}`:'';$('next').textContent=nx?`下一段：${MOD[nx.id].title} →`:'▶|'}
+// arriving on a page with a scene: the bar plays that one from now on, from where it was left
+function play(p){if(!sceneOf(p)||SHOW&&same(SHOW,p))return;if(!turning)stopPlay();SHOW={type:p.type,id:p.id};STORY=sceneOf(p);STEPS=STORY.steps;si=LEFT[keyOf(p)]??-1;showStep()}
+let turning=false;   // to the next scene of the course, which then begins, or back to the one before, at its end
+async function turn(d){const p=SHOW&&COURSE[COURSE.findIndex(q=>same(q,SHOW))+d];if(!p)return false;LEFT[keyOf(p)]=d>0?-1:sceneOf(p).steps.length-1;turning=true;await goto(p);turning=false;return true}
+async function goStep(n){if(!STEPS.length||busy||TR)return;
+  if(n>=STEPS.length){if(await turn(1))return;n=0}if(n<-1){await turn(-1);return}
+  if(SHOW){si=n;showStep();if(!same(cur,SHOW))await goto(SHOW);LEFT[keyOf(SHOW)]=si;buildInfo();await cur.scene.go(si,true);return}
+  si=n;showStep();const t=n<0?{type:'sys'}:stepPage(STEPS[si]);
   if(same(cur,t)){markStory()}else{ // walk up/down one level at a time so the camera move stays readable
     const chainT=[];for(let p=t;p;p=parentOf(p))chainT.unshift(p);let guard=0;while(!same(cur,t)&&guard++<8){const idx=chainT.findIndex(p=>same(p,cur));if(idx>=0)await enter(chainT[idx+1]);else if(parentOf(cur))await leave();else break}markStory()}}
-function sched(){clearTimeout(timer);if(!playing)return;timer=setTimeout(async()=>{if(si+1>=STEPS.length){stopPlay();return}await goStep(si+1);sched()},Math.max(2400,(STEPS[si].text||'').length*62))}
+function sched(){clearTimeout(timer);if(!playing)return;timer=setTimeout(async()=>{if(si+1>=STEPS.length){stopPlay();return}await goStep(si+1);sched()},Math.max(2400,$('stxt').textContent.length*62))}
 const stopPlay=()=>{playing=false;$('play').textContent='▶ 播放';clearTimeout(timer)};
-$('play').onclick=()=>{if(playing)return stopPlay();playing=true;$('play').textContent='❚❚ 暂停';goStep(storyOn?si+1:0).then(sched)};
-$('next').onclick=()=>{stopPlay();goStep(storyOn?si+1:0)};$('prev').onclick=()=>{stopPlay();goStep(si-1)};
+$('play').onclick=()=>{if(playing)return stopPlay();playing=true;$('play').textContent='❚❚ 暂停';goStep(si+1).then(sched)};
+$('next').onclick=()=>{stopPlay();goStep(si+1)};$('prev').onclick=()=>{stopPlay();goStep(si-1)};
 $('smin').onclick=()=>{const s=$('story');s.classList.toggle('min');$('smin').textContent=s.classList.contains('min')?'▴':'▾';relayout()};
-function setStory(i){stopPlay();STORY=STORIES[i];STEPS=STORY.steps;si=0;storyOn=false;showStep();$('stxt').textContent=STEPS[0].text||'';const st=$('stories');if(st)st.querySelectorAll('button').forEach((b,j)=>b.setAttribute('aria-pressed',String(j===i)))}
+function setStory(i){stopPlay();STORY=STORIES[i];STEPS=STORY.steps;si=-1;showStep();const st=$('stories');if(st)st.querySelectorAll('button').forEach((b,j)=>b.setAttribute('aria-pressed',String(j===i)))}
 if(STORIES.length>1)STORIES.forEach((s,i)=>{const b=document.createElement('button');b.textContent=s.title||('故事 '+(i+1));b.onclick=()=>setStory(i);$('stories').appendChild(b)});else $('stories').remove();
 
 /* ====================== boot ====================== */
-let tickOn=true,lastT=0;
+let lastT=0;
 function tick(now){const dt=Math.min(.05,(now-lastT)/1000);lastT=now;const S=(TR&&TR.outer.type==='sys')?TR.outer:(cur&&cur.type==='sys'?cur:null);
   if(S&&partV&&!RM)for(const d of S.dots){d.ph=(d.ph+dt*55/d.c.L)%1;const p=d.c.p.getPointAtLength(d.ph*d.c.L);d.el.setAttribute('cx',p.x);d.el.setAttribute('cy',p.y);d.el.style.opacity=Math.min(1,Math.sin(d.ph*Math.PI)*3).toFixed(2)}
   else if(S)for(const d of S.dots)d.el.style.opacity='0';requestAnimationFrame(tick)}
@@ -3554,7 +3582,7 @@ let rz=null;addEventListener('resize',()=>{sysPan=null;clearTimeout(rz);rz=setTi
 function hideHint(){$('hint').classList.add('hide')}
 if(innerWidth<900){$('info').hidden=true;$('infoT').setAttribute('aria-pressed','false')}
 document.body.classList.toggle('withInfo',PANEL()>0);
-if(STORIES.length)setStory(0);else $('story').hidden=true;
+if(STORIES.length)setStory(0);else if(COURSE.length)play({type:'sys'});else $('story').hidden=true;   // filled in first: the page takes the room the bar leaves
 cur=build({type:'sys'});after();
 try{if(!localStorage.getItem('cc-zoom3-hint')){$('hint').classList.remove('hide');setTimeout(hideHint,4500);localStorage.setItem('cc-zoom3-hint','1')}}catch(e){}
 requestAnimationFrame(tick);

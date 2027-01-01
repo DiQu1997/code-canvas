@@ -1,0 +1,758 @@
+{
+ "meta": {
+  "mode": "zoom",
+  "title": "小饭馆",
+  "short": "小饭馆",
+  "subtitle": "测试用",
+  "overview": [
+   "一张单子从进门到出菜。"
+  ],
+  "judgment": {
+   "scope": "测试"
+  }
+ },
+ "modules": [
+  {
+   "id": "desk",
+   "title": "收单",
+   "kind": "queue",
+   "pos": [
+    0,
+    0
+   ],
+   "span": [
+    1,
+    1
+   ],
+   "oneliner": "三格的队列",
+   "scene": {
+    "title": "单子怎么排",
+    "intro": "开场：队列只有三格。",
+    "items": {
+     "a": {
+      "label": "甲",
+      "color": "c2"
+     },
+     "b": {
+      "label": "乙",
+      "color": "c3"
+     },
+     "w1": {
+      "label": "一块很宽的牌子",
+      "color": "c4"
+     },
+     "w2": {
+      "label": "短",
+      "color": "c5"
+     },
+     "w3": {
+      "label": "又一块很宽的牌子",
+      "color": "c4"
+     },
+     "w4": {
+      "label": "窄",
+      "color": "c5"
+     }
+    },
+    "entities": [
+     {
+      "id": "q",
+      "type": "queue",
+      "x": 80,
+      "y": 120,
+      "w": 260,
+      "h": 50,
+      "title": "队列",
+      "cap": 3,
+      "card": [
+       "put",
+       "take"
+      ]
+     },
+     {
+      "id": "n",
+      "type": "counter",
+      "x": 460,
+      "y": 90,
+      "w": 190,
+      "h": 104,
+      "title": "计数"
+     },
+     {
+      "id": "m",
+      "type": "map",
+      "x": 80,
+      "y": 260,
+      "w": 420,
+      "h": 120,
+      "title": "一行几块",
+      "rows": [
+       {
+        "id": "r",
+        "label": "行"
+       }
+      ]
+     },
+     {
+      "id": "wide",
+      "type": "queue",
+      "x": 560,
+      "y": 330,
+      "w": 330,
+      "h": 50,
+      "title": "宽窄不一"
+     }
+    ],
+    "steps": [
+     {
+      "text": "甲先来。",
+      "focus": [
+       "q"
+      ],
+      "beats": [
+       [
+        {
+         "op": "spawn",
+         "item": "a",
+         "at": [
+          "q"
+         ]
+        }
+       ],
+       [
+        {
+         "op": "count",
+         "ent": "n",
+         "by": 1
+        }
+       ]
+      ],
+      "at": {
+       "card": "put",
+       "line": 1,
+       "line2": 2
+      },
+      "tick": "进"
+     },
+     {
+      "text": "乙后来。",
+      "focus": [
+       "q",
+       "n"
+      ],
+      "beats": [
+       [
+        {
+         "op": "spawn",
+         "item": "b",
+         "at": [
+          "q"
+         ]
+        }
+       ],
+       [
+        {
+         "op": "count",
+         "ent": "n",
+         "by": 1
+        }
+       ],
+       [
+        {
+         "op": "spawn",
+         "item": "w1",
+         "at": [
+          "m",
+          "r"
+         ]
+        },
+        {
+         "op": "spawn",
+         "item": "w2",
+         "at": [
+          "m",
+          "r"
+         ]
+        },
+        {
+         "op": "spawn",
+         "item": "w3",
+         "at": [
+          "wide"
+         ]
+        },
+        {
+         "op": "spawn",
+         "item": "w4",
+         "at": [
+          "wide"
+         ]
+        }
+       ]
+      ],
+      "at": {
+       "card": "put",
+       "line": 2
+      },
+      "tick": "进"
+     },
+     {
+      "text": "甲先走。",
+      "focus": [
+       "q"
+      ],
+      "beats": [
+       [
+        {
+         "op": "gone",
+         "item": "w1"
+        },
+        {
+         "op": "gone",
+         "item": "w2"
+        }
+       ],
+       [
+        {
+         "op": "gone",
+         "item": "a"
+        }
+       ],
+       [
+        {
+         "op": "count",
+         "ent": "n",
+         "by": -1
+        }
+       ]
+      ],
+      "at": {
+       "card": "take",
+       "line": 1
+      },
+      "tick": "出",
+      "value": "先进先出"
+     }
+    ]
+   },
+   "info": {
+    "kicker": "desk",
+    "role": "把单子按先后排好。",
+    "not": "不做菜",
+    "fields": [
+     [
+      "slots",
+      "list",
+      "三格"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "kitchen",
+   "title": "厨房",
+   "kind": "thread",
+   "pos": [
+    1,
+    0
+   ],
+   "span": [
+    1,
+    1
+   ],
+   "oneliner": "三站",
+   "scene": {
+    "title": "厨房里的三站",
+    "intro": "开场：切、炒、装。",
+    "items": {
+     "d": {
+      "label": "菜",
+      "color": "c1"
+     }
+    },
+    "entities": [
+     {
+      "id": "p",
+      "type": "pipeline",
+      "x": 80,
+      "y": 100,
+      "w": 480,
+      "h": 130,
+      "title": "三站",
+      "stages": [
+       {
+        "id": "a",
+        "label": "切"
+       },
+       {
+        "id": "b",
+        "label": "炒"
+       },
+       {
+        "id": "c",
+        "label": "装"
+       }
+      ],
+      "card": "cut"
+     },
+     {
+      "id": "fire",
+      "type": "lock",
+      "x": 680,
+      "y": 110,
+      "w": 180,
+      "h": 100,
+      "title": "灶",
+      "card": "fry"
+     },
+     {
+      "id": "in",
+      "type": "external",
+      "x": 80,
+      "y": 330,
+      "w": 150,
+      "h": 120,
+      "title": "递进来的单子"
+     },
+     {
+      "id": "boss",
+      "type": "thread",
+      "x": 330,
+      "y": 330,
+      "w": 200,
+      "h": 120,
+      "title": "掌柜",
+      "state": "idle",
+      "on": "看着"
+     }
+    ],
+    "steps": [
+     {
+      "text": "进第一站。",
+      "focus": [
+       "p"
+      ],
+      "beats": [
+       [
+        {
+         "op": "advance",
+         "ent": "p",
+         "item": "d",
+         "expect": "a"
+        }
+       ]
+      ],
+      "at": {
+       "card": "cut",
+       "line": 1
+      }
+     },
+     {
+      "text": "上灶。",
+      "focus": [
+       "p"
+      ],
+      "beats": [
+       [
+        {
+         "op": "advance",
+         "ent": "p",
+         "item": "d",
+         "expect": "b"
+        }
+       ],
+       [
+        {
+         "op": "set",
+         "item": "d",
+         "set": {
+          "label": "刚炒好的一盘菜"
+         }
+        }
+       ]
+      ],
+      "at": {
+       "card": "fry",
+       "line": 1
+      }
+     }
+    ],
+    "setup": [
+     {
+      "op": "spawn",
+      "item": "d",
+      "at": [
+       "in"
+      ]
+     }
+    ],
+    "wires": [
+     {
+      "id": "up",
+      "a": [
+       "in",
+       "t"
+      ],
+      "b": [
+       "p",
+       "b",
+       0.16
+      ],
+      "kind": "data",
+      "label": "递进去"
+     }
+    ]
+   },
+   "info": {
+    "role": "把单子做成菜。"
+   }
+  },
+  {
+   "id": "shelf",
+   "title": "货架",
+   "kind": "store",
+   "pos": [
+    2,
+    0
+   ],
+   "span": [
+    1,
+    1
+   ],
+   "oneliner": "放菜的地方",
+   "anatomy": {
+    "primitive": "grid",
+    "items": [
+     {
+      "id": "s",
+      "label": "一层",
+      "card": "shelf"
+     }
+    ]
+   }
+  }
+ ],
+ "channels": [],
+ "cards": [
+  {
+   "id": "put",
+   "title": "put()",
+   "file": "course.py",
+   "lines": [
+    1,
+    3
+   ],
+   "blocks": [
+    [
+     1,
+     3,
+     "put() 的全部"
+    ]
+   ],
+   "code": [
+    [
+     1,
+     "def put(o):"
+    ],
+    [
+     2,
+     "    q.append(o)"
+    ],
+    [
+     3,
+     "    n += 1"
+    ]
+   ]
+  },
+  {
+   "id": "take",
+   "title": "take()",
+   "file": "course.py",
+   "lines": [
+    1,
+    2
+   ],
+   "blocks": [
+    [
+     1,
+     2,
+     "take() 的全部"
+    ]
+   ],
+   "code": [
+    [
+     1,
+     "def take():"
+    ],
+    [
+     2,
+     "    return q.pop(0)"
+    ]
+   ]
+  },
+  {
+   "id": "cut",
+   "title": "cut()",
+   "file": "course.py",
+   "lines": [
+    1,
+    2
+   ],
+   "blocks": [
+    [
+     1,
+     2,
+     "cut() 的全部"
+    ]
+   ],
+   "code": [
+    [
+     1,
+     "def cut(d):"
+    ],
+    [
+     2,
+     "    return slices(d)"
+    ]
+   ]
+  },
+  {
+   "id": "fry",
+   "title": "fry()",
+   "file": "course.py",
+   "lines": [
+    1,
+    2
+   ],
+   "blocks": [
+    [
+     1,
+     2,
+     "fry() 的全部"
+    ]
+   ],
+   "code": [
+    [
+     1,
+     "def fry(d):"
+    ],
+    [
+     2,
+     "    with fire: return hot(d)"
+    ]
+   ]
+  },
+  {
+   "id": "shelf",
+   "title": "shelf()",
+   "file": "course.py",
+   "lines": [
+    1,
+    2
+   ],
+   "blocks": [
+    [
+     1,
+     2,
+     "shelf() 的全部"
+    ]
+   ],
+   "code": [
+    [
+     1,
+     "def shelf(d):"
+    ],
+    [
+     2,
+     "    row.append(d)"
+    ]
+   ]
+  }
+ ],
+ "scene": {
+  "title": "一单的一生",
+  "subtitle": "",
+  "intro": "开场：店员收单，厨房做菜。主角是这一单。",
+  "items": {
+   "o": {
+    "label": "单",
+    "color": "c1"
+   }
+  },
+  "entities": [
+   {
+    "id": "guest",
+    "type": "external",
+    "x": 60,
+    "y": 100,
+    "w": 150,
+    "h": 120,
+    "title": "客人"
+   },
+   {
+    "id": "desk",
+    "type": "queue",
+    "x": 330,
+    "y": 140,
+    "w": 220,
+    "h": 50,
+    "title": "单子",
+    "module": "desk",
+    "cap": 3
+   },
+   {
+    "id": "cook",
+    "type": "thread",
+    "x": 680,
+    "y": 100,
+    "w": 200,
+    "h": 135,
+    "title": "厨师",
+    "state": "idle",
+    "on": "等活",
+    "module": "kitchen"
+   },
+   {
+    "id": "shelf",
+    "type": "map",
+    "x": 1000,
+    "y": 90,
+    "w": 235,
+    "h": 150,
+    "title": "货架",
+    "module": "shelf",
+    "rows": [
+     {
+      "id": "r1",
+      "label": "菜"
+     }
+    ]
+   }
+  ],
+  "wires": [
+   {
+    "id": "w1",
+    "a": [
+     "guest",
+     "r"
+    ],
+    "b": [
+     "desk",
+     "l"
+    ],
+    "kind": "queue",
+    "label": "下单"
+   },
+   {
+    "id": "w2",
+    "a": [
+     "desk",
+     "r"
+    ],
+    "b": [
+     "cook",
+     "l"
+    ],
+    "kind": "queue",
+    "label": "取"
+   }
+  ],
+  "steps": [
+   {
+    "text": "客人来了。",
+    "focus": [
+     "guest"
+    ],
+    "beats": [
+     [
+      {
+       "op": "spawn",
+       "item": "o",
+       "at": [
+        "guest"
+       ]
+      }
+     ]
+    ],
+    "tick": "进店"
+   },
+   {
+    "text": "单子排进队列。",
+    "focus": [
+     "guest",
+     "desk"
+    ],
+    "beats": [
+     [
+      {
+       "op": "move",
+       "item": "o",
+       "to": [
+        "desk"
+       ],
+       "via": "w1"
+      }
+     ]
+    ],
+    "tick": "下单",
+    "at": {
+     "card": "put",
+     "line": 2
+    },
+    "value": "1 张"
+   },
+   {
+    "text": "厨师取走。",
+    "focus": [
+     "desk",
+     "cook"
+    ],
+    "beats": [
+     [
+      {
+       "op": "move",
+       "item": "o",
+       "to": [
+        "cook"
+       ],
+       "via": "w2"
+      }
+     ],
+     [
+      {
+       "op": "state",
+       "ent": "cook",
+       "s": "run"
+      }
+     ]
+    ],
+    "tick": "做菜",
+    "at": {
+     "card": "cut",
+     "line": 1
+    }
+   },
+   {
+    "text": "做完了。",
+    "focus": [
+     "cook"
+    ],
+    "beats": [
+     [
+      {
+       "op": "gone",
+       "item": "o"
+      },
+      {
+       "op": "state",
+       "ent": "cook",
+       "s": "idle",
+       "on": "等活"
+      }
+     ]
+    ],
+    "tick": "做菜"
+   }
+  ]
+ }
+}

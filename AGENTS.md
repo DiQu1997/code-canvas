@@ -64,6 +64,8 @@ python3 tests/toolbox_share_test.py                     # 101 PASS（Item 的三
 node tests/toolbox_share.mjs                            # 39 PASS（拷贝 / 广播 / 借用在页面上：副本在哪、带不带记号；借用线连着谁、计数是几、独占的样子；每个订阅者手里是哪一份；往回跳；手机）
 python3 tests/toolbox_rpc_test.py                       # 110 PASS（rpc 和 compare 的校验契约：请求丢了调用方还在等、重复到达没有去重就执行两次、有去重认出来不再执行、应答按请求号对、没人等的应答算迟到、超时之后才能重试；五种实体各自“一处不同”的含义、形状不同、只在一边、比完一边变了就作废）
 node tests/toolbox_rpc.mjs                              # 44 PASS（跨机器的调用和并排比在页面上：连线两头小牌上的字、执行次数和警示色、迟到的记号；比较的描边落在哪、结论牌、作废后清掉；往回跳；手机）
+python3 tests/course_test.py                            # 17 PASS（分层教程的校验契约：模块自带场景时场景和结构图二选一、要有最上层、函数卡挂在场景实体上恰好一次、报错写清是哪个模块；场景文件拼进页面）
+node tests/course.mjs                                   # 83 PASS（分层教程在页面上：进哪一页底部就放哪一段、各停在各的步、走完接下一段、函数卡回来不丢；点进去和直接出现画得一样（比像素）；箭头停在框边、没点亮的部件上的牌子变淡、手机竖屏五行文字）
 node tests/toolbox_parity.mjs                           # 49 PASS（对拍，在 Node 里跑、不开浏览器：所有带规矩的工具，固定种子的随机操作串，状态核心的重放和校验器的重放逐步比状态，一处不同就失败）
 node tests/scene_core.mjs                               # 30 PASS（状态核心：模板里圈出来的 sceneCore 在没有 DOM 的 Node 里能跑；十个场景 Node 重放和页面重放深度相等；页面播放时画面上读到的状态和快照一致）
 node tests/scene_events.mjs                             # 72 PASS（状态核心的事件，只用 Node：34 个写死的小场景，产出的事件序列整条相等；71 种事件每种都被用到，并且和 scene-core.md 的表对得上）
@@ -87,6 +89,7 @@ mock/3d/tools/walk_cases.sh                             # 36 个场景逐行全�
 | compare.py | 计划 vs diff 同底图对照（--repo 文件覆盖核对防瞒报；exit 2=有偏离） |
 | serve.py | 单画布问答桥 / --hub 常驻服务（生成/问答/下载/删除；只绑 tailscale IP） |
 | scene_core.mjs | 动画场景的状态核心在 Node 里的入口：规矩只有一份，在 `template/zoom.html` 里用 `SCENE_CORE_BEGIN` / `SCENE_CORE_END` 圈出来的 `sceneCore`（不碰 DOM）；这个文件按标记取出来执行。`replay(scene)` 给每一步之后的状态，`trace(scene)` 另给每一步的事件（规矩替作者决定了、操作里没写的事）。对拍测试和 3D 构建用它，不开浏览器。说明和事件清单在 `scene-core.md` |
+| tutorials/ | 分层动画教程：一个仓库一个目录（`zoom.json` 放模块和函数卡、`scene.json` 最上层、`scenes/` 每个模块一段），`build_zoom.py` 构建成一个自包含页面，同一份场景另出 3D 页（`3d/`）。源码 clone 在各自的 `.src/`，不进 git。第一个是 `tutorials/layerfs/`：示例数字由 `model.py`（用 Python 重写的编码算法）算，`python3 -I model.py` 自检 |
 | hooks/ | 计划闭环闸门（**已验证、未挂载**——作者裁决：耗 token，等日用价值明确） |
 | eval/run.py | 零上下文考试（改 SKILL.md 必跑一张考卷对基线；不许为过题加提示） |
 

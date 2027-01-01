@@ -298,7 +298,7 @@ def comparing(typ):
             setup = [O("spawn", item=i, at=["ext"]) for i in ("a", "b", "c", "d", "f1")]
             some = lambda r: r.choice(["a", "b", "c", "d", "a", "b", "d1", "d2", "g1", "f1"])
             own = lambda r, e: r.choice([O("move", item=some(r), to=[e, r.choice("mnok")], **({"front": True} if r.random() < .3 else {}))] * 6 + [O("move", item=some(r), to=["ext"])] + [O("copy", item=some(r), to=[e, r.choice("mno")], **{"as": r.choice(["d1", "d2", "g1"])})] * 3
-                                        + [O("set", item=some(r), set=r.choice([{"tag": "t"}, {"tag": ""}, {"done": 1}, {"total": 2}])), O("gone", item=some(r)), O("spawn", item=r.choice("abcd"), at=[e, "m"]), O("resolve", item="f1", v="1"), O("send", "c1", item=some(r)), O("recv", "c1")])
+                                        + [O("set", item=some(r), set=r.choice([{"tag": "t"}, {"tag": ""}, {"done": 1}, {"total": 2}])), O("set", item=some(r), set={"label": r.choice("ac")}), O("set", item=some(r), set={"label": r.choice("ac")}), O("gone", item=some(r)), O("spawn", item=r.choice("abcd"), at=[e, "m"]), O("resolve", item="f1", v="1"), O("send", "c1", item=some(r)), O("recv", "c1")])
         P = "XYZ" if typ == "tensor" else "XY"
         def op(r):
             a, b = r.sample(P, 2)

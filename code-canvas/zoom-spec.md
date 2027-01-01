@@ -188,4 +188,4 @@ python3 reader_check.py zoom.data.json --zoom --ask "<读者的原话>" --out fi
 
 ## 动画场景作为最上层（scene.json，可选）
 
-`zoom.json` 旁边放一个 `scene.json`，画布的最上层就从静态系统图换成会动的场景：实体有状态，主角是一个从头走到尾的物体，每一步带着对应的代码，放大某个实体进到它的模块。格式、判断标准和检查见 **`scene-spec.md`**；例子在 `scenes/`。
+`zoom.json` 旁边放一个 `scene.json`，画布的最上层就从静态系统图换成会动的场景：实体有状态，主角是一个从头走到尾的物体，每一步带着对应的代码，放大某个实体进到它的模块。模块也可以有自己的场景（`modules[].scene`），代替它的 `anatomy`：做分层的教程用这个。格式、判断标准和检查见 **`scene-spec.md`**；例子在 `scenes/`。
