@@ -26,7 +26,7 @@ module.exports = {
         hash: () => (x.last ? `${x.last.key} → ${x.last.hash} % ${n} = ${x.last.hash % n}` : '还没有来'),
         round: () => (x.last ? `${x.last.key ?? '这次'} → ${name[x.last.branch]} · ` : '') + `下一个 ${name[next.id]}`,
       }[e.by]();
-      const when = (b, i) => ({ hash: `% ${n} = ${i}`, round: `第 ${i + 1} 个` }[e.by] || (b.default ? '都不是' : Array.isArray(b.when) ? b.when.join(' / ') : `${b.when.lo} ≤ 值 < ${b.when.hi}`));
+      const when = (b, i) => ({ hash: `% ${n} = ${i}`, round: `第 ${i + 1} 个` }[e.by] || (b.default ? '其余' : Array.isArray(b.when) ? b.when.join(' / ') : `${b.when.lo} ≤ 值 < ${b.when.hi}`));
       return { said: [said], on: x.last ? [x.last.branch] : [], branches: e.branches.map((b, i) => [b.label, `分到 ${x.counts[b.id]} 个`, when(b, i)]), next: e.by === 'round' ? [next.id] : [] };
     },
     // arcs：每条弧“从 到 触发条件 是不是刚走的”

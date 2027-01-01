@@ -157,11 +157,12 @@ export function headIn(V, y, kind) {
 }
 // 标题写在外面的（queue / stack / array / capacity）：下面垫一块桌垫，标题在后沿，小字在前沿
 export function headOut(V, room) {
-  const { K, e } = V, back = 1.15, front = e.sub ? 0.75 : 0.25, kind = e.kind ? text(K, e.kind, 0.3, { ink: C.muted, align: 'l' }) : null, x = -V.W / 2 - 0.05 + (kind ? kind.userData.w + 0.12 : 0);
-  const w = Math.max(V.W + 0.7, x + V.W / 2 + em(e.title) * 0.46 + room + 0.4);
+  const { K, e } = V, front = e.sub ? 0.75 : 0.25, kind = e.kind ? text(K, e.kind, 0.3, { ink: C.muted, align: 'l' }) : null, title = em(e.title) * 0.46 + room + 0.4;
+  const two = kind && kind.userData.w + 0.07 + title > V.W + 0.7, x = -V.W / 2 - 0.05 + (kind && !two ? kind.userData.w + 0.12 : 0); // two：一行放不下类别和标题，类别写到标题上面去，不伸到隔壁
+  const back = two ? 1.35 : 1.15, w = Math.max(V.W + 0.7, x + V.W / 2 + title);
   V.pad = { l: 0.35, r: w - V.W - 0.35, back, front };
   put(V, K.box(w, 0.06, V.D + back + front, '#fffdf8', 0.3), -V.W / 2 - 0.35 + w / 2, 0, (front - back) / 2);
-  if (kind) put(V, kind, -V.W / 2 - 0.05, 0.08, -V.D / 2 - 0.65);
+  if (kind) put(V, kind, -V.W / 2 - 0.05, 0.08, -V.D / 2 - (two ? 1.07 : 0.65));
   put(V, text(K, e.title, 0.4, { align: 'l' }), x, 0.08, -V.D / 2 - 0.65);
   if (e.sub) put(V, text(K, e.sub, 0.3, { ink: C.muted, align: 'l', bold: false }), -V.W / 2 - 0.05, 0.08, V.D / 2 + 0.4);
 }
@@ -188,13 +189,18 @@ export const VIEWS = {};
 export const ITEMS = {}, ORDER = {}, OVERLAYS = [], CAPS = {};
 
 // ───────────── thread / external ─────────────
+// 放 Item 的托盘，离前沿 px 像素；整个场景里从没放过东西的不画
+function tray(V, px, color) {
+  V.tray = lz(V, V.e.h - px);
+  if (V.holds) put(V, V.K.box(Math.min(V.W - 0.6, 2.6), 0.03, 0.95, color, 0.2, { edges: false }), 0, V.h, V.tray);
+}
 VIEWS.thread = {
   make(V) {
     const { K, e } = V;
-    V.h = 0.34; V.tray = lz(V, e.h - 43);
+    V.h = 0.34;
     slab(V, V.h, '#fff6e0', 0.35);
     headIn(V, V.h + 0.012, e.kind || 'thread');
-    put(V, K.box(Math.min(V.W - 0.6, 2.6), 0.03, 0.95, '#f3e3ba', 0.2, { edges: false }), 0, V.h, V.tray);
+    tray(V, 43, '#f3e3ba');
   },
   show(V, x, o) {
     const { K } = V, c = { run: C.c6, blocked: C.c5, idle: C.faint }[x.state];
@@ -219,10 +225,10 @@ VIEWS.thread = {
 VIEWS.external = {
   make(V) {
     const { K, e } = V;
-    V.h = 0.16; V.tray = lz(V, e.h - 29);
+    V.h = 0.16;
     slab(V, V.h, '#e8e6df', 0.35);
     headIn(V, V.h + 0.012, e.kind || 'external');
-    put(V, K.box(Math.min(V.W - 0.6, 2.6), 0.03, 0.95, '#d3d0c5', 0.2, { edges: false }), 0, V.h, V.tray);
+    tray(V, 29, '#d3d0c5');
   },
 };
 
@@ -405,7 +411,8 @@ VIEWS.array = {
 
 // 游标：一块带名字的小牌，尖头顶着它指的位置。to(at, 在上面吗) → [x, z]
 export function cursors(V, x, o, to, y, label = (m) => m.label) {
-  const { K, e } = V;
+  const { K, e } = V, edge = V.W / 2 + (V.pad ? Math.min(V.pad.l, V.pad.r) : 0) - 0.05;
+  const inside = (g) => { const p = g.children[1], r = edge - p.userData.half; p.position.x = Math.max(-r, Math.min(r, g.position.x)) - g.position.x; }; // 指到头上时牌子不伸出框外，尖头还在原处
   for (const m of e.cursors || []) {
     const up = m.side !== 'b', c = col(m.color), s = up ? -1 : 1, key = 'cur:' + m.id;
     const sign = (g, at) => { // 牌子上的字（日志的游标带着数）
@@ -416,6 +423,8 @@ export function cursors(V, x, o, to, y, label = (m) => m.label) {
       const plate = new K.THREE.Group();
       plate.add(b, K.at(t, 0, 0.212, 0));
       g.add(K.at(plate, 0, 0, s * 0.41));
+      plate.userData.half = Math.min(edge, (t.userData.w + 0.2) / 2);
+      inside(g);
       g.userData.shown = label(m, at);
     };
     const g = slide(V, key, to(x.cur[m.id], up), o, () => {
@@ -425,7 +434,7 @@ export function cursors(V, x, o, to, y, label = (m) => m.label) {
       obj.add(K.solid(tip, c, { edges: false }));
       obj.userData.up = up;
       return obj;
-    }, (obj, q) => obj.position.set(q[0], y, q[1]));
+    }, (obj, q) => { obj.position.set(q[0], y, q[1]); if (obj.children[1]) inside(obj); });
     if (g.userData.shown !== label(m, x.cur[m.id])) sign(g, x.cur[m.id]);
   }
 }
@@ -462,7 +471,7 @@ VIEWS.map = {
     V.h = 0.2;
     slab(V, V.h, '#fffdf8');
     headIn(V, V.h + 0.012, e.kind || 'map');
-    const top = e.sub ? 68 : 50, rh = (e.h - top - 8) / e.rows.length;
+    const top = e.sub ? 72 : 54, rh = (e.h - top - 6) / e.rows.length; // 第一行离标题远一点：Item 有厚度，斜着看会盖住标题的下沿
     V.rh = rh / U;
     V.rows = e.rows.map((r, i) => {
       const z = lz(V, top + (i + 0.5) * rh), t = text(K, r.label.trim(), 0.34, { max: V.W * 0.55 });
@@ -651,7 +660,7 @@ const PLACEHOLDER = {
 // ───────────── 对外 ─────────────
 // 造一个实体。world：{ x, z 原点在世界里的位置, who(id) → 颜色, name(id) → 名字, ops 整个场景的操作 }
 export function make(K, e, world) {
-  const T = K.THREE, V = { K, e, W: e.w / U, D: e.h / U, group: new T.Group(), dyn: new T.Group(), h: 0.2, pad: { l: 0, r: 0, back: 0, front: 0 }, who: world.who, name: world.name, isItem: world.isItem, walk: world.states.map((st) => st.ent[e.id]), ops: world.ops.filter((o) => o.ent === e.id) };
+  const T = K.THREE, V = { K, e, W: e.w / U, D: e.h / U, group: new T.Group(), dyn: new T.Group(), h: 0.2, pad: { l: 0, r: 0, back: 0, front: 0 }, who: world.who, name: world.name, isItem: world.isItem, walk: world.states.map((st) => st.ent[e.id]), ops: world.ops.filter((o) => o.ent === e.id), holds: world.states.some((st) => Object.keys(st.loc).some((k) => k.split('/')[0] === e.id && st.loc[k].length)) };
   V.kit = { ...BASE, ...(VIEWS[e.type] || PLACEHOLDER) };
   V.group.position.set((e.x + e.w / 2) / U - world.x, 0, (e.y + e.h / 2) / U - world.z);
   V.group.add(V.dyn);

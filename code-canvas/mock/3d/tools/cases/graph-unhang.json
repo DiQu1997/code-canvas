@@ -1,0 +1,15 @@
+{
+"title": "图：断了边的节点同一拍就摘掉",
+"subtitle": "断边会让后面的节点换层。第 1 步：换了层的节点同一拍全摘掉，没有东西可演；第 2 步：摘掉一个、留下一个，留下的那个要滑到新的一层",
+"intro": "",
+"entities": [
+  {"id": "D", "type": "graph", "title": "D", "x": 0, "y": 0, "w": 620, "h": 420, "nodes": [{"id": "a", "label": "a"}, {"id": "b", "label": "b"}, {"id": "c", "label": "c"}, {"id": "d", "label": "d"}, {"id": "e", "label": "e"}], "edges": [["a", "b"], ["b", "c"], ["a", "d"], ["d", "e"]]}
+],
+"wires": [],
+"items": {},
+"setup": [],
+"steps": [
+  {"tick": "1", "text": "步 1", "beats": [[{"op": "edge", "ent": "D", "from": "a", "to": "b", "off": true}, {"op": "edge", "ent": "D", "from": "b", "to": "c", "off": true}, {"op": "unnode", "ent": "D", "id": "b"}, {"op": "unnode", "ent": "D", "id": "c"}]]},
+  {"tick": "2", "text": "步 2", "beats": [[{"op": "edge", "ent": "D", "from": "a", "to": "d", "off": true}, {"op": "edge", "ent": "D", "from": "d", "to": "e", "off": true}, {"op": "unnode", "ent": "D", "id": "d"}]]}
+]
+}

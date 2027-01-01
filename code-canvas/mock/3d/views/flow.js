@@ -219,7 +219,7 @@ function lanes(V, m, o, turn, ev) {
 
 // ───────────── dispatch：靠后一张分派台，几条滑道往前扇开，各通到一个支路的平台 ─────────────
 const SCREEN = { match: ' · 对上哪条走哪条', hash: ' · 按哈希', round: ' · 轮流' };
-const condition = (e, i) => { const b = e.branches[i]; return e.by === 'hash' ? `% ${e.branches.length} = ${i}` : e.by === 'round' ? `第 ${i + 1} 个` : b.default ? '都不是' : Array.isArray(b.when) ? b.when.join(' / ') : `${b.when.lo} ≤ 值 < ${b.when.hi}`; };
+const condition = (e, i) => { const b = e.branches[i]; return e.by === 'hash' ? `% ${e.branches.length} = ${i}` : e.by === 'round' ? `第 ${i + 1} 个` : b.default ? '其余' : Array.isArray(b.when) ? b.when.join(' / ') : `${b.when.lo} ≤ 值 < ${b.when.hi}`; };
 VIEWS.dispatch = {
   make(V) {
     const { K, e, W, D } = V, n = e.branches.length, gap = 0.35, deep = 1.15;

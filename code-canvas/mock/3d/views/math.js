@@ -449,7 +449,7 @@ VIEWS.graph = {
     for (const n of x.nodes) {
       const b = L.B[n.id], key = 'node:' + n.id, m = x.marks[n.id], walked = n.id in been, hot = cyc.includes(n.id), i = x.order ? x.order.indexOf(n.id) + 1 : 0;
       keep.add(key);
-      const g = slide(V, key, [b.x, b.z], as(o, happened(V, o, 'relayered').find((q) => n.id in q.layers)), () => new T.Group(), (obj, q) => obj.position.set(q[0], V.h, q[1]));
+      const g = slide(V, key, [b.x, b.z], as(o, happened(V, o, 'relayered').filter((q) => n.id in q.layers)), () => new T.Group(), (obj, q) => obj.position.set(q[0], V.h, q[1]));
       const c = m ? col(m.color) : n.color ? col(n.color) : null, h = b.h = walked ? 0.42 : 0.18, sig = JSON.stringify([n, m, been[n.id], hot, i, b.w]); // 走过的变厚、变实
       if (g.userData.shown === sig) continue;
       g.userData.shown = sig;

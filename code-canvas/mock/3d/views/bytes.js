@@ -406,7 +406,10 @@ VIEWS.record = {
     V.h = V.h0 = 0.18;
     slab(V, V.h, PAPER);
     headIn(V, V.h + 0.012, e.kind || 'record');
-    lanes(V, e.sub ? 1.45 : 1.02, FIELD);
+    const top = e.sub ? 1.45 : 1.02;
+    lanes(V, top, FIELD);
+    const spare = V.D / 2 - V.end - (e.fields.some((f) => f.fields) ? 0.58 + FIELD + 0.4 : 0); // 前面还空着多少
+    if (spare > 0) lanes(V, top + Math.min(0.28, spare), FIELD); // 字段有厚度，斜着看会挡住紧挨在后面的标题：有空就往前让一点
     V.zy = V.end + 0.58; // 展开的那一根从哪里开始
     V.lay = fieldLay(V, e.fields, '', 0);
     V.inner = Object.fromEntries(V.lay.L.filter((q) => q.f.fields).map((q) => [q.path, fieldLay(V, q.f.fields, q.path + '.', q.at)]));

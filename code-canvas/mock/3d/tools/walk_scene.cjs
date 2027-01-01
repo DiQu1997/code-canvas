@@ -64,12 +64,14 @@ function tidy(S, snap, want) {
 // 一拍里：该演的事件都有动画声明演了它，同一样东西的几件事按先后开始。said：播放器记下的 [{ i 第几条事件, ev, at 毫秒 }]
 // 没有 ent 的事件按它说的是什么分：Item 的广播和归还、Future、线程、跨机器的调用（只有调用的 id）、并排比（两边 a / b）
 const kindOf = (S, q) => (q.ent ? S.entities.find((e) => e.id === q.ent).type : ['fanned', 'unborrowed'].includes(q.ev) ? 'item' : q.item ? 'future' : q.who ? 'thread' : q.id ? 'call' : 'pair') + '.' + q.ev;
-function unplayed(S, events, said, quiet, where) {
+// 说的东西到这一拍结束时已经不在了（图的节点先因为断了边换层、同一拍又摘掉）：没有东西可演，不算漏
+const gone = (q, st) => q.ev === 'relayered' && Object.keys(q.layers).every((id) => !st.ent[q.ent].nodes.some((n) => n.id === id));
+function unplayed(S, st, events, said, quiet, where) {
   const bad = said.filter((t) => t.i < 0).map((t) => `${where}：动画说在演 ${t.ev}，但它不是这一拍的事件`), before = {};
   events.forEach((q, i) => {
     const kind = kindOf(S, q), at = Math.min(...said.filter((t) => t.i === i).map((t) => t.at)), one = `第 ${i + 1} 条事件 ${kind} ${JSON.stringify(q)}`, who = q.ent || q.item || q.who || q.id || '并排比', pre = before[who];
     if (quiet[kind]) { if (at < Infinity) bad.push(`${where}，${one}：在"不演的事件"表里，却有动画声明演了它`); return; }
-    if (at === Infinity) { bad.push(`${where}，${one}：没有动画演它`); return; }
+    if (at === Infinity) { if (!gone(q, st)) bad.push(`${where}，${one}：没有动画演它`); return; }
     if (pre && at < pre.at) bad.push(`${where}，${one}：顺序反了，它从 ${at} 毫秒开始演，排在它前面的${pre.one} 到 ${pre.at} 毫秒才开始`);
     if (!pre || at > pre.at) before[who] = { at, one };
   });
@@ -112,7 +114,7 @@ function diff(a, b, at = '') {
     if (out) await page.screenshot({ path: path.join(out, `step-${nn(i)}.png`) });
     const panel = await page.evaluate(() => [window.__scene3d.at(), document.querySelector('#text').textContent, document.querySelector('#value').textContent]);
     check(`第 ${i + 1} 步，播放：3D 的画面 = 构建时的状态`, [...versus(played[i], i), ...diff(panel, [i, S.steps[i].text, S.steps[i].value || ''], '.面板')]);
-    check(`第 ${i + 1} 步，播放：该演的事件都演了、先后对`, [...diff(said.length, count, '.放了几拍'), ...said.flatMap((t, b) => unplayed(S, events[first + b + 1], t, quiet, `第 ${b + 1} 拍`))]);
+    check(`第 ${i + 1} 步，播放：该演的事件都演了、先后对`, [...diff(said.length, count, '.放了几拍'), ...said.flatMap((t, b) => unplayed(S, states[first + b + 1], events[first + b + 1], t, quiet, `第 ${b + 1} 拍`))]);
     said.forEach((t, b) => events[first + b + 1].forEach((q, k) => { const kind = kindOf(S, q); seen[kind] = (seen[kind] || 0) + t.some((v) => v.i === k); }));
   }
   for (let i = 0; i < N; i++) {
